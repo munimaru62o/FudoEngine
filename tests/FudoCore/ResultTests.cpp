@@ -139,6 +139,33 @@ TEST_CASE("Result moves without throwing", "[core][result]")
     STATIC_REQUIRE(std::is_nothrow_move_constructible_v<Result<Tracked>>);
 }
 
+TEST_CASE("A Result is never taken as the value of another Result", "[core][result]")
+{
+    // Result<bool> must not be constructible from a Result of another type:
+    // through Result's explicit operator bool, an error would become a successful false.
+    STATIC_REQUIRE_FALSE(std::is_constructible_v<Result<bool>, Result<int>&>);
+    STATIC_REQUIRE_FALSE(std::is_constructible_v<Result<bool>, const Result<int>&>);
+    STATIC_REQUIRE_FALSE(std::is_constructible_v<Result<bool>, Result<int>&&>);
+    STATIC_REQUIRE_FALSE(std::is_constructible_v<Result<bool>, ValidationResult&>);
+
+    // Ordinary bool values and same-type copies still work
+    STATIC_REQUIRE(std::is_constructible_v<Result<bool>, bool>);
+    STATIC_REQUIRE(std::is_copy_constructible_v<Result<bool>>);
+
+    const Result<bool> falseValue = false;
+    REQUIRE(falseValue.HasValue());
+    CHECK_FALSE(falseValue.GetValue());
+
+    const Result<bool> copied(falseValue);
+    REQUIRE(copied.HasValue());
+    CHECK_FALSE(copied.GetValue());
+
+    const Result<bool> error = MakeError(ErrorCode::OutOfRange, "error");
+    const Result<bool> copiedError(error);
+    REQUIRE_FALSE(copiedError.HasValue());
+    CHECK(copiedError.GetError().Code == ErrorCode::OutOfRange);
+}
+
 TEST_CASE("ValidationResult is a success or an error", "[core][result]")
 {
     const ValidationResult ok = CheckPowerOfTwo(16);

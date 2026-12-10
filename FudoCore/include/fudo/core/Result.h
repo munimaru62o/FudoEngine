@@ -47,6 +47,19 @@ namespace fudo::core
         return Unexpected{ Error{ code, message } };
     }
 
+    template <class T>
+    class Result;
+
+    namespace detail
+    {
+        // True for every Result<X>
+        template <class T>
+        inline constexpr bool IsResult = false;
+
+        template <class T>
+        inline constexpr bool IsResult<Result<T>> = true;
+    }
+
     // Holds either a T or an Error.
     //   Result<int> Parse(...) { if (...) return MakeError(ErrorCode::InvalidArgument, "..."); return 42; }
     // Accessing the value of an error result (or the error of a value result) is a bug and is caught by FUDO_ASSERT.
@@ -75,10 +88,14 @@ namespace fudo::core
     public:
         using ValueType = T;
 
-        // From a value (implicit when U converts to T implicitly, like std::expected)
+        // From a value (implicit when U converts to T implicitly, like std::expected).
+        // No Result is accepted as a value, not even a Result of another type:
+        // otherwise Result<bool> b(otherResult) would compile through Result's explicit operator bool,
+        // turning an error into a successful false.
+        // A same-type Result uses the copy / move constructors instead.
         template <class U = T>
             requires(std::is_constructible_v<T, U&&>
-                && !std::is_same_v<std::remove_cvref_t<U>, Result>
+                && !detail::IsResult<std::remove_cvref_t<U>>
                 && !std::is_same_v<std::remove_cvref_t<U>, Unexpected>)
         explicit(!std::is_convertible_v<U&&, T>) Result(U&& value)
             : Storage(std::in_place_index<ValueIndex>, std::forward<U>(value))
