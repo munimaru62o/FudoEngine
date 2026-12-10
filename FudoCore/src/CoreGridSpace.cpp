@@ -26,7 +26,7 @@ namespace fudo::core
         // Negate after converting to double: -INT32_MIN does not fit in int32_t.
         // For a power of two this allows CellSize up to 2^992.
         // Chunk sizes (at most 2^MaxChunkShift cells) are covered too.
-        bool KeepsWorldPositionsFinite(double cellSize)
+        bool IsCellSizeSmallEnough(double cellSize)
         {
             const double maxCellMagnitude = -static_cast<double>(std::numeric_limits<int32_t>::min());
             return std::isfinite(cellSize * maxCellMagnitude);
@@ -39,7 +39,7 @@ namespace fudo::core
         {
             return MakeError(ErrorCode::InvalidArgument, "GridSpace::CellSize must be a positive power of two");
         }
-        if (!KeepsWorldPositionsFinite(space.CellSize))
+        if (!IsCellSizeSmallEnough(space.CellSize))
         {
             return MakeError(ErrorCode::InvalidArgument, "GridSpace::CellSize is too large for the range of cell coordinates");
         }
