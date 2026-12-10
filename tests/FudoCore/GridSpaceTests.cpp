@@ -138,6 +138,23 @@ TEST_CASE("WorldToCell rounds toward negative infinity", "[core][grid-space]")
         == CellCoord{ static_cast<int32_t>(100000.0 / size), static_cast<int32_t>(-100000.0 / size), 0 });
 }
 
+TEST_CASE("WorldToCell keeps tiny negative positions below zero", "[core][grid-space]")
+{
+    // With CellSize > 1, dividing the smallest subnormal underflows (-denorm_min / 2 rounds to -0.0).
+    // A strictly negative position must still be in cell -1, and a real zero in cell 0.
+    const double cellSize = GENERATE(0.5, 1.0, 2.0, 1024.0);
+    const GridSpace space{ cellSize, 0 };
+    CAPTURE(cellSize);
+    REQUIRE(Validate(space).HasValue());
+
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double smallestNormal = std::numeric_limits<double>::min();
+
+    CHECK(WorldToCell(space, WorldPos{ -tiny, -smallestNormal, 0.0 }) == CellCoord{ -1, -1, 0 });
+    CHECK(WorldToCell(space, WorldPos{ tiny, smallestNormal, 0.0 }) == CellCoord{ 0, 0, 0 });
+    CHECK(WorldToCell(space, WorldPos{ 0.0, -0.0, 0.0 }) == CellCoord{ 0, 0, 0 });
+}
+
 TEST_CASE("CellToWorld gives the min corner, and WorldToCell maps it back", "[core][grid-space]")
 {
     const GridSpace space = GENERATE(TerrainSpace, WaterSpace, FineSpace);

@@ -55,7 +55,9 @@ namespace fudo::core
     // So every position is in exactly one cell, with no gaps and no overlaps.
     //
     // Because CellSize is a power of two, dividing and multiplying by it is exact in floating point,
-    // and a position exactly on a cell boundary is never pushed into the wrong cell by rounding.
+    // except near the smallest representable values (subnormals), where a division can underflow.
+    // So a position exactly on a cell boundary is never pushed into the wrong cell by rounding,
+    // and the one underflow case that would be (see WorldAxisToCell) is handled explicitly.
 
     [[nodiscard]] inline int32_t GetChunkSizeInCells(const GridSpace& space)
     {
@@ -74,6 +76,16 @@ namespace fudo::core
         [[nodiscard]] inline int32_t WorldAxisToCell(double value, double cellSize)
         {
             const double cell = std::floor(value / cellSize);
+
+            // A tiny negative position (e.g. -denorm_min with CellSize 2) can underflow to -0.0 in the division,
+            // and floor would then put it in cell 0, although it is below cell 0's min corner.
+            // Only a quotient of zero can lose the sign this way: any other negative quotient floors to -1 or less.
+            // A real zero (0.0 or -0.0) is not < 0.0, so it stays in cell 0.
+            if (cell == 0.0 && value < 0.0) [[unlikely]]
+            {
+                return -1;
+            }
+
             FUDO_ASSERT_MSG(cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX),
                 "the position is outside the range of cell coordinates");
             return static_cast<int32_t>(cell);
