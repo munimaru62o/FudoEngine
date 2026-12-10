@@ -54,13 +54,23 @@ namespace fudo::core
     // The content is a std::variant<T, Error>, so no T is constructed for an error result,
     // and T does not need a default constructor.
     // Copy, move, assignment and destruction are the variant's (available when T supports them).
-    // The variant never becomes valueless, because the core does not use exceptions.
+    //
+    // T's move constructor must not throw (checked below).
+    // The header is also compiled in targets with exceptions enabled (tests, hosts),
+    // and there a throwing move during an assignment (an error result <- a value result) could leave the variant
+    // with neither a value nor an error (valueless_by_exception).
+    // With a non-throwing move this cannot happen:
+    // move assignment constructs T without throwing,
+    // and copy assignment copies into a temporary first and then moves it in.
+    // A defaulted or implicitly declared move constructor is noexcept when all members' moves are,
+    // so this usually needs no extra work. A hand-written move constructor must be declared noexcept.
     template <class T>
     class [[nodiscard]] Result
     {
         static_assert(!std::is_reference_v<T>, "Result<T&> is not supported");
         static_assert(!std::is_same_v<std::remove_cv_t<T>, Error>, "Result<Error> is not supported");
         static_assert(!std::is_same_v<std::remove_cv_t<T>, Unexpected>, "Result<Unexpected> is not supported");
+        static_assert(std::is_nothrow_move_constructible_v<T>, "Result<T> requires a T whose move constructor does not throw (declare it noexcept)");
 
     public:
         using ValueType = T;

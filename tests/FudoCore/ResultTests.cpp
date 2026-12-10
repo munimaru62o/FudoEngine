@@ -128,6 +128,17 @@ TEST_CASE("Result constructs and destroys its value exactly once", "[core][resul
     CHECK(Tracked::Alive == 0);
 }
 
+TEST_CASE("Result moves without throwing", "[core][result]")
+{
+    // Result<T> requires a T whose move constructor does not throw (a static_assert in Result),
+    // so that an assignment can never leave it with neither a value nor an error.
+    // A Result of such a T is itself nothrow movable.
+    STATIC_REQUIRE(std::is_nothrow_move_constructible_v<Result<int>>);
+    STATIC_REQUIRE(std::is_nothrow_move_constructible_v<Result<std::string>>);
+    STATIC_REQUIRE(std::is_nothrow_move_constructible_v<Result<std::unique_ptr<int>>>);
+    STATIC_REQUIRE(std::is_nothrow_move_constructible_v<Result<Tracked>>);
+}
+
 TEST_CASE("ValidationResult is a success or an error", "[core][result]")
 {
     const ValidationResult ok = CheckPowerOfTwo(16);
