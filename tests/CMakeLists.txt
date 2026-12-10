@@ -13,6 +13,9 @@ include(Catch)
 fudo_glob_sources(FUDO_TEST_SOURCES .)
 add_executable(FudoTests ${FUDO_TEST_SOURCES})
 
+# Test helpers are included as "Fakes/..."
+target_include_directories(FudoTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+
 target_link_libraries(FudoTests PRIVATE
     Fudo::Core
     Catch2::Catch2WithMain)
