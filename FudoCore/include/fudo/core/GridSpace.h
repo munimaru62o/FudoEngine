@@ -69,6 +69,13 @@ namespace fudo::core
         return space.CellSize * static_cast<double>(GetChunkSizeInCells(space));
     }
 
+    // The number of cells in one chunk: (cells per side)^3. At most 2^30, so it fits in int32_t.
+    [[nodiscard]] inline int32_t GetCellsPerChunk(const GridSpace& space)
+    {
+        const int32_t size = GetChunkSizeInCells(space);
+        return size * size * size;
+    }
+
     namespace detail
     {
         // floor(value / cellSize) as an int32_t.
@@ -145,6 +152,38 @@ namespace fudo::core
     {
         const int32_t mask = GetChunkSizeInCells(space) - 1;
         return CellCoord{ cell.X & mask, cell.Y & mask, cell.Z & mask };
+    }
+
+    namespace detail
+    {
+        // In a chunk's array, X changes fastest, then Y, then Z.
+        // One step in Y skips a row of 2^ChunkShift cells, one step in Z skips an XY layer of 2^(2 * ChunkShift) cells.
+        // Shifts instead of multiplications by the chunk size,
+        // because the size is only known at run time and the compiler cannot turn the multiplication into a shift.
+        [[nodiscard]] inline int32_t GetRowShift(const GridSpace& space) { return space.ChunkShift; }
+        [[nodiscard]] inline int32_t GetLayerShift(const GridSpace& space) { return 2 * space.ChunkShift; }
+    }
+
+    // The index of a cell in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
+    // index = x + y * (cells per row) + z * (cells per layer).
+    // Every chunk array uses this order, so it is defined only here and in IndexToLocal.
+    [[nodiscard]] inline int32_t LocalToIndex(const GridSpace& space, const CellCoord& local)
+    {
+        const int32_t size = GetChunkSizeInCells(space);
+        FUDO_ASSERT_MSG(local.X >= 0 && local.X < size && local.Y >= 0 && local.Y < size && local.Z >= 0 && local.Z < size,
+            "the position is outside the chunk");
+        return local.X + (local.Y << detail::GetRowShift(space)) + (local.Z << detail::GetLayerShift(space));
+    }
+
+    // The position inside a chunk of the cell at an index of the chunk's array (the inverse of LocalToIndex)
+    [[nodiscard]] inline CellCoord IndexToLocal(const GridSpace& space, int32_t index)
+    {
+        FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
+        const int32_t mask = GetChunkSizeInCells(space) - 1;
+        return CellCoord{
+            index & mask,
+            (index >> detail::GetRowShift(space)) & mask,
+            index >> detail::GetLayerShift(space) };
     }
 
     // The chunk that contains a world position
