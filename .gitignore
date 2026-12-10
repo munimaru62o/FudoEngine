@@ -66,3 +66,8 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# IDE / personal CMake presets
+.vs/
+out/
+CMakeUserPresets.json
