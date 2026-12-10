@@ -32,7 +32,7 @@ namespace
     }
 }
 
-TEST_CASE("Validate accepts any positive power of two as CellSize", "[core][grid-space]")
+TEST_CASE("Validate accepts powers of two as CellSize without a fixed range", "[core][grid-space]")
 {
     CHECK(Validate(TerrainSpace).HasValue());
     CHECK(Validate(WaterSpace).HasValue());
@@ -43,6 +43,23 @@ TEST_CASE("Validate accepts any positive power of two as CellSize", "[core][grid
     CHECK(Validate(GridSpace{ std::ldexp(1.0, -30), 4 }).HasValue());
     CHECK(Validate(GridSpace{ 1024.0, 4 }).HasValue());
     CHECK(Validate(GridSpace{ std::ldexp(1.0, 30), 4 }).HasValue());
+}
+
+TEST_CASE("Validate limits CellSize so world positions stay finite", "[core][grid-space]")
+{
+    // |INT32_MIN| = 2^31 is the largest cell coordinate magnitude, so 2^31 * CellSize must be finite
+    const GridSpace largest{ std::ldexp(1.0, 992), 1 };
+    REQUIRE(Validate(largest).HasValue());
+
+    const CellCoord extremes{ INT32_MIN, INT32_MAX, 0 };
+    const WorldPos corner = CellToWorld(largest, extremes);
+    CHECK(std::isfinite(corner.X));
+    CHECK(std::isfinite(corner.Y));
+    CHECK(std::isfinite(GetChunkSizeInMeters(largest)));
+
+    // 2^993 would pass a check with INT32_MAX (2^31 - 1), but cell INT32_MIN would give -infinity
+    CheckRejected(GridSpace{ std::ldexp(1.0, 993), 1 });
+    CheckRejected(GridSpace{ std::ldexp(1.0, 1023), 1 });
 }
 
 TEST_CASE("Validate accepts ChunkShift from 0 to 10", "[core][grid-space]")

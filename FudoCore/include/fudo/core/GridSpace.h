@@ -32,7 +32,8 @@ namespace fudo::core
     // Which sizes make sense for a game (e.g. fine cells for a digging game) is up to the host,
     // which can restrict its own settings (e.g. ClampMin / ClampMax on a UE property).
     //
-    // CellSize: any positive, finite power of two.
+    // CellSize: a positive power of two, up to 2^992.
+    // The upper limit keeps every world position finite: cell * CellSize with |cell| up to 2^31 must fit in double.
     // Cell coordinates are int32_t, so finer cells cover a smaller world:
     // the range from the origin is about CellSize * 2^31 (1 m: about 2,100,000 km, 1/1024 m: about 2,100 km).
     // Converting a position outside that range is a bug and is caught by FUDO_ASSERT.
