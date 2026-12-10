@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "fudo/core/Api.h"
 #include "fudo/core/Assert.h"
@@ -47,6 +50,11 @@ namespace fudo::core
     // Holds either a T or an Error.
     //   Result<int> Parse(...) { if (...) return MakeError(ErrorCode::InvalidArgument, "..."); return 42; }
     // Accessing the value of an error result (or the error of a value result) is a bug and is caught by FUDO_ASSERT.
+    //
+    // The content is a std::variant<T, Error>, so no T is constructed for an error result,
+    // and T does not need a default constructor.
+    // Copy, move, assignment and destruction are the variant's (available when T supports them).
+    // The variant never becomes valueless, because the core does not use exceptions.
     template <class T>
     class [[nodiscard]] Result
     {
@@ -63,78 +71,36 @@ namespace fudo::core
                 && !std::is_same_v<std::remove_cvref_t<U>, Result>
                 && !std::is_same_v<std::remove_cvref_t<U>, Unexpected>)
         explicit(!std::is_convertible_v<U&&, T>) Result(U&& value)
-            : StoredValue(std::forward<U>(value))
-            , HoldsValue(true)
+            : Storage(std::in_place_index<ValueIndex>, std::forward<U>(value))
         {
         }
 
         // From an error: return MakeError(...);
         Result(const Unexpected& error)
-            : StoredError(error.Value)
-            , HoldsValue(false)
+            : Storage(std::in_place_index<ErrorIndex>, error.Value)
         {
         }
 
-        Result(const Result& other)
-            requires std::is_copy_constructible_v<T>
-        {
-            ConstructFrom(other);
-        }
-
-        Result(Result&& other)
-            requires std::is_move_constructible_v<T>
-        {
-            ConstructFrom(std::move(other));
-        }
-
-        // Assignment destroys the current content and constructs the new one. This is safe
-        // because the core does not use exceptions (no constructor can throw halfway).
-        Result& operator=(const Result& other)
-            requires std::is_copy_constructible_v<T>
-        {
-            if (this != &other)
-            {
-                Destroy();
-                ConstructFrom(other);
-            }
-            return *this;
-        }
-
-        Result& operator=(Result&& other)
-            requires std::is_move_constructible_v<T>
-        {
-            if (this != &other)
-            {
-                Destroy();
-                ConstructFrom(std::move(other));
-            }
-            return *this;
-        }
-
-        ~Result()
-        {
-            Destroy();
-        }
-
-        [[nodiscard]] bool HasValue() const { return HoldsValue; }
-        explicit operator bool() const { return HoldsValue; }
+        [[nodiscard]] bool HasValue() const { return Storage.index() == ValueIndex; }
+        explicit operator bool() const { return HasValue(); }
 
         [[nodiscard]] T& GetValue() &
         {
-            FUDO_ASSERT_MSG(HoldsValue, "Result::GetValue called on an error");
-            return StoredValue;
+            T* value = std::get_if<ValueIndex>(&Storage);
+            FUDO_ASSERT_MSG(value != nullptr, "Result::GetValue called on an error");
+            return *value;
         }
 
         [[nodiscard]] const T& GetValue() const&
         {
-            FUDO_ASSERT_MSG(HoldsValue, "Result::GetValue called on an error");
-            return StoredValue;
+            const T* value = std::get_if<ValueIndex>(&Storage);
+            FUDO_ASSERT_MSG(value != nullptr, "Result::GetValue called on an error");
+            return *value;
         }
 
         [[nodiscard]] T&& GetValue() &&
         {
-            FUDO_ASSERT_MSG(HoldsValue, "Result::GetValue called on an error");
-            return std::move(StoredValue);
+            return std::move(GetValue());
         }
 
         [[nodiscard]] T& operator*() & { return GetValue(); }
@@ -146,66 +112,31 @@ namespace fudo::core
 
         [[nodiscard]] const Error& GetError() const
         {
-            FUDO_ASSERT_MSG(!HoldsValue, "Result::GetError called on a value");
-            return StoredError;
+            const Error* error = std::get_if<ErrorIndex>(&Storage);
+            FUDO_ASSERT_MSG(error != nullptr, "Result::GetError called on a value");
+            return *error;
         }
 
         // The value, or fallback if this is an error
         template <class U>
         [[nodiscard]] T ValueOr(U&& fallback) const&
         {
-            return HoldsValue ? StoredValue : static_cast<T>(std::forward<U>(fallback));
+            return HasValue() ? GetValue() : static_cast<T>(std::forward<U>(fallback));
         }
 
         template <class U>
         [[nodiscard]] T ValueOr(U&& fallback) &&
         {
-            return HoldsValue ? std::move(StoredValue) : static_cast<T>(std::forward<U>(fallback));
+            return HasValue() ? std::move(*this).GetValue() : static_cast<T>(std::forward<U>(fallback));
         }
 
     private:
-        // Starts the lifetime of the member that other holds. The current content must
-        // already be destroyed (or never constructed).
-        void ConstructFrom(const Result& other)
-        {
-            HoldsValue = other.HoldsValue;
-            if (HoldsValue)
-            {
-                std::construct_at(std::addressof(StoredValue), other.StoredValue);
-            }
-            else
-            {
-                std::construct_at(std::addressof(StoredError), other.StoredError);
-            }
-        }
+        // The alternatives are selected by index, not by type,
+        // so that a T that can be constructed from an Error is never confused with it.
+        static constexpr std::size_t ValueIndex = 0;
+        static constexpr std::size_t ErrorIndex = 1;
 
-        void ConstructFrom(Result&& other)
-        {
-            HoldsValue = other.HoldsValue;
-            if (HoldsValue)
-            {
-                std::construct_at(std::addressof(StoredValue), std::move(other.StoredValue));
-            }
-            else
-            {
-                std::construct_at(std::addressof(StoredError), other.StoredError);
-            }
-        }
-
-        void Destroy()
-        {
-            if (HoldsValue)
-            {
-                std::destroy_at(std::addressof(StoredValue));
-            }
-        }
-
-        union
-        {
-            T     StoredValue;
-            Error StoredError;
-        };
-        bool HoldsValue;
+        std::variant<T, Error> Storage;
     };
 
     // Success without a value, or an Error. Corresponds to std::expected<void, Error>.
@@ -217,30 +148,24 @@ namespace fudo::core
         using ValueType = void;
 
         // Success
-        Result()
-            : StoredError{}
-            , HoldsValue(true)
-        {
-        }
+        Result() = default;
 
         Result(const Unexpected& error)
             : StoredError(error.Value)
-            , HoldsValue(false)
         {
         }
 
-        [[nodiscard]] bool HasValue() const { return HoldsValue; }
-        explicit operator bool() const { return HoldsValue; }
+        [[nodiscard]] bool HasValue() const { return !StoredError.has_value(); }
+        explicit operator bool() const { return HasValue(); }
 
         [[nodiscard]] const Error& GetError() const
         {
-            FUDO_ASSERT_MSG(!HoldsValue, "Result::GetError called on a success");
-            return StoredError;
+            FUDO_ASSERT_MSG(StoredError.has_value(), "Result::GetError called on a success");
+            return *StoredError;
         }
 
     private:
-        Error StoredError;
-        bool  HoldsValue;
+        std::optional<Error> StoredError;   // Empty = success
     };
 
     // The result of checking settings or input (GridSpace, MaterialDef, ...)
