@@ -1,0 +1,168 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "fudo/core/Assert.h"
+#include "fudo/core/Coord.h"
+
+// Records which chunks of one grid instance changed, with revision numbers,
+// so each reader (display, coupling between modules, saving, ...) can get only the chunks that changed since it last looked.
+//
+// - The tracker has a revision counter that increases by one with every recorded change.
+// - A reader keeps the revision it last saw, and passes it to ForEachChangedChunk.
+//   The returned revision is what it passes next time.
+// - The tracker does not know its readers, so any number of readers can read at their own timing
+//   (once per frame, once per step, only when saving, ...). Nothing is cleared by reading.
+//
+// The tracker only records what it is told. The code that changes a grid (applying edits, a simulation step)
+// calls MarkChanged / MarkRemoved, because a grid cannot know when its cells were written through a pointer.
+//
+// Usage:
+//   tracker.MarkChanged(chunk);
+//   lastSeen = tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) { ... }).Revision;
+
+namespace fudo::core
+{
+    enum class ChunkChangeKind : uint8_t
+    {
+        Changed,   // Created, or its cells changed
+        Removed,   // Removed (e.g. unloaded), so a reader can drop what it built for the chunk
+    };
+
+    struct ChunkChange
+    {
+        ChunkCoord      Coord;
+        ChunkChangeKind Kind;
+        uint64_t        Revision;   // The revision at which this change was recorded
+    };
+
+    struct ChangeReadResult
+    {
+        // The latest revision. Pass it as `since` next time.
+        uint64_t Revision;
+
+        // True if changes after `since` were already discarded (see MaxTrackedChunks).
+        // The callback was not called then, and the reader has to rebuild everything from the current state.
+        bool NeedsFullRebuild;
+    };
+
+    class ChangeTracker
+    {
+    public:
+        // The log is compacted when it grows past CompactThresholdFactor * maxTrackedChunks changes.
+        // Compacting walks the whole log, and leaves at most maxTrackedChunks changes,
+        // so at least maxTrackedChunks changes are recorded between two compactions,
+        // and the cost per change stays constant on average (the same idea as std::vector doubling its capacity).
+        // A larger factor compacts less often but uses more memory. The headroom also holds repeated changes of the same chunks,
+        // which compaction merges without discarding anything.
+        static constexpr int32_t CompactThresholdFactor = 2;
+        static_assert(CompactThresholdFactor > 1, "With a factor of 1, a log of distinct chunks is compacted at every change");
+
+        // maxTrackedChunks: how many chunks' latest changes are kept at least (more than 0).
+        // When more chunks change between two reads of a reader, that reader gets NeedsFullRebuild.
+        // The log uses memory for up to CompactThresholdFactor * maxTrackedChunks changes.
+        // The value depends on the game (how many chunks can change between reads), so the host gives it.
+        explicit ChangeTracker(int32_t maxTrackedChunks)
+            : MaxTrackedChunks(maxTrackedChunks)
+        {
+            FUDO_ASSERT_MSG(maxTrackedChunks > 0, "maxTrackedChunks must be more than 0");
+        }
+
+        // Move-only like the grids, with noexcept moves so a tracker can be stored in a Result.
+        // (Some standard libraries do not mark unordered_map's move noexcept, because it may allocate.
+        // The core is built without exceptions, so an allocation failure stops the program either way.)
+        ChangeTracker(const ChangeTracker&) = delete;
+        ChangeTracker& operator=(const ChangeTracker&) = delete;
+        ChangeTracker(ChangeTracker&&) noexcept = default;
+        ChangeTracker& operator=(ChangeTracker&&) noexcept = default;
+        ~ChangeTracker() = default;
+
+        // The latest revision. 0 until the first change.
+        // A new reader that builds everything from the current state starts with this value.
+        [[nodiscard]] uint64_t GetRevision() const { return Revision; }
+
+        // Records that a chunk was created or its cells changed
+        void MarkChanged(const ChunkCoord& chunk) { Record(chunk, ChunkChangeKind::Changed); }
+
+        // Records that a chunk was removed
+        void MarkRemoved(const ChunkCoord& chunk) { Record(chunk, ChunkChangeKind::Removed); }
+
+        // Calls fn(const ChunkChange&) for every chunk that changed after `since`,
+        // once per chunk with its latest change, in the order the latest changes were recorded.
+        // The order depends only on the sequence of MarkChanged / MarkRemoved calls.
+        // `since` must not be newer than GetRevision() (0 = since the start).
+        template <class Fn>
+        [[nodiscard]] ChangeReadResult ForEachChangedChunk(uint64_t since, Fn&& fn) const
+        {
+            FUDO_ASSERT_MSG(since <= Revision, "since is newer than the latest revision");
+            if (since < DiscardedRevision)
+            {
+                return ChangeReadResult{ Revision, true };
+            }
+
+            // The log is in revision order, so the first change after `since` is found by binary search
+            const auto first = std::upper_bound(Log.begin(), Log.end(), since,
+                [](uint64_t value, const ChunkChange& change) { return value < change.Revision; });
+            for (auto it = first; it != Log.end(); ++it)
+            {
+                if (IsLatest(*it))
+                {
+                    fn(*it);
+                }
+            }
+            return ChangeReadResult{ Revision, false };
+        }
+
+    private:
+        void Record(const ChunkCoord& chunk, ChunkChangeKind kind)
+        {
+            ++Revision;
+            Latest.insert_or_assign(chunk, Revision);
+            Log.push_back(ChunkChange{ chunk, kind, Revision });
+
+            // See CompactThresholdFactor for why compaction waits until the log is this long
+            if (Log.size() > static_cast<std::size_t>(CompactThresholdFactor) * static_cast<std::size_t>(MaxTrackedChunks))
+            {
+                Compact();
+            }
+        }
+
+        // True if this is the chunk's latest change (older changes of the same chunk are skipped when reading)
+        [[nodiscard]] bool IsLatest(const ChunkChange& change) const
+        {
+            const auto it = Latest.find(change.Coord);
+            return it != Latest.end() && it->second == change.Revision;
+        }
+
+        void Compact()
+        {
+            // Drop the changes that a later change of the same chunk replaced. The order is kept.
+            std::erase_if(Log, [this](const ChunkChange& change) { return !IsLatest(change); });
+
+            // If more chunks than MaxTrackedChunks remain, discard the oldest ones.
+            // A reader that has not seen them yet is told to rebuild everything.
+            const std::size_t maxTracked = static_cast<std::size_t>(MaxTrackedChunks);
+            if (Log.size() > maxTracked)
+            {
+                const std::size_t discardCount = Log.size() - maxTracked;
+                for (std::size_t i = 0; i < discardCount; ++i)
+                {
+                    Latest.erase(Log[i].Coord);
+                }
+                DiscardedRevision = Log[discardCount - 1].Revision;
+                Log.erase(Log.begin(), Log.begin() + static_cast<std::ptrdiff_t>(discardCount));
+            }
+        }
+
+        int32_t  MaxTrackedChunks;
+        uint64_t Revision = 0;
+        uint64_t DiscardedRevision = 0;   // Changes up to this revision may have been discarded
+
+        std::vector<ChunkChange> Log;                                               // In revision order
+        std::unordered_map<ChunkCoord, uint64_t, detail::ChunkCoordHash> Latest;    // Chunk -> its latest revision in Log
+    };
+}

@@ -28,22 +28,6 @@
 
 namespace fudo::core
 {
-    namespace detail
-    {
-        // Hash of a chunk coordinate, for looking chunks up. Not used for the order of the chunks.
-        struct ChunkCoordHash
-        {
-            [[nodiscard]] std::size_t operator()(const ChunkCoord& coord) const noexcept
-            {
-                std::uint64_t hash = static_cast<std::uint32_t>(coord.X);
-                hash = hash * 0x9E3779B97F4A7C15ull + static_cast<std::uint32_t>(coord.Y);
-                hash = hash * 0x9E3779B97F4A7C15ull + static_cast<std::uint32_t>(coord.Z);
-                hash ^= hash >> 32;
-                return static_cast<std::size_t>(hash);
-            }
-        };
-    }
-
     template <class T>
     class DenseChunkedGrid
     {

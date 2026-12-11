@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
@@ -61,4 +62,26 @@ namespace fudo::core
 
     // The index of a chunk in one grid instance
     using ChunkCoord = Vec3<ChunkTag, int32_t>;
+
+    namespace detail
+    {
+        // Hash of a chunk coordinate, for the core's hash maps keyed by chunk (looking chunks up only).
+        // The core never uses hash values for an order that affects results.
+        //
+        // The components are mixed (multiplied by a large odd constant), not just XORed:
+        // with X ^ Y ^ Z, swapped or equal components collide ((1, 2, 0) and (2, 1, 0), (5, 5, 0) and (9, 9, 0)),
+        // and chunks cluster around the origin, so such collisions would be common.
+        // The last step folds the high bits into the low bits, which some standard libraries use to pick a bucket.
+        struct ChunkCoordHash
+        {
+            [[nodiscard]] std::size_t operator()(const ChunkCoord& coord) const noexcept
+            {
+                std::uint64_t hash = static_cast<std::uint32_t>(coord.X);
+                hash = hash * 0x9E3779B97F4A7C15ull + static_cast<std::uint32_t>(coord.Y);
+                hash = hash * 0x9E3779B97F4A7C15ull + static_cast<std::uint32_t>(coord.Z);
+                hash ^= hash >> 32;
+                return static_cast<std::size_t>(hash);
+            }
+        };
+    }
 }
