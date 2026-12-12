@@ -1,0 +1,165 @@
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "fudo/core/Assert.h"
+#include "fudo/core/ChangeTracker.h"
+#include "fudo/core/ChunkView.h"
+#include "fudo/core/CommandQueue.h"
+#include "fudo/core/Coord.h"
+#include "fudo/core/DenseChunkedGrid.h"
+#include "fudo/core/GridSpace.h"
+#include "fudo/core/Material.h"
+#include "fudo/core/Result.h"
+#include "fudo/terrain/EditCommand.h"
+
+// The terrain: which material is in each cell.
+//
+// - Every cell starts as EmptyMaterialId. Memory is used only for the chunks that have another material somewhere:
+//   a chunk is created when a cell in it is first set to another material,
+//   and a cell whose chunk does not exist reads as EmptyMaterialId.
+//   So the terrain has no size limit, and a reader does not need to know which chunks exist.
+// - Edits are queued with Enqueue and applied together by ApplyCommands at a step boundary,
+//   so the terrain never changes in the middle of a step.
+// - A reader (display, coupling to other modules, ...) keeps the revision it last saw
+//   and gets only the chunks that changed since then with ForEachChangedChunk.
+//
+// Which materials exist is not checked here. The terrain only stores MaterialIds;
+// the code that owns the MaterialRegistry checks them.
+//
+// Usage:
+//   terrain.Enqueue(SetMaterialCommand{ cell, stoneId });
+//   terrain.ApplyCommands();   // At the step boundary
+//
+//   const ChangeReadResult result = terrain.ForEachChangedChunk(lastSeen, [&](const TerrainChunkChange& change) { ... });
+//   if (result.NeedsFullRebuild)
+//   {
+//       // Rebuild everything from the current state (e.g. GetChunkView for every chunk)
+//   }
+//   lastSeen = result.Revision;
+
+namespace fudo::terrain
+{
+    // The settings of a terrain. The values come from external data (UE settings, test code, ...).
+    // The defaults are intentionally invalid, so a TerrainDesc whose values were never set fails Validate().
+    struct TerrainDesc
+    {
+        core::GridSpace Space;
+
+        // How many chunks' latest changes are kept for readers (more than 0, see ChangeTracker).
+        // A reader that misses more changed chunks than this between two reads has to rebuild everything.
+        int32_t MaxTrackedChunks = 0;
+    };
+
+    // Fails with ErrorCode::InvalidArgument if Space fails core::Validate or MaxTrackedChunks is not more than 0
+    [[nodiscard]] core::ValidationResult Validate(const TerrainDesc& desc);
+
+    // One changed chunk, given by Terrain::ForEachChangedChunk
+    struct TerrainChunkChange
+    {
+        core::ChunkCoord      Coord;
+        core::ChunkChangeKind Kind;
+
+        // The chunk's cells if Kind is Changed, std::nullopt if Kind is Removed.
+        // Valid until the terrain is changed (ApplyCommands) or destroyed.
+        std::optional<core::ChunkView<core::MaterialId>> View;
+    };
+
+    class Terrain
+    {
+    public:
+        // Fails if desc fails Validate
+        [[nodiscard]] static core::Result<Terrain> Create(const TerrainDesc& desc);
+
+        // Move-only like the grids, with noexcept moves so a terrain can be stored in a Result.
+        // (Some standard libraries do not mark unordered_set's move noexcept, because it may allocate.
+        // The core is built without exceptions, so an allocation failure stops the program either way.)
+        Terrain(const Terrain&) = delete;
+        Terrain& operator=(const Terrain&) = delete;
+        Terrain(Terrain&&) noexcept = default;
+        Terrain& operator=(Terrain&&) noexcept = default;
+        ~Terrain() = default;
+
+        [[nodiscard]] const core::GridSpace& GetSpace() const { return Cells.GetSpace(); }
+
+        // --- Editing ---
+
+        // Queues an edit. It changes nothing until the next ApplyCommands.
+        void Enqueue(const EditCommand& command) { Commands.Push(command); }
+
+        // Applies the queued edits in the order they were queued, and records the chunks that changed.
+        // Edits queued while applying (none yet, but e.g. by a coupling rule) are kept for the next call.
+        void ApplyCommands();
+
+        // --- Reading ---
+
+        // The material of a cell. EmptyMaterialId if its chunk does not exist.
+        [[nodiscard]] core::MaterialId GetMaterial(const core::CellCoord& cell) const
+        {
+            const core::MaterialId* material = Cells.TryGet(cell);
+            return material != nullptr ? *material : core::EmptyMaterialId;
+        }
+
+        // The number of chunks that exist, for visiting every chunk with GetChunkView(i) (e.g. to rebuild everything)
+        [[nodiscard]] int32_t GetChunkCount() const { return Cells.GetChunkCount(); }
+
+        // A view of the i-th chunk, for i in [0, GetChunkCount()). Valid until the terrain is changed or destroyed.
+        [[nodiscard]] core::ChunkView<core::MaterialId> GetChunkView(int32_t index) const { return Cells.GetChunkView(index); }
+
+        // A view of a chunk, or std::nullopt if it does not exist (all its cells are EmptyMaterialId then).
+        // Valid until the terrain is changed or destroyed.
+        [[nodiscard]] std::optional<core::ChunkView<core::MaterialId>> FindChunkView(const core::ChunkCoord& chunk) const
+        {
+            return Cells.FindChunkView(chunk);
+        }
+
+        // The latest revision. A new reader that builds everything from the current state starts with this value.
+        [[nodiscard]] uint64_t GetRevision() const { return Changes.GetRevision(); }
+
+        // Calls fn(const TerrainChunkChange&) for every chunk that changed after `since`, once per chunk,
+        // in the order of their latest changes (see ChangeTracker::ForEachChangedChunk).
+        // fn must not call ApplyCommands on this terrain. Enqueue is fine (the edits wait for the next ApplyCommands).
+        template <class Fn>
+            requires std::invocable<Fn&, const TerrainChunkChange&>
+        [[nodiscard]] core::ChangeReadResult ForEachChangedChunk(uint64_t since, Fn&& fn) const
+        {
+            return Changes.ForEachChangedChunk(since, [this, &fn](const core::ChunkChange& change)
+            {
+                TerrainChunkChange terrainChange{ change.Coord, change.Kind, std::nullopt };
+                if (change.Kind == core::ChunkChangeKind::Changed)
+                {
+                    // A chunk whose latest change is Changed exists, because only a later removal would remove it
+                    terrainChange.View = Cells.FindChunkView(change.Coord);
+                    FUDO_ASSERT_MSG(terrainChange.View.has_value(), "a changed chunk must exist");
+                }
+                std::invoke(fn, std::as_const(terrainChange));
+            });
+        }
+
+    private:
+        explicit Terrain(const TerrainDesc& desc);
+
+        void Apply(const SetMaterialCommand& command);
+
+        // Remembers a chunk changed by the edits being applied, once per chunk, in the order of their first change
+        void NoteChanged(const core::ChunkCoord& chunk);
+
+        core::DenseChunkedGrid<core::MaterialId> Cells;
+        core::ChangeTracker                      Changes;
+        core::CommandQueue<EditCommand>          Commands;
+
+        // The chunks changed by the current ApplyCommands, recorded to Changes at its end.
+        // A chunk is recorded once per ApplyCommands even if many of its cells change,
+        // so filling a large area does not flood the change log.
+        // The vector keeps the order of the first change, so the record does not depend on hash values.
+        // Kept as members, so their capacity is reused from step to step.
+        std::vector<core::ChunkCoord>                                       ChangedChunks;
+        std::unordered_set<core::ChunkCoord, core::detail::ChunkCoordHash>  ChangedChunkSet;
+    };
+}
