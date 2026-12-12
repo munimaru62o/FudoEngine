@@ -36,7 +36,7 @@ namespace fudo::core
         }
 
         Store(def);
-        return {};
+        return MakeSuccess();
     }
 
     void MaterialRegistry::Store(const MaterialDef& def)

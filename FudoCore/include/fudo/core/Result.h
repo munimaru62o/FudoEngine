@@ -15,7 +15,8 @@
 // Bugs in the code use FUDO_ASSERT instead.
 //
 // Result<T> follows the semantics of C++23 std::expected<T, Error> (construction from a value or from MakeError(), operator bool / * / ->),
-// with names in the core's naming style (HasValue / GetValue / GetError / ValueOr).
+// with names in the core's naming style (HasValue / HasError / GetValue / GetError / ValueOr).
+// ValidationResult (Result<void>) is a success or an error: create a success with MakeSuccess(), and check it with IsSuccess().
 
 namespace fudo::core
 {
@@ -109,6 +110,7 @@ namespace fudo::core
         }
 
         [[nodiscard]] bool HasValue() const { return Storage.index() == ValueIndex; }
+        [[nodiscard]] bool HasError() const { return Storage.index() == ErrorIndex; }
         explicit operator bool() const { return HasValue(); }
 
         [[nodiscard]] T& GetValue() &
@@ -167,14 +169,15 @@ namespace fudo::core
     };
 
     // Success without a value, or an Error. Corresponds to std::expected<void, Error>.
-    //   ValidationResult Validate(...) { if (...) return MakeError(...); return {}; }
+    //   ValidationResult Validate(...) { if (...) return MakeError(...); return MakeSuccess(); }
+    //   if (!Validate(...).IsSuccess()) { ... }
     template <>
     class [[nodiscard]] Result<void>
     {
     public:
         using ValueType = void;
 
-        // Success
+        // Success. MakeSuccess() says it by name.
         Result() = default;
 
         Result(const Unexpected& error)
@@ -182,8 +185,12 @@ namespace fudo::core
         {
         }
 
-        [[nodiscard]] bool HasValue() const { return !StoredError.has_value(); }
-        explicit operator bool() const { return HasValue(); }
+        [[nodiscard]] bool IsSuccess() const { return !StoredError.has_value(); }
+        [[nodiscard]] bool HasError() const { return StoredError.has_value(); }
+        explicit operator bool() const { return IsSuccess(); }
+
+        // The same as IsSuccess(), under the name Result<T> uses, for code that handles both
+        [[nodiscard]] bool HasValue() const { return IsSuccess(); }
 
         [[nodiscard]] const Error& GetError() const
         {
@@ -197,4 +204,10 @@ namespace fudo::core
 
     // The result of checking settings or input (GridSpace, MaterialDef, ...)
     using ValidationResult = Result<void>;
+
+    // A success, the counterpart of MakeError() for a ValidationResult: return MakeSuccess();
+    [[nodiscard]] inline ValidationResult MakeSuccess()
+    {
+        return {};
+    }
 }

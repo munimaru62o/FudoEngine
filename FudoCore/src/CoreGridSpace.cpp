@@ -47,6 +47,6 @@ namespace fudo::core
         {
             return MakeError(ErrorCode::InvalidArgument, "GridSpace::ChunkShift must be between 0 and 10");
         }
-        return {};
+        return MakeSuccess();
     }
 }

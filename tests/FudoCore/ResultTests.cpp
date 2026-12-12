@@ -10,6 +10,7 @@
 
 using fudo::core::ErrorCode;
 using fudo::core::MakeError;
+using fudo::core::MakeSuccess;
 using fudo::core::Result;
 using fudo::core::ValidationResult;
 
@@ -46,7 +47,7 @@ namespace
         {
             return MakeError(ErrorCode::InvalidArgument, "value must be a power of two");
         }
-        return {};
+        return MakeSuccess();
     }
 }
 
@@ -55,6 +56,7 @@ TEST_CASE("A Result holding a value", "[core][result]")
     const Result<int> result = ParsePositive(42);
 
     CHECK(result.HasValue());
+    CHECK_FALSE(result.HasError());
     CHECK(static_cast<bool>(result));
     CHECK(result.GetValue() == 42);
     CHECK(*result == 42);
@@ -66,6 +68,7 @@ TEST_CASE("A Result holding an error", "[core][result]")
     const Result<int> result = ParsePositive(-1);
 
     CHECK_FALSE(result.HasValue());
+    CHECK(result.HasError());
     CHECK_FALSE(static_cast<bool>(result));
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     CHECK(std::string_view(result.GetError().Message) == "input must be positive");
@@ -169,11 +172,24 @@ TEST_CASE("A Result is never taken as the value of another Result", "[core][resu
 TEST_CASE("ValidationResult is a success or an error", "[core][result]")
 {
     const ValidationResult ok = CheckPowerOfTwo(16);
-    CHECK(ok.HasValue());
+    CHECK(ok.IsSuccess());
+    CHECK_FALSE(ok.HasError());
+    CHECK(static_cast<bool>(ok));
+    CHECK(ok.HasValue());   // The same as IsSuccess(), under the name Result<T> uses
 
     const ValidationResult ng = CheckPowerOfTwo(12);
-    REQUIRE_FALSE(ng.HasValue());
+    CHECK_FALSE(ng.IsSuccess());
+    CHECK_FALSE(static_cast<bool>(ng));
+    CHECK_FALSE(ng.HasValue());
+    REQUIRE(ng.HasError());
     CHECK(ng.GetError().Code == ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("MakeSuccess creates a successful ValidationResult", "[core][result]")
+{
+    const ValidationResult result = MakeSuccess();
+    CHECK(result.IsSuccess());
+    CHECK_FALSE(result.HasError());
 }
 
 TEST_CASE("ToString gives the ErrorCode name", "[core][result]")
