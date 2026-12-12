@@ -3,6 +3,7 @@
 // (float for water, std::uint16_t for material ids).
 
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -28,5 +29,9 @@ namespace fudo::core
         static_assert(std::is_same_v<decltype(std::declval<const Grid&>().FindChunkData(ChunkCoord{})), const float*>);
         static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkData(0)), float*>);
         static_assert(std::is_same_v<decltype(std::declval<const Grid&>().GetChunkData(0)), const float*>);
+
+        // Views are read-only, and a missing chunk is std::nullopt
+        static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkView(0)), ChunkView<float>>);
+        static_assert(std::is_same_v<decltype(std::declval<Grid&>().FindChunkView(ChunkCoord{})), std::optional<ChunkView<float>>>);
     }
 }

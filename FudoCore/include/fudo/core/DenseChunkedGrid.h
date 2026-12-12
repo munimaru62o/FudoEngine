@@ -2,12 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "fudo/core/Assert.h"
+#include "fudo/core/ChunkView.h"
 #include "fudo/core/Coord.h"
 #include "fudo/core/GridSpace.h"
 
@@ -21,7 +23,7 @@
 // The grid is only a container. Tracking which chunks changed is a separate part.
 //
 // Order of the chunks:
-// GetChunkCoord(i) / GetChunkData(i) for i in [0, GetChunkCount()) visit every chunk once.
+// GetChunkCoord(i) / GetChunkData(i) / GetChunkView(i) for i in [0, GetChunkCount()) visit every chunk once.
 // The order depends only on the sequence of CreateChunk / RemoveChunk calls
 // (not on hash values or memory addresses), so the same calls always give the same order.
 // A new chunk is added at the end. RemoveChunk moves the last chunk into the removed chunk's place.
@@ -111,6 +113,26 @@ namespace fudo::core
         [[nodiscard]] ChunkCoord GetChunkCoord(int32_t index) const { return GetChunkImpl(*this, index).Coord; }
         [[nodiscard]] T* GetChunkData(int32_t index) { return GetChunkImpl(*this, index).Cells.data(); }
         [[nodiscard]] const T* GetChunkData(int32_t index) const { return GetChunkImpl(*this, index).Cells.data(); }
+
+        // --- Read-only views (see ChunkView.h). Valid as long as the chunk's array (see FindChunkData). ---
+
+        // A view of a chunk, or std::nullopt if the chunk does not exist
+        [[nodiscard]] std::optional<ChunkView<T>> FindChunkView(const ChunkCoord& chunk) const
+        {
+            const T* data = FindChunkData(chunk);
+            if (data == nullptr)
+            {
+                return std::nullopt;
+            }
+            return ChunkView<T>(Space, chunk, data);
+        }
+
+        // A view of the i-th chunk, for visiting every chunk
+        [[nodiscard]] ChunkView<T> GetChunkView(int32_t index) const
+        {
+            const Chunk& chunk = GetChunkImpl(*this, index);
+            return ChunkView<T>(Space, chunk.Coord, chunk.Cells.data());
+        }
 
         // --- Cells ---
 
