@@ -43,7 +43,7 @@ namespace fudo::core
         explicit DenseChunkedGrid(const GridSpace& space)
             : Space(space)
         {
-            FUDO_ASSERT_MSG(Validate(space).HasValue(), "the GridSpace must pass Validate()");
+            FUDO_ASSERT_MSG(Validate(space).IsSuccess(), "the GridSpace must pass Validate()");
         }
 
         // A grid can hold a lot of memory, so it is not copied by accident. Moving is cheap.

@@ -27,29 +27,29 @@ namespace
     {
         CAPTURE(space.CellSize, space.ChunkShift);
         const fudo::core::ValidationResult result = Validate(space);
-        REQUIRE_FALSE(result.HasValue());
+        REQUIRE(result.HasError());
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     }
 }
 
 TEST_CASE("Validate accepts powers of two as CellSize without a fixed range", "[core][grid-space]")
 {
-    CHECK(Validate(TerrainSpace).HasValue());
-    CHECK(Validate(WaterSpace).HasValue());
-    CHECK(Validate(FineSpace).HasValue());
+    CHECK(Validate(TerrainSpace).IsSuccess());
+    CHECK(Validate(WaterSpace).IsSuccess());
+    CHECK(Validate(FineSpace).IsSuccess());
 
     // No fixed range: which sizes make sense is up to the host
-    CHECK(Validate(GridSpace{ 1.0 / 1024.0, 4 }).HasValue());
-    CHECK(Validate(GridSpace{ std::ldexp(1.0, -30), 4 }).HasValue());
-    CHECK(Validate(GridSpace{ 1024.0, 4 }).HasValue());
-    CHECK(Validate(GridSpace{ std::ldexp(1.0, 30), 4 }).HasValue());
+    CHECK(Validate(GridSpace{ 1.0 / 1024.0, 4 }).IsSuccess());
+    CHECK(Validate(GridSpace{ std::ldexp(1.0, -30), 4 }).IsSuccess());
+    CHECK(Validate(GridSpace{ 1024.0, 4 }).IsSuccess());
+    CHECK(Validate(GridSpace{ std::ldexp(1.0, 30), 4 }).IsSuccess());
 }
 
 TEST_CASE("Validate limits CellSize so world positions stay finite", "[core][grid-space]")
 {
     // |INT32_MIN| = 2^31 is the largest cell coordinate magnitude, so 2^31 * CellSize must be finite
     const GridSpace largest{ std::ldexp(1.0, 992), 1 };
-    REQUIRE(Validate(largest).HasValue());
+    REQUIRE(Validate(largest).IsSuccess());
 
     const CellCoord extremes{ INT32_MIN, INT32_MAX, 0 };
     const WorldPos corner = CellToWorld(largest, extremes);
@@ -64,8 +64,8 @@ TEST_CASE("Validate limits CellSize so world positions stay finite", "[core][gri
 
 TEST_CASE("Validate accepts ChunkShift from 0 to 10", "[core][grid-space]")
 {
-    CHECK(Validate(GridSpace{ 1.0, fudo::core::MinChunkShift }).HasValue());
-    CHECK(Validate(GridSpace{ 1.0, fudo::core::MaxChunkShift }).HasValue());
+    CHECK(Validate(GridSpace{ 1.0, fudo::core::MinChunkShift }).IsSuccess());
+    CHECK(Validate(GridSpace{ 1.0, fudo::core::MaxChunkShift }).IsSuccess());
     CHECK(fudo::core::MinChunkShift == 0);
     CHECK(fudo::core::MaxChunkShift == 10);
 }
@@ -106,7 +106,7 @@ TEST_CASE("Chunk sizes", "[core][grid-space]")
 TEST_CASE("A chunk of one cell (ChunkShift 0) still converts correctly", "[core][grid-space]")
 {
     const GridSpace space{ 1.0, 0 };
-    REQUIRE(Validate(space).HasValue());
+    REQUIRE(Validate(space).IsSuccess());
 
     const CellCoord cell{ -3, 0, 5 };
     CHECK(CellToChunk(space, cell) == ChunkCoord{ -3, 0, 5 });
@@ -145,7 +145,7 @@ TEST_CASE("WorldToCell keeps tiny negative positions below zero", "[core][grid-s
     const double cellSize = GENERATE(0.5, 1.0, 2.0, 1024.0);
     const GridSpace space{ cellSize, 0 };
     CAPTURE(cellSize);
-    REQUIRE(Validate(space).HasValue());
+    REQUIRE(Validate(space).IsSuccess());
 
     const double tiny = std::numeric_limits<double>::denorm_min();
     const double smallestNormal = std::numeric_limits<double>::min();

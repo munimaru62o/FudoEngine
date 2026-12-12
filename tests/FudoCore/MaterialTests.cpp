@@ -35,7 +35,7 @@ namespace
     void CheckRejected(MaterialRegistry& registry, const MaterialDef& def, ErrorCode expected)
     {
         const ValidationResult result = registry.Register(def);
-        REQUIRE_FALSE(result.HasValue());
+        REQUIRE(result.HasError());
         CHECK(result.GetError().Code == expected);
     }
 }
@@ -64,14 +64,14 @@ TEST_CASE("An invalid empty material is rejected", "[core][material]")
     SECTION("A null name")
     {
         const Result<MaterialRegistry> result = MaterialRegistry::Create(MaterialDef{ EmptyMaterialId, nullptr, false });
-        REQUIRE_FALSE(result.HasValue());
+        REQUIRE(result.HasError());
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     }
 
     SECTION("An ID other than EmptyMaterialId")
     {
         const Result<MaterialRegistry> result = MaterialRegistry::Create(MaterialDef{ RockId, "Rock", false });
-        REQUIRE_FALSE(result.HasValue());
+        REQUIRE(result.HasError());
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     }
 }
@@ -79,8 +79,8 @@ TEST_CASE("An invalid empty material is rejected", "[core][material]")
 TEST_CASE("Registered materials are found by their ID", "[core][material]")
 {
     MaterialRegistry registry = MakeRegistry();
-    REQUIRE(registry.Register(MaterialDef{ SandId, "Sand", true }).HasValue());
-    REQUIRE(registry.Register(MaterialDef{ RockId, "Rock", true }).HasValue());
+    REQUIRE(registry.Register(MaterialDef{ SandId, "Sand", true }).IsSuccess());
+    REQUIRE(registry.Register(MaterialDef{ RockId, "Rock", true }).IsSuccess());
 
     const MaterialDef rock = registry.Get(RockId);
     CHECK(rock.Id == RockId);
@@ -99,7 +99,7 @@ TEST_CASE("The largest ID can be registered", "[core][material]")
 {
     constexpr MaterialId largest = std::numeric_limits<MaterialId>::max();
     MaterialRegistry registry = MakeRegistry();
-    REQUIRE(registry.Register(MaterialDef{ largest, "Largest", false }).HasValue());
+    REQUIRE(registry.Register(MaterialDef{ largest, "Largest", false }).IsSuccess());
     CHECK(registry.IsRegistered(largest));
     CHECK(std::string(registry.Get(largest).Name) == "Largest");
 }
@@ -108,7 +108,7 @@ TEST_CASE("The registry keeps its own copy of the names", "[core][material]")
 {
     MaterialRegistry registry = MakeRegistry();
     char name[] = "Rock";
-    REQUIRE(registry.Register(MaterialDef{ RockId, name, true }).HasValue());
+    REQUIRE(registry.Register(MaterialDef{ RockId, name, true }).IsSuccess());
     name[0] = 'X';
     CHECK(std::string(registry.Get(RockId).Name) == "Rock");
 }
@@ -116,7 +116,7 @@ TEST_CASE("The registry keeps its own copy of the names", "[core][material]")
 TEST_CASE("Invalid materials are rejected", "[core][material]")
 {
     MaterialRegistry registry = MakeRegistry();
-    REQUIRE(registry.Register(MaterialDef{ RockId, "Rock", true }).HasValue());
+    REQUIRE(registry.Register(MaterialDef{ RockId, "Rock", true }).IsSuccess());
 
     SECTION("A null name")
     {
@@ -146,12 +146,12 @@ TEST_CASE("A registry can be copied and moved", "[core][material]")
     static_assert(!std::is_default_constructible_v<MaterialRegistry>, "A registry is made by Create");
 
     MaterialRegistry source = MakeRegistry();
-    REQUIRE(source.Register(MaterialDef{ RockId, "Rock", true }).HasValue());
+    REQUIRE(source.Register(MaterialDef{ RockId, "Rock", true }).IsSuccess());
 
     SECTION("A copy is independent of the source")
     {
         MaterialRegistry copy(source);
-        REQUIRE(copy.Register(MaterialDef{ SandId, "Sand", true }).HasValue());
+        REQUIRE(copy.Register(MaterialDef{ SandId, "Sand", true }).IsSuccess());
         CHECK(std::string(copy.Get(RockId).Name) == "Rock");
         CHECK(copy.IsRegistered(SandId));
         CHECK_FALSE(source.IsRegistered(SandId));
