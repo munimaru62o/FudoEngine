@@ -23,7 +23,13 @@
 //
 // Usage:
 //   tracker.MarkChanged(chunk);
-//   lastSeen = tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) { ... }).Revision;
+//
+//   const ChangeReadResult result = tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) { ... });
+//   if (result.NeedsFullRebuild)
+//   {
+//       // The callback was not called. Rebuild everything from the current state of the grid.
+//   }
+//   lastSeen = result.Revision;   // Only after handling NeedsFullRebuild, or the discarded changes are never handled
 
 namespace fudo::core
 {
@@ -100,8 +106,17 @@ namespace fudo::core
         // (Recording to another tracker is fine, and so is reading this tracker again.)
         // A reader that needs to record while it goes through the changes collects them in its own buffer first:
         //   buffer.clear();
-        //   lastSeen = tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) { buffer.push_back(change); }).Revision;
-        //   for (const ChunkChange& change : buffer) { ... }
+        //   const ChangeReadResult result =
+        //       tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) { buffer.push_back(change); });
+        //   if (result.NeedsFullRebuild)
+        //   {
+        //       // The buffer is empty. Rebuild everything from the current state of the grid.
+        //   }
+        //   else
+        //   {
+        //       for (const ChunkChange& change : buffer) { ... }
+        //   }
+        //   lastSeen = result.Revision;
         template <class Fn>
         [[nodiscard]] ChangeReadResult ForEachChangedChunk(uint64_t since, Fn&& fn) const
         {
