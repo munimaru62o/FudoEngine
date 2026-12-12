@@ -39,6 +39,14 @@ namespace fudo::core
         static_assert(!std::is_copy_constructible_v<Queue>);
         static_assert(!std::is_copy_assignable_v<Queue>);
 
+        // ConsumeAll accepts only a function that can be called with const T&
+        template <class Fn>
+        constexpr bool CanConsumeWith = requires(Queue& queue, Fn fn) { queue.ConsumeAll(fn); };
+        static_assert(CanConsumeWith<void (*)(const EditCommand&)>);
+        static_assert(CanConsumeWith<void (*)(EditCommand)>);   // Taking a copy is also fine
+        static_assert(!CanConsumeWith<void (*)(int)>);
+        static_assert(!CanConsumeWith<void (*)(EditCommand&)>);   // Commands are given as const
+
         [[maybe_unused]] int32_t UseCommandQueue()
         {
             Queue queue;

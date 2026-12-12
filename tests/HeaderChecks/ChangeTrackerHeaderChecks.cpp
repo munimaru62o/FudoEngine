@@ -16,6 +16,13 @@ namespace fudo::core
         static_assert(!std::is_copy_constructible_v<ChangeTracker>);
         static_assert(!std::is_copy_assignable_v<ChangeTracker>);
 
+        // ForEachChangedChunk accepts only a function that can be called with const ChunkChange&
+        template <class Fn>
+        constexpr bool CanReadWith = requires(const ChangeTracker& tracker, Fn fn) { tracker.ForEachChangedChunk(0, fn); };
+        static_assert(CanReadWith<void (*)(const ChunkChange&)>);
+        static_assert(!CanReadWith<void (*)(int)>);
+        static_assert(!CanReadWith<void (*)(ChunkChange&)>);   // Changes are given as const
+
         [[maybe_unused]] uint64_t UseChangeTracker()
         {
             ChangeTracker tracker(4);

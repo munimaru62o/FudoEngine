@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -59,6 +60,7 @@ namespace fudo::core
         // fn may push to this queue. Those commands are kept for the next ConsumeAll.
         // fn must not call ConsumeAll on this queue.
         template <class Fn>
+            requires std::invocable<Fn&, const T&>
         void ConsumeAll(Fn&& fn)
         {
             // The nested call is ignored, so the commands being consumed are not given twice
