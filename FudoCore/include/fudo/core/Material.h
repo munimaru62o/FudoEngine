@@ -33,7 +33,8 @@ namespace fudo::core
     class MaterialRegistry
     {
     public:
-        // Creates a registry with the empty material (EmptyMaterialId), so Get(EmptyMaterialId) is valid in every registry.
+        // Creates a registry with the empty material (EmptyMaterialId),
+        // so Get(EmptyMaterialId) is valid in a registry made by Create.
         // Fails with ErrorCode::InvalidArgument for a null Name or an Id other than EmptyMaterialId.
         [[nodiscard]] static Result<MaterialRegistry> Create(const MaterialDef& emptyMaterial);
 
