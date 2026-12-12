@@ -4,6 +4,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -136,7 +137,8 @@ namespace fudo::core
             {
                 if (IsLatest(*it))
                 {
-                    fn(*it);
+                    // Through std::invoke, the same way std::invocable checks fn
+                    std::invoke(fn, *it);
                 }
             }
             --ReadDepth;

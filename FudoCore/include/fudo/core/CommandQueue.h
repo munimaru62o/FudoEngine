@@ -2,6 +2,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -78,7 +79,8 @@ namespace fudo::core
             ConsumeInProgress = true;
             for (const T& command : Consuming)
             {
-                fn(command);
+                // Through std::invoke, the same way std::invocable checks fn
+                std::invoke(fn, command);
             }
             ConsumeInProgress = false;
             Consuming.clear();

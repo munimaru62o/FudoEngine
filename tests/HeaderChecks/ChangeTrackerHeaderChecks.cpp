@@ -33,5 +33,14 @@ namespace fudo::core
             const ChangeReadResult result = tracker.ForEachChangedChunk(0, [&count](const ChunkChange&) { ++count; });
             return result.NeedsFullRebuild ? 0 : result.Revision + static_cast<uint64_t>(count) + tracker.GetRevision();
         }
+
+        // ForEachChangedChunk calls fn through std::invoke, the same way std::invocable checks it,
+        // so anything the constraint accepts also compiles, including a pointer to a member of ChunkChange
+        [[maybe_unused]] uint64_t ReadWithMemberPointer()
+        {
+            ChangeTracker tracker(4);
+            tracker.MarkChanged(ChunkCoord{ 0, 0, 0 });
+            return tracker.ForEachChangedChunk(0, &ChunkChange::Revision).Revision;
+        }
     }
 }

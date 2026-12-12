@@ -58,5 +58,14 @@ namespace fudo::core
             queue.ConsumeAll([&count](const EditCommand&) { ++count; });
             return count + queue.GetCount() + (queue.IsEmpty() ? 1 : 0);
         }
+
+        // ConsumeAll calls fn through std::invoke, the same way std::invocable checks it,
+        // so anything the constraint accepts also compiles, including a pointer to a member of T
+        [[maybe_unused]] void ConsumeWithMemberPointer()
+        {
+            CommandQueue<DigCommand> queue;
+            queue.Push(DigCommand{ CellCoord{ 0, 0, 0 } });
+            queue.ConsumeAll(&DigCommand::Cell);
+        }
     }
 }
