@@ -1,8 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -118,6 +120,7 @@ namespace fudo::core
         //   }
         //   lastSeen = result.Revision;
         template <class Fn>
+            requires std::invocable<Fn&, const ChunkChange&>
         [[nodiscard]] ChangeReadResult ForEachChangedChunk(uint64_t since, Fn&& fn) const
         {
             FUDO_ASSERT_MSG(since <= Revision, "since is newer than the latest revision");
@@ -134,7 +137,8 @@ namespace fudo::core
             {
                 if (IsLatest(*it))
                 {
-                    fn(*it);
+                    // Through std::invoke, the same way std::invocable checks fn
+                    std::invoke(fn, *it);
                 }
             }
             --ReadDepth;
