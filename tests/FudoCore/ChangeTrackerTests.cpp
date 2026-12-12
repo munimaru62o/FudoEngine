@@ -215,6 +215,54 @@ TEST_CASE("A reader that fell too far behind is told to rebuild everything", "[c
     CHECK(behind.Coords() == std::vector<ChunkCoord>{ D });
 }
 
+TEST_CASE("A callback can read the same tracker again and record to another tracker", "[core][change-tracker]")
+{
+    ChangeTracker terrain(16);
+    ChangeTracker water(16);
+    terrain.MarkChanged(A);
+    terrain.MarkChanged(B);
+
+    int32_t nestedCount = 0;
+    const ChangeReadResult result = terrain.ForEachChangedChunk(0, [&](const ChunkChange& change) {
+        (void)terrain.ForEachChangedChunk(0, [&nestedCount](const ChunkChange&) { ++nestedCount; });
+        water.MarkChanged(change.Coord);
+    });
+    CHECK_FALSE(result.NeedsFullRebuild);
+    CHECK(nestedCount == 4);   // 2 changes read again in each of the 2 callbacks
+
+    Reader reader;
+    reader.Read(water);
+    CHECK(reader.Coords() == std::vector<ChunkCoord>{ A, B });
+
+    // After the reads, the tracker that was read records changes again
+    terrain.MarkChanged(C);
+    CHECK(terrain.GetRevision() == 3);
+}
+
+TEST_CASE("A reader that collects the changes first can record while going through them", "[core][change-tracker]")
+{
+    ChangeTracker tracker(1);
+    tracker.MarkChanged(A);
+    tracker.MarkChanged(B);
+
+    std::vector<ChunkChange> buffer;
+    const uint64_t lastSeen = tracker.ForEachChangedChunk(0, [&buffer](const ChunkChange& change) {
+        buffer.push_back(change);
+    }).Revision;
+    for (const ChunkChange& change : buffer)
+    {
+        tracker.MarkRemoved(change.Coord);   // Compacts the log, but the buffer is the reader's own
+    }
+
+    Reader reader;
+    reader.LastSeen = lastSeen;
+    reader.Read(tracker);
+    CHECK_FALSE(reader.NeededFullRebuild);
+    REQUIRE(reader.Coords() == std::vector<ChunkCoord>{ A, B });
+    CHECK(reader.Changes[0].Kind == ChunkChangeKind::Removed);
+    CHECK(reader.Changes[1].Kind == ChunkChangeKind::Removed);
+}
+
 TEST_CASE("The same calls give the same changes in the same order", "[core][change-tracker]")
 {
     const auto run = []
@@ -284,6 +332,27 @@ TEST_CASE("Misusing the tracker is caught by FUDO_ASSERT", "[core][change-tracke
         tracker.MarkChanged(A);
         (void)tracker.ForEachChangedChunk(5, [](const ChunkChange&) {});
         CHECK(spy.GetFailureCount() == 1);
+    }
+
+    SECTION("A callback must not record changes to the tracker it reads, and such changes are not recorded")
+    {
+        // With 1 tracked chunk, recording a third change would compact the log while it is being read
+        ChangeTracker tracker(1);
+        tracker.MarkChanged(A);
+        tracker.MarkChanged(B);
+
+        Reader reader;
+        reader.LastSeen = tracker.ForEachChangedChunk(0, [&tracker](const ChunkChange&) {
+            tracker.MarkChanged(C);
+            tracker.MarkRemoved(D);
+        }).Revision;
+        CHECK(spy.GetFailureCount() == 4);   // 2 calls in each of the 2 callbacks
+        CHECK(tracker.GetRevision() == 2);
+
+        // Recording works again after the read
+        tracker.MarkChanged(C);
+        reader.Read(tracker);
+        CHECK(reader.Coords() == std::vector<ChunkCoord>{ C });
     }
 }
 

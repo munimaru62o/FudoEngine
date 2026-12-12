@@ -95,6 +95,13 @@ namespace fudo::core
         // once per chunk with its latest change, in the order the latest changes were recorded.
         // The order depends only on the sequence of MarkChanged / MarkRemoved calls.
         // `since` must not be newer than GetRevision() (0 = since the start).
+        //
+        // fn must not call MarkChanged / MarkRemoved on this tracker, because recording may reallocate or compact the log being read.
+        // (Recording to another tracker is fine, and so is reading this tracker again.)
+        // A reader that needs to record while it goes through the changes collects them in its own buffer first:
+        //   buffer.clear();
+        //   lastSeen = tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) { buffer.push_back(change); }).Revision;
+        //   for (const ChunkChange& change : buffer) { ... }
         template <class Fn>
         [[nodiscard]] ChangeReadResult ForEachChangedChunk(uint64_t since, Fn&& fn) const
         {
@@ -107,6 +114,7 @@ namespace fudo::core
             // The log is in revision order, so the first change after `since` is found by binary search
             const auto first = std::upper_bound(Log.begin(), Log.end(), since,
                 [](uint64_t value, const ChunkChange& change) { return value < change.Revision; });
+            ++ReadDepth;
             for (auto it = first; it != Log.end(); ++it)
             {
                 if (IsLatest(*it))
@@ -114,12 +122,20 @@ namespace fudo::core
                     fn(*it);
                 }
             }
+            --ReadDepth;
             return ChangeReadResult{ Revision, false };
         }
 
     private:
         void Record(const ChunkCoord& chunk, ChunkChangeKind kind)
         {
+            // The change is not recorded, so the read in progress keeps a valid log
+            FUDO_ASSERT_MSG(ReadDepth == 0, "Changes must not be recorded from a ForEachChangedChunk callback of the same tracker");
+            if (ReadDepth > 0) [[unlikely]]
+            {
+                return;
+            }
+
             ++Revision;
             Latest.insert_or_assign(chunk, Revision);
             Log.push_back(ChunkChange{ chunk, kind, Revision });
@@ -161,6 +177,10 @@ namespace fudo::core
         int32_t  MaxTrackedChunks;
         uint64_t Revision = 0;
         uint64_t DiscardedRevision = 0;   // Changes up to this revision may have been discarded
+
+        // How many ForEachChangedChunk calls are running (a counter, so a callback can read this tracker again).
+        // Mutable because reading is const. Kept in every build, so the class layout does not depend on FUDO_ENABLE_ASSERTS.
+        mutable int32_t ReadDepth = 0;
 
         std::vector<ChunkChange> Log;                                               // In revision order
         std::unordered_map<ChunkCoord, uint64_t, detail::ChunkCoordHash> Latest;    // Chunk -> its latest revision in Log
