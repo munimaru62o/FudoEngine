@@ -21,6 +21,7 @@ target_include_directories(FudoTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(FudoTests PRIVATE
     Fudo::Core
     Fudo::Terrain
+    Fudo::World
     Catch2::Catch2WithMain)
 
 catch_discover_tests(FudoTests DISCOVERY_MODE PRE_TEST)
@@ -33,5 +34,5 @@ catch_discover_tests(FudoTests DISCOVERY_MODE PRE_TEST)
 # Only compiled, never linked or run. Kept out of the core sources, so it is not copied to the UE side.
 fudo_glob_sources(FUDO_HEADER_CHECK_SOURCES HeaderChecks)
 add_library(FudoHeaderChecks OBJECT ${FUDO_HEADER_CHECK_SOURCES})
-target_link_libraries(FudoHeaderChecks PRIVATE Fudo::Core Fudo::Terrain)
+target_link_libraries(FudoHeaderChecks PRIVATE Fudo::Core Fudo::Terrain Fudo::World)
 fudo_configure_core_target(FudoHeaderChecks)
