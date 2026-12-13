@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
@@ -20,25 +23,25 @@ using fudo::core::ValidationResult;
 
 namespace
 {
-    constexpr MaterialId RockId = 1;
-    constexpr MaterialId SandId = 5;
+constexpr MaterialId RockId = 1;
+constexpr MaterialId SandId = 5;
 
-    const MaterialDef Air{ EmptyMaterialId, "Air", false };
+const MaterialDef Air{ EmptyMaterialId, "Air", false };
 
-    MaterialRegistry MakeRegistry()
-    {
-        Result<MaterialRegistry> result = MaterialRegistry::Create(Air);
-        REQUIRE(result.HasValue());
-        return std::move(result).GetValue();
-    }
-
-    void CheckRejected(MaterialRegistry& registry, const MaterialDef& def, ErrorCode expected)
-    {
-        const ValidationResult result = registry.Register(def);
-        REQUIRE(result.HasError());
-        CHECK(result.GetError().Code == expected);
-    }
+MaterialRegistry MakeRegistry()
+{
+    Result<MaterialRegistry> result = MaterialRegistry::Create(Air);
+    REQUIRE(result.HasValue());
+    return std::move(result).GetValue();
 }
+
+void CheckRejected(MaterialRegistry& registry, const MaterialDef& def, ErrorCode expected)
+{
+    const ValidationResult result = registry.Register(def);
+    REQUIRE(result.HasError());
+    CHECK(result.GetError().Code == expected);
+}
+} // namespace
 
 TEST_CASE("A new registry has only the empty material", "[core][material]")
 {

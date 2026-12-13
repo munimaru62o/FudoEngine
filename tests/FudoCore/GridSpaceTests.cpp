@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -16,21 +19,25 @@ using fudo::core::WorldPos;
 
 namespace
 {
-    // The provisional values for the first vertical slice
-    constexpr GridSpace TerrainSpace{ 0.5, 4 };   // 0.5 m cells, 16^3 cells per chunk (8 m)
-    constexpr GridSpace WaterSpace{ 1.0, 3 };     // 1 m cells, 8^3 cells per chunk (8 m)
+// The provisional values for the first vertical slice
 
-    // Fine cells, as a digging game might use
-    constexpr GridSpace FineSpace{ 1.0 / 16.0, 5 };   // 1/16 m cells, 32^3 cells per chunk (2 m)
+/** 0.5 m cells, 16^3 cells per chunk (8 m). */
+constexpr GridSpace TerrainSpace{ 0.5, 4 };
 
-    void CheckRejected(const GridSpace& space)
-    {
-        CAPTURE(space.CellSize, space.ChunkShift);
-        const fudo::core::ValidationResult result = Validate(space);
-        REQUIRE(result.HasError());
-        CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
-    }
+/** 1 m cells, 8^3 cells per chunk (8 m). */
+constexpr GridSpace WaterSpace{ 1.0, 3 };
+
+/** Fine cells, as a digging game might use: 1/16 m cells, 32^3 cells per chunk (2 m). */
+constexpr GridSpace FineSpace{ 1.0 / 16.0, 5 };
+
+void CheckRejected(const GridSpace& space)
+{
+    CAPTURE(space.CellSize, space.ChunkShift);
+    const fudo::core::ValidationResult result = Validate(space);
+    REQUIRE(result.HasError());
+    CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 }
+} // namespace
 
 TEST_CASE("Validate accepts powers of two as CellSize without a fixed range", "[core][grid-space]")
 {
@@ -161,8 +168,7 @@ TEST_CASE("CellToWorld gives the min corner, and WorldToCell maps it back", "[co
     CAPTURE(space.CellSize, space.ChunkShift);
 
     CHECK(CellToWorld(space, CellCoord{ 0, 0, 0 }) == WorldPos{ 0.0, 0.0, 0.0 });
-    CHECK(CellToWorld(space, CellCoord{ -1, 2, -3 })
-        == WorldPos{ -space.CellSize, 2.0 * space.CellSize, -3.0 * space.CellSize });
+    CHECK(CellToWorld(space, CellCoord{ -1, 2, -3 }) == WorldPos{ -space.CellSize, 2.0 * space.CellSize, -3.0 * space.CellSize });
 
     for (int32_t i = -40; i <= 40; ++i)
     {

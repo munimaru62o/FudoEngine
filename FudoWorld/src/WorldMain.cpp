@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include "fudo/world/World.h"
 
 #include <utility>
@@ -5,87 +8,89 @@
 
 namespace fudo::world
 {
-    namespace
+namespace
+{
+// A new kind of terrain::EditCommand needs an overload of CheckTerrainEdit, or EnqueueTerrainEdit fails to compile
+
+/** Checks one kind of terrain edit before it is queued. */
+core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::SetMaterialCommand& command)
+{
+    if (!materials.IsRegistered(command.Material))
     {
-        // Checks one kind of terrain edit before it is queued.
-        // A new kind of terrain::EditCommand needs an overload here, or EnqueueTerrainEdit fails to compile.
-        core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::SetMaterialCommand& command)
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the edit uses a material that is not registered");
+    }
+    return core::MakeSuccess();
+}
+} // namespace
+
+core::Result<World> World::Create(const WorldDesc& desc)
+{
+    if (desc.MaterialCount < 0)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::MaterialCount must not be negative");
+    }
+    if (desc.MaterialCount > 0 && desc.Materials == nullptr)
+    {
+        return core::MakeError(
+            core::ErrorCode::InvalidArgument, "WorldDesc::Materials must not be null when MaterialCount is positive");
+    }
+
+    core::Result<core::MaterialRegistry> materials = core::MaterialRegistry::Create(desc.EmptyMaterial);
+    if (materials.HasError())
+    {
+        return core::Unexpected{ materials.GetError() };
+    }
+    for (int32_t i = 0; i < desc.MaterialCount; ++i)
+    {
+        if (const core::ValidationResult registered = materials->Register(desc.Materials[i]); registered.HasError())
         {
-            if (!materials.IsRegistered(command.Material))
-            {
-                return core::MakeError(core::ErrorCode::InvalidArgument, "the edit uses a material that is not registered");
-            }
-            return core::MakeSuccess();
+            return core::Unexpected{ registered.GetError() };
         }
     }
 
-    core::Result<World> World::Create(const WorldDesc& desc)
+    std::unique_ptr<terrain::Terrain> terrainModule;
+    if (desc.Terrain != nullptr)
     {
-        if (desc.MaterialCount < 0)
+        core::Result<terrain::Terrain> created = terrain::Terrain::Create(*desc.Terrain);
+        if (created.HasError())
         {
-            return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::MaterialCount must not be negative");
+            return core::Unexpected{ created.GetError() };
         }
-        if (desc.MaterialCount > 0 && desc.Materials == nullptr)
-        {
-            return core::MakeError(core::ErrorCode::InvalidArgument,
-                "WorldDesc::Materials must not be null when MaterialCount is positive");
-        }
-
-        core::Result<core::MaterialRegistry> materials = core::MaterialRegistry::Create(desc.EmptyMaterial);
-        if (materials.HasError())
-        {
-            return core::Unexpected{ materials.GetError() };
-        }
-        for (int32_t i = 0; i < desc.MaterialCount; ++i)
-        {
-            if (const core::ValidationResult registered = materials->Register(desc.Materials[i]); registered.HasError())
-            {
-                return core::Unexpected{ registered.GetError() };
-            }
-        }
-
-        std::unique_ptr<terrain::Terrain> terrainModule;
-        if (desc.Terrain != nullptr)
-        {
-            core::Result<terrain::Terrain> created = terrain::Terrain::Create(*desc.Terrain);
-            if (created.HasError())
-            {
-                return core::Unexpected{ created.GetError() };
-            }
-            terrainModule = std::make_unique<terrain::Terrain>(std::move(*created));
-        }
-
-        return World(std::move(*materials), std::move(terrainModule));
+        terrainModule = std::make_unique<terrain::Terrain>(std::move(*created));
     }
 
-    World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule)
-        : Materials(std::move(materials))
-        , Terrain(std::move(terrainModule))
-    {
-    }
+    return World(std::move(*materials), std::move(terrainModule));
+}
 
-    void World::Step()
-    {
-        // 1. Apply the edits queued since the last step
-        if (Terrain != nullptr)
-        {
-            Terrain->ApplyCommands();
-        }
-    }
+World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule)
+    : Materials(std::move(materials))
+    , Terrain(std::move(terrainModule))
+{
+}
 
-    core::ValidationResult World::EnqueueTerrainEdit(const terrain::EditCommand& command)
+void World::Step()
+{
+    // 1. Apply the edits queued since the last step
+    if (Terrain != nullptr)
     {
-        if (Terrain == nullptr)
-        {
-            return core::MakeError(core::ErrorCode::InvalidArgument, "the world has no terrain");
-        }
-        if (const core::ValidationResult valid = std::visit([this](const auto& edit) { return CheckTerrainEdit(Materials, edit); }, command);
-            valid.HasError())
-        {
-            return valid;
-        }
-
-        Terrain->Enqueue(command);
-        return core::MakeSuccess();
+        Terrain->ApplyCommands();
     }
 }
+
+core::ValidationResult World::EnqueueTerrainEdit(const terrain::EditCommand& command)
+{
+    if (Terrain == nullptr)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the world has no terrain");
+    }
+    if (const core::ValidationResult valid =
+            std::visit([this](const auto& edit) { return CheckTerrainEdit(Materials, edit); }, command);
+        valid.HasError())
+    {
+        return valid;
+    }
+
+    Terrain->Enqueue(command);
+    return core::MakeSuccess();
+}
+} // namespace fudo::world

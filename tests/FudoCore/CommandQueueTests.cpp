@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -15,19 +18,19 @@ using fudo::core::CommandQueue;
 
 namespace
 {
-    struct TestCommand
-    {
-        int32_t Id;
-    };
+struct TestCommand
+{
+    int32_t Id;
+};
 
-    // Collects the ids of the commands that ConsumeAll gives
-    std::vector<int32_t> ConsumeIds(CommandQueue<TestCommand>& queue)
-    {
-        std::vector<int32_t> ids;
-        queue.ConsumeAll([&ids](const TestCommand& command) { ids.push_back(command.Id); });
-        return ids;
-    }
+/** Collects the ids of the commands that ConsumeAll gives. */
+std::vector<int32_t> ConsumeIds(CommandQueue<TestCommand>& queue)
+{
+    std::vector<int32_t> ids;
+    queue.ConsumeAll([&ids](const TestCommand& command) { ids.push_back(command.Id); });
+    return ids;
 }
+} // namespace
 
 TEST_CASE("A new queue has no commands", "[core][command-queue]")
 {
@@ -74,10 +77,9 @@ TEST_CASE("Commands pushed from the ConsumeAll callback are kept for the next Co
     // Like a coupling rule that reacts to each applied edit with a follow-up edit.
     // Enough follow-ups are pushed to reallocate the pending array, which must not affect the array being read.
     constexpr int32_t FollowUpsPerCommand = 64;
-    constexpr int32_t FollowUpIdStride = 1000;   // Follow-up ids are command.Id * stride + i, so each one is distinct
+    constexpr int32_t FollowUpIdStride = 1000; // Follow-up ids are command.Id * stride + i, so each one is distinct
     std::vector<int32_t> given;
-    queue.ConsumeAll([&](const TestCommand& command)
-    {
+    queue.ConsumeAll([&](const TestCommand& command) {
         given.push_back(command.Id);
         for (int32_t i = 0; i < FollowUpsPerCommand; ++i)
         {
@@ -106,8 +108,7 @@ TEST_CASE("GetCount counts only the commands waiting for the next ConsumeAll", "
     queue.Push(TestCommand{ 2 });
 
     std::vector<int32_t> countsInCallback;
-    queue.ConsumeAll([&](const TestCommand& command)
-    {
+    queue.ConsumeAll([&](const TestCommand& command) {
         countsInCallback.push_back(queue.GetCount());
         queue.Push(TestCommand{ command.Id + 10 });
     });
@@ -132,13 +133,12 @@ TEST_CASE("Push moves a command passed as an rvalue", "[core][command-queue]")
 
     const CellCoord* givenData = nullptr;
     std::size_t givenCount = 0;
-    queue.ConsumeAll([&](const CellListCommand& given)
-    {
+    queue.ConsumeAll([&](const CellListCommand& given) {
         givenData = given.Cells.data();
         givenCount = given.Cells.size();
     });
     CHECK(givenCount == 2);
-    CHECK(givenData == cellsData);   // The same array, so it was moved and not copied
+    CHECK(givenData == cellsData); // The same array, so it was moved and not copied
 }
 
 TEST_CASE("A queue holds commands of different kinds as a std::variant", "[core][command-queue]")
@@ -151,7 +151,7 @@ TEST_CASE("A queue holds commands of different kinds as a std::variant", "[core]
     struct PlaceCommand
     {
         CellCoord Cell;
-        uint16_t  Material;
+        uint16_t Material;
     };
     using EditCommand = std::variant<DigCommand, PlaceCommand>;
 
@@ -176,7 +176,7 @@ TEST_CASE("A moved queue keeps its commands", "[core][command-queue]")
     CommandQueue<TestCommand> assigned;
     assigned.Push(TestCommand{ 9 });
     assigned = std::move(moved);
-    moved = CommandQueue<TestCommand>();   // A moved-from queue can be assigned again
+    moved = CommandQueue<TestCommand>(); // A moved-from queue can be assigned again
     assigned.Push(TestCommand{ 3 });
     CHECK(ConsumeIds(assigned) == std::vector<int32_t>{ 3 });
 }
@@ -191,8 +191,7 @@ TEST_CASE("ConsumeAll called from its own callback asserts and does nothing", "[
     const fudo::test::ScopedAssertSpy spy;
     std::vector<int32_t> given;
     std::vector<int32_t> givenByNested;
-    queue.ConsumeAll([&](const TestCommand& command)
-    {
+    queue.ConsumeAll([&](const TestCommand& command) {
         given.push_back(command.Id);
         queue.ConsumeAll([&givenByNested](const TestCommand& nested) { givenByNested.push_back(nested.Id); });
     });

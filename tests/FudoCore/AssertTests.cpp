@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <string_view>
@@ -12,10 +15,10 @@ using fudo::test::ScopedAssertSpy;
 
 namespace
 {
-    void DummyHandler(const fudo::core::AssertInfo&)
-    {
-    }
+void DummyHandler(const fudo::core::AssertInfo&)
+{
 }
+} // namespace
 
 TEST_CASE("SetAssertHandler returns the previous handler and nullptr restores the default", "[core][assert]")
 {

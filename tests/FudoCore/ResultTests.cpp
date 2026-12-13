@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
@@ -16,40 +19,56 @@ using fudo::core::ValidationResult;
 
 namespace
 {
-    // Counts live instances, to check that Result constructs and destroys its value exactly once
-    struct Tracked
+/**
+ * @struct Tracked
+ * @brief Counts live instances, to check that Result constructs and destroys its value exactly once.
+ */
+struct Tracked
+{
+    static inline int Alive = 0;
+
+    explicit Tracked(int value)
+        : Value(value)
     {
-        static inline int Alive = 0;
-
-        int Value;
-
-        explicit Tracked(int value) : Value(value) { ++Alive; }
-        Tracked(const Tracked& other) : Value(other.Value) { ++Alive; }
-        Tracked(Tracked&& other) noexcept : Value(other.Value) { ++Alive; }
-        Tracked& operator=(const Tracked&) = default;
-        Tracked& operator=(Tracked&&) = default;
-        ~Tracked() { --Alive; }
-    };
-
-    // The usual shape of a function that can fail
-    Result<int> ParsePositive(int input)
-    {
-        if (input <= 0)
-        {
-            return MakeError(ErrorCode::InvalidArgument, "input must be positive");
-        }
-        return input;
+        ++Alive;
     }
-
-    ValidationResult CheckPowerOfTwo(int value)
+    Tracked(const Tracked& other)
+        : Value(other.Value)
     {
-        if (value <= 0 || (value & (value - 1)) != 0)
-        {
-            return MakeError(ErrorCode::InvalidArgument, "value must be a power of two");
-        }
-        return MakeSuccess();
+        ++Alive;
     }
+    Tracked(Tracked&& other) noexcept
+        : Value(other.Value)
+    {
+        ++Alive;
+    }
+    ~Tracked() { --Alive; }
+
+    Tracked& operator=(const Tracked&) = default;
+    Tracked& operator=(Tracked&&) = default;
+
+    int Value;
+};
+
+/** The usual shape of a function that can fail. */
+Result<int> ParsePositive(int input)
+{
+    if (input <= 0)
+    {
+        return MakeError(ErrorCode::InvalidArgument, "input must be positive");
+    }
+    return input;
 }
+
+ValidationResult CheckPowerOfTwo(int value)
+{
+    if (value <= 0 || (value & (value - 1)) != 0)
+    {
+        return MakeError(ErrorCode::InvalidArgument, "value must be a power of two");
+    }
+    return MakeSuccess();
+}
+} // namespace
 
 TEST_CASE("A Result holding a value", "[core][result]")
 {
@@ -106,25 +125,25 @@ TEST_CASE("Result constructs and destroys its value exactly once", "[core][resul
         Result<Tracked> a = Tracked(1);
         CHECK(Tracked::Alive == 1);
 
-        Result<Tracked> b = a;   // copy of a value
+        Result<Tracked> b = a; // copy of a value
         CHECK(Tracked::Alive == 2);
 
         Result<Tracked> e = MakeError(ErrorCode::OutOfRange, "error");
         CHECK(Tracked::Alive == 2);
 
-        e = a;   // error <- value
+        e = a; // error <- value
         CHECK(Tracked::Alive == 3);
         CHECK(e->Value == 1);
 
-        a = MakeError(ErrorCode::OutOfRange, "error");   // value <- error
+        a = MakeError(ErrorCode::OutOfRange, "error"); // value <- error
         CHECK(Tracked::Alive == 2);
         CHECK_FALSE(a.HasValue());
 
-        b = std::move(e);   // value <- value (e still holds its moved-from value)
+        b = std::move(e); // value <- value (e still holds its moved-from value)
         CHECK(Tracked::Alive == 2);
 
         const Result<Tracked>& alias = b;
-        b = alias;   // self-assignment keeps the value
+        b = alias; // self-assignment keeps the value
         CHECK(Tracked::Alive == 2);
         CHECK(b->Value == 1);
     }
@@ -175,7 +194,7 @@ TEST_CASE("ValidationResult is a success or an error", "[core][result]")
     CHECK(ok.IsSuccess());
     CHECK_FALSE(ok.HasError());
     CHECK(static_cast<bool>(ok));
-    CHECK(ok.HasValue());   // The same as IsSuccess(), under the name Result<T> uses
+    CHECK(ok.HasValue()); // The same as IsSuccess(), under the name Result<T> uses
 
     const ValidationResult ng = CheckPowerOfTwo(12);
     CHECK_FALSE(ng.IsSuccess());

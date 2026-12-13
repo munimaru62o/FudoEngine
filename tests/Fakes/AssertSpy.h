@@ -1,47 +1,63 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #pragma once
 
 #include "fudo/core/Assert.h"
 
 namespace fudo::test
 {
-    // Installs an assert handler that only records failures, for the lifetime of the object,
-    // and restores the previous handler afterwards.
-    //
-    // The handler returns, so execution continues after the failed FUDO_ASSERT. Use it only
-    // where continuing is harmless (e.g. calling FUDO_ASSERT directly in a test). Do not make
-    // it throw: the core is built without exceptions, and an exception passing through core
-    // functions is undefined behavior.
-    class ScopedAssertSpy
+/**
+ * @class ScopedAssertSpy
+ * @brief Installs an assert handler that only records failures, for the lifetime of the object.
+ *
+ * The previous handler is restored when the object is destroyed.
+ *
+ * Usage:
+ * @code
+ * ScopedAssertSpy spy;
+ * FUDO_ASSERT(false);
+ * CHECK(spy.GetFailureCount() == 1);
+ * @endcode
+ *
+ * @warning The handler returns, so execution continues after the failed FUDO_ASSERT.
+ *          Use it only where continuing is harmless (e.g. calling FUDO_ASSERT directly in a test).
+ * @warning Do not make it throw: the core is built without exceptions,
+ *          and an exception passing through core functions is undefined behavior.
+ */
+class ScopedAssertSpy
+{
+  private:
+    static inline int FailureCount = 0;
+    static inline core::AssertInfo LastFailure{};
+
+  public:
+    ScopedAssertSpy()
+        : Previous(core::SetAssertHandler(&Record))
     {
-    public:
-        ScopedAssertSpy()
-            : Previous(core::SetAssertHandler(&Record))
-        {
-            FailureCount = 0;
-            LastFailure = {};
-        }
+        FailureCount = 0;
+        LastFailure = {};
+    }
 
-        ~ScopedAssertSpy()
-        {
-            core::SetAssertHandler(Previous);
-        }
+    ~ScopedAssertSpy() { core::SetAssertHandler(Previous); }
 
-        ScopedAssertSpy(const ScopedAssertSpy&) = delete;
-        ScopedAssertSpy& operator=(const ScopedAssertSpy&) = delete;
+    ScopedAssertSpy(const ScopedAssertSpy&) = delete;
 
-        int GetFailureCount() const { return FailureCount; }
-        const core::AssertInfo& GetLastFailure() const { return LastFailure; }
+  public:
+    ScopedAssertSpy& operator=(const ScopedAssertSpy&) = delete;
 
-    private:
-        static void Record(const core::AssertInfo& info)
-        {
-            ++FailureCount;
-            LastFailure = info;
-        }
+  public:
+    int GetFailureCount() const { return FailureCount; }
+    const core::AssertInfo& GetLastFailure() const { return LastFailure; }
 
-        static inline int FailureCount = 0;
-        static inline core::AssertInfo LastFailure{};
+  private:
+    static void Record(const core::AssertInfo& info)
+    {
+        ++FailureCount;
+        LastFailure = info;
+    }
 
-        core::AssertHandler Previous;
-    };
-}
+  private:
+    core::AssertHandler Previous;
+};
+} // namespace fudo::test

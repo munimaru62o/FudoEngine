@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
@@ -14,13 +17,10 @@ using fudo::core::WorldPos;
 
 namespace
 {
-    // True when CellToLocal accepts a C (checked without a compile error, through a concept)
-    template <class C>
-    concept AcceptedByCellToLocal = requires(const GridSpace& space, const C& coord)
-    {
-        CellToLocal(space, coord);
-    };
-}
+/** True when CellToLocal accepts a C (checked without a compile error, through a concept). */
+template <class C>
+concept AcceptedByCellToLocal = requires(const GridSpace& space, const C& coord) { CellToLocal(space, coord); };
+} // namespace
 
 TEST_CASE("Coordinate types have the documented component types", "[core][coord]")
 {
