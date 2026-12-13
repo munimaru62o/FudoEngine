@@ -68,7 +68,7 @@ struct TerrainChunkChange
  * @class Terrain
  * @brief The terrain: which material is in each cell.
  *
- * - Every cell starts as EmptyMaterialId. Memory is used only for the chunks that have another material somewhere:
+ * - Every cell starts as EmptyMaterialId. Memory is used only for the chunks that were created:
  *   a chunk is created when a cell in it is first set to another material,
  *   and a cell whose chunk does not exist reads as EmptyMaterialId.
  *   So the terrain has no size limit, and a reader does not need to know which chunks exist.
@@ -90,6 +90,7 @@ struct TerrainChunkChange
  * lastSeen = result.Revision;
  * @endcode
  *
+ * @note A created chunk is kept even after all its cells become EmptyMaterialId again (e.g. by digging).
  * @note Which materials exist is not checked here. The terrain only stores MaterialIds;
  *       the code that owns the MaterialRegistry checks them.
  */
