@@ -21,7 +21,10 @@ using fudo::core::ChunkCoord;
 
 namespace
 {
-// A reader that keeps the revision it last saw, like the display or a coupling rule would
+/**
+ * @struct Reader
+ * @brief A reader that keeps the revision it last saw, like the display or a coupling rule would.
+ */
 struct Reader
 {
     uint64_t LastSeen = 0;

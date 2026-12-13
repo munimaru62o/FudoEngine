@@ -7,13 +7,24 @@
 
 namespace fudo::test
 {
-// Installs an assert handler that only records failures, for the lifetime of the object,
-// and restores the previous handler afterwards.
-//
-// The handler returns, so execution continues after the failed FUDO_ASSERT. Use it only
-// where continuing is harmless (e.g. calling FUDO_ASSERT directly in a test). Do not make
-// it throw: the core is built without exceptions, and an exception passing through core
-// functions is undefined behavior.
+/**
+ * @class ScopedAssertSpy
+ * @brief Installs an assert handler that only records failures, for the lifetime of the object.
+ *
+ * The previous handler is restored when the object is destroyed.
+ *
+ * Usage:
+ * @code
+ * ScopedAssertSpy spy;
+ * FUDO_ASSERT(false);
+ * CHECK(spy.GetFailureCount() == 1);
+ * @endcode
+ *
+ * @warning The handler returns, so execution continues after the failed FUDO_ASSERT.
+ *          Use it only where continuing is harmless (e.g. calling FUDO_ASSERT directly in a test).
+ * @warning Do not make it throw: the core is built without exceptions,
+ *          and an exception passing through core functions is undefined behavior.
+ */
 class ScopedAssertSpy
 {
   public:

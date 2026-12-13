@@ -1,16 +1,16 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-// Compiles CommandQueue.h with the core settings (see tests/CMakeLists.txt).
-// The explicit instantiation compiles every non-template member function.
-// ConsumeAll is a template that is only compiled where it is called, so it is called here.
-
 #include <cstdint>
 #include <type_traits>
 #include <variant>
 
 #include "fudo/core/CommandQueue.h"
 #include "fudo/core/Coord.h"
+
+// Compiles CommandQueue.h with the core settings (see tests/CMakeLists.txt).
+// The explicit instantiation compiles every non-template member function.
+// ConsumeAll is a template that is only compiled where it is called, so it is called here.
 
 namespace fudo::core
 {

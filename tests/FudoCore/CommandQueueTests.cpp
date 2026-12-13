@@ -23,7 +23,7 @@ struct TestCommand
     int32_t Id;
 };
 
-// Collects the ids of the commands that ConsumeAll gives
+/** Collects the ids of the commands that ConsumeAll gives. */
 std::vector<int32_t> ConsumeIds(CommandQueue<TestCommand>& queue)
 {
     std::vector<int32_t> ids;

@@ -19,9 +19,10 @@ using fudo::core::GridSpace;
 
 namespace
 {
-constexpr GridSpace WaterSpace{ 1.0, 2 }; // 4^3 cells per chunk
+/** 4^3 cells per chunk. */
+constexpr GridSpace WaterSpace{ 1.0, 2 };
 
-// A different value for every cell of the grid, so a wrong cell is noticed
+/** A different value for every cell of the grid, so a wrong cell is noticed. */
 float CellValue(const CellCoord& cell)
 {
     constexpr float StepX = 1.0f;

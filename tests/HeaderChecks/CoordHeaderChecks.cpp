@@ -1,10 +1,10 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
+#include "fudo/core/Coord.h"
+
 // Compiles Coord.h with the core settings (see tests/CMakeLists.txt).
 // Vec3's hidden friend operators are only compiled where they are used, so they are used here.
-
-#include "fudo/core/Coord.h"
 
 namespace fudo::core
 {

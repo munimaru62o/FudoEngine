@@ -1,16 +1,16 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-// Compiles DenseChunkedGrid.h with the core settings (see tests/CMakeLists.txt).
-// The explicit instantiations compile every member function, for the value types the first uses need
-// (float for water, std::uint16_t for material ids).
-
 #include <cstdint>
 #include <optional>
 #include <type_traits>
 #include <utility>
 
 #include "fudo/core/DenseChunkedGrid.h"
+
+// Compiles DenseChunkedGrid.h with the core settings (see tests/CMakeLists.txt).
+// The explicit instantiations compile every member function, for the value types the first uses need
+// (float for water, std::uint16_t for material ids).
 
 template class fudo::core::DenseChunkedGrid<float>;
 template class fudo::core::DenseChunkedGrid<std::uint16_t>;

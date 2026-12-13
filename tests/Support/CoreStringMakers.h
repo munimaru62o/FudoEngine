@@ -10,10 +10,10 @@
 
 #include "fudo/core/Coord.h"
 
-// Lets Catch2 print the core coordinate types in failure messages (instead of "{?}")
-
 namespace Catch
 {
+// Lets Catch2 print the core coordinate types in failure messages (instead of "{?}")
+
 template <>
 struct StringMaker<fudo::core::WorldPos>
 {

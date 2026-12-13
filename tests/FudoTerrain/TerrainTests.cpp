@@ -31,7 +31,8 @@ using fudo::terrain::TerrainDesc;
 
 namespace
 {
-constexpr GridSpace TerrainSpace{ 0.5, 2 }; // 4 cells per chunk side
+/** 4 cells per chunk side. */
+constexpr GridSpace TerrainSpace{ 0.5, 2 };
 constexpr int32_t MaxTrackedChunks = 16;
 constexpr TerrainDesc ValidDesc{ TerrainSpace, MaxTrackedChunks };
 
@@ -51,7 +52,10 @@ void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
     terrain.ApplyCommands();
 }
 
-// A reader that keeps the revision it last saw, like the display would
+/**
+ * @struct Reader
+ * @brief A reader that keeps the revision it last saw, like the display would.
+ */
 struct Reader
 {
     uint64_t LastSeen = 0;

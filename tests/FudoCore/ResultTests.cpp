@@ -19,7 +19,10 @@ using fudo::core::ValidationResult;
 
 namespace
 {
-// Counts live instances, to check that Result constructs and destroys its value exactly once
+/**
+ * @struct Tracked
+ * @brief Counts live instances, to check that Result constructs and destroys its value exactly once.
+ */
 struct Tracked
 {
     static inline int Alive = 0;
@@ -46,7 +49,7 @@ struct Tracked
     ~Tracked() { --Alive; }
 };
 
-// The usual shape of a function that can fail
+/** The usual shape of a function that can fail. */
 Result<int> ParsePositive(int input)
 {
     if (input <= 0)

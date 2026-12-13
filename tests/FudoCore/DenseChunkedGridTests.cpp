@@ -21,7 +21,8 @@ using fudo::core::GridSpace;
 
 namespace
 {
-constexpr GridSpace WaterSpace{ 1.0, 3 }; // 8^3 cells per chunk
+/** 8^3 cells per chunk. */
+constexpr GridSpace WaterSpace{ 1.0, 3 };
 
 std::vector<ChunkCoord> ChunkOrder(const DenseChunkedGrid<float>& grid)
 {

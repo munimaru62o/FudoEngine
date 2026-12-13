@@ -1,15 +1,15 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-// Compiles ChunkView.h with the core settings (see tests/CMakeLists.txt).
-// The explicit instantiations compile every member function, for the value types the first uses need
-// (float for water, std::uint16_t for material ids).
-
 #include <cstdint>
 #include <type_traits>
 #include <utility>
 
 #include "fudo/core/ChunkView.h"
+
+// Compiles ChunkView.h with the core settings (see tests/CMakeLists.txt).
+// The explicit instantiations compile every member function, for the value types the first uses need
+// (float for water, std::uint16_t for material ids).
 
 template class fudo::core::ChunkView<float>;
 template class fudo::core::ChunkView<std::uint16_t>;

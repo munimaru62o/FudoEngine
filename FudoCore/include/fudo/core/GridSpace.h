@@ -11,43 +11,67 @@
 #include "fudo/core/Coord.h"
 #include "fudo/core/Result.h"
 
-// The size of the cells and chunks of one grid instance, and the conversions between
-// world positions, cells and chunks.
-//
-// Every grid instance (terrain, water, wind, heat, ...) has its own GridSpace, with these rules:
-// - The origin is the world origin for every instance (not a setting).
-// - CellSize (m) is a power of two, and a chunk has 2^ChunkShift cells per side.
-// So chunk boundaries of a coarse grid always lie on chunk boundaries of a finer grid
-// (e.g. terrain 0.5 m x 16 = 8 m and water 1 m x 8 = 8 m share the same boundaries).
-//
-// The values come from external data (UE settings, test code, ...). The core only checks them with Validate().
-
 namespace fudo::core
 {
-// The default CellSize is intentionally invalid, so a GridSpace whose values were never set fails Validate().
+/**
+ * @struct GridSpace
+ * @brief The size of the cells and chunks of one grid instance.
+ *
+ * Every grid instance (terrain, water, wind, heat, ...) has its own GridSpace, with these rules:
+ * - The origin is the world origin for every instance (not a setting).
+ * - CellSize (m) is a power of two, and a chunk has 2^ChunkShift cells per side.
+ * So chunk boundaries of a coarse grid always lie on chunk boundaries of a finer grid
+ * (e.g. terrain 0.5 m x 16 = 8 m and water 1 m x 8 = 8 m share the same boundaries).
+ *
+ * The values come from external data (UE settings, test code, ...). The core only checks them with Validate().
+ * The functions in this file convert between world positions, cells and chunks.
+ *
+ * Usage:
+ * @code
+ * const GridSpace space{ 0.5, 4 };   // 0.5 m cells, 16 cells per chunk side
+ * if (Validate(space).HasError()) { ... }
+ *
+ * const CellCoord cell = WorldToCell(space, pos);
+ * const ChunkCoord chunk = CellToChunk(space, cell);
+ * const int32_t index = LocalToIndex(space, CellToLocal(space, cell));   // The cell in its chunk's array
+ * @endcode
+ *
+ * @note The default CellSize is intentionally invalid, so a GridSpace whose values were never set fails Validate().
+ */
 struct GridSpace
 {
-    double CellSize = 0.0;  // The size of one cell (m). A power of two.
-    int32_t ChunkShift = 0; // A chunk has 2^ChunkShift cells per side.
+    /** The size of one cell (m). A power of two. */
+    double CellSize = 0.0;
+
+    /** A chunk has 2^ChunkShift cells per side. */
+    int32_t ChunkShift = 0;
 };
 
-// Only limits that the calculations need are checked.
-// Which sizes make sense for a game (e.g. fine cells for a digging game) is up to the host,
-// which can restrict its own settings (e.g. ClampMin / ClampMax on a UE property).
-//
-// CellSize: a positive power of two, up to 2^992.
-// The upper limit keeps every world position finite: cell * CellSize with |cell| up to 2^31 must fit in double.
-// Cell coordinates are int32_t, so finer cells cover a smaller world:
-// the range from the origin is about CellSize * 2^31 (1 m: about 2,100,000 km, 1/1024 m: about 2,100 km).
-// Converting a position outside that range is a bug and is caught by FUDO_ASSERT.
-//
-// ChunkShift: 0 to 10.
-// The index of a cell inside a chunk (x + (y << ChunkShift) + (z << 2 * ChunkShift)) must fit in int32_t,
-// which allows up to 1024 cells per side (2^30 cells per chunk).
-inline constexpr int32_t MinChunkShift = 0;  // 1 cell per side
-inline constexpr int32_t MaxChunkShift = 10; // 1024 cells per side
+/** The smallest ChunkShift (1 cell per side). */
+inline constexpr int32_t MinChunkShift = 0;
 
-// Checks the rules above. Returns ErrorCode::InvalidArgument if a value breaks them.
+/**
+ * The largest ChunkShift (1024 cells per side).
+ * The index of a cell inside a chunk (x + (y << ChunkShift) + (z << 2 * ChunkShift)) must fit in int32_t,
+ * which allows up to 1024 cells per side (2^30 cells per chunk).
+ */
+inline constexpr int32_t MaxChunkShift = 10;
+
+/**
+ * Checks the rules of GridSpace. Fails with ErrorCode::InvalidArgument if a value breaks them.
+ *
+ * Only limits that the calculations need are checked.
+ * Which sizes make sense for a game (e.g. fine cells for a digging game) is up to the host,
+ * which can restrict its own settings (e.g. ClampMin / ClampMax on a UE property).
+ *
+ * - CellSize: a positive power of two, up to 2^992.
+ *   The upper limit keeps every world position finite: cell * CellSize with |cell| up to 2^31 must fit in double.
+ * - ChunkShift: MinChunkShift to MaxChunkShift.
+ *
+ * @note Cell coordinates are int32_t, so finer cells cover a smaller world:
+ *       the range from the origin is about CellSize * 2^31 (1 m: about 2,100,000 km, 1/1024 m: about 2,100 km).
+ *       Converting a position outside that range is a bug and is caught by FUDO_ASSERT.
+ */
 [[nodiscard]] FUDO_CORE_API ValidationResult Validate(const GridSpace& space);
 
 // The functions below are inline, because simulation loops call them for every cell.
@@ -72,7 +96,7 @@ inline constexpr int32_t MaxChunkShift = 10; // 1024 cells per side
     return space.CellSize * static_cast<double>(GetChunkSizeInCells(space));
 }
 
-// The number of cells in one chunk: (cells per side)^3. At most 2^30, so it fits in int32_t.
+/** The number of cells in one chunk: (cells per side)^3. At most 2^30, so it fits in int32_t. */
 [[nodiscard]] inline int32_t GetCellsPerChunk(const GridSpace& space)
 {
     const int32_t size = GetChunkSizeInCells(space);
@@ -81,8 +105,11 @@ inline constexpr int32_t MaxChunkShift = 10; // 1024 cells per side
 
 namespace detail
 {
-// floor(value / cellSize) as an int32_t.
-// A result outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
+/**
+ * floor(value / cellSize) as an int32_t.
+ *
+ * @warning A result outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
+ */
 [[nodiscard]] inline int32_t WorldAxisToCell(double value, double cellSize)
 {
     const double cell = std::floor(value / cellSize);
@@ -101,7 +128,7 @@ namespace detail
     return static_cast<int32_t>(cell);
 }
 
-// value << shift, checking that the result fits in int32_t
+/** value << shift, checking that the result fits in int32_t. */
 [[nodiscard]] inline int32_t ShiftLeftChecked(int32_t value, int32_t shift)
 {
     FUDO_ASSERT_MSG(
@@ -110,7 +137,7 @@ namespace detail
 }
 } // namespace detail
 
-// The cell that contains a world position (floor, also for negative positions: -0.1 m is in cell -1)
+/** The cell that contains a world position (floor, also for negative positions: -0.1 m is in cell -1). */
 [[nodiscard]] inline CellCoord WorldToCell(const GridSpace& space, const WorldPos& pos)
 {
     return CellCoord{ detail::WorldAxisToCell(pos.X, space.CellSize),
@@ -118,7 +145,7 @@ namespace detail
         detail::WorldAxisToCell(pos.Z, space.CellSize) };
 }
 
-// The world position of a cell's min corner
+/** The world position of a cell's min corner. */
 [[nodiscard]] inline WorldPos CellToWorld(const GridSpace& space, const CellCoord& cell)
 {
     return WorldPos{ static_cast<double>(cell.X) * space.CellSize,
@@ -126,15 +153,15 @@ namespace detail
         static_cast<double>(cell.Z) * space.CellSize };
 }
 
-// The chunk that contains a cell.
-// Arithmetic right shift, which rounds toward negative infinity: cell -1 is in chunk -1.
-// (Right-shifting a negative value is arithmetic by definition since C++20.)
+/** The chunk that contains a cell (cell -1 is in chunk -1). */
 [[nodiscard]] inline ChunkCoord CellToChunk(const GridSpace& space, const CellCoord& cell)
 {
+    // Arithmetic right shift, which rounds toward negative infinity.
+    // (Right-shifting a negative value is arithmetic by definition since C++20.)
     return ChunkCoord{ cell.X >> space.ChunkShift, cell.Y >> space.ChunkShift, cell.Z >> space.ChunkShift };
 }
 
-// The cell at a chunk's min corner
+/** The cell at a chunk's min corner. */
 [[nodiscard]] inline CellCoord ChunkToCell(const GridSpace& space, const ChunkCoord& chunk)
 {
     return CellCoord{ detail::ShiftLeftChecked(chunk.X, space.ChunkShift),
@@ -142,11 +169,13 @@ namespace detail
         detail::ShiftLeftChecked(chunk.Z, space.ChunkShift) };
 }
 
-// The position of a cell inside its chunk, from 0 to 2^ChunkShift - 1 on each axis.
-// ChunkToCell(CellToChunk(c)) + CellToLocal(c) == c.
-// (Masking a negative value gives the right result because C++20 integers are two's complement.)
+/**
+ * The position of a cell inside its chunk, from 0 to 2^ChunkShift - 1 on each axis.
+ * ChunkToCell(CellToChunk(c)) + CellToLocal(c) == c.
+ */
 [[nodiscard]] inline CellCoord CellToLocal(const GridSpace& space, const CellCoord& cell)
 {
+    // Masking a negative value gives the right result because C++20 integers are two's complement
     const int32_t mask = GetChunkSizeInCells(space) - 1;
     return CellCoord{ cell.X & mask, cell.Y & mask, cell.Z & mask };
 }
@@ -167,9 +196,13 @@ namespace detail
 }
 } // namespace detail
 
-// The index of a cell in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
-// index = x + y * (cells per row) + z * (cells per layer).
-// Every chunk array uses this order, so it is defined only here and in IndexToLocal.
+/**
+ * The index of a cell in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
+ * index = x + y * (cells per row) + z * (cells per layer).
+ * Every chunk array uses this order, so it is defined only here and in IndexToLocal.
+ *
+ * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT.
+ */
 [[nodiscard]] inline int32_t LocalToIndex(const GridSpace& space, const CellCoord& local)
 {
     const int32_t size = GetChunkSizeInCells(space);
@@ -178,7 +211,7 @@ namespace detail
     return local.X + (local.Y << detail::GetRowShift(space)) + (local.Z << detail::GetLayerShift(space));
 }
 
-// The position inside a chunk of the cell at an index of the chunk's array (the inverse of LocalToIndex)
+/** The position inside a chunk of the cell at an index of the chunk's array (the inverse of LocalToIndex). */
 [[nodiscard]] inline CellCoord IndexToLocal(const GridSpace& space, int32_t index)
 {
     FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
@@ -186,7 +219,7 @@ namespace detail
     return CellCoord{ index & mask, (index >> detail::GetRowShift(space)) & mask, index >> detail::GetLayerShift(space) };
 }
 
-// The chunk that contains a world position
+/** The chunk that contains a world position. */
 [[nodiscard]] inline ChunkCoord WorldToChunk(const GridSpace& space, const WorldPos& pos)
 {
     return CellToChunk(space, WorldToCell(space, pos));

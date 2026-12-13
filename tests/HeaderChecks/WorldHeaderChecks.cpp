@@ -1,14 +1,14 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-// Compiles World.h with the core settings (see tests/CMakeLists.txt).
-// WorldMain.cpp compiles it too; this file adds the checks on the type itself.
-
 #include <type_traits>
 #include <utility>
 
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
+
+// Compiles World.h with the core settings (see tests/CMakeLists.txt).
+// WorldMain.cpp compiles it too; this file adds the checks on the type itself.
 
 namespace fudo::world
 {

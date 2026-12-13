@@ -10,8 +10,9 @@ namespace fudo::world
 {
 namespace
 {
-// Checks one kind of terrain edit before it is queued.
-// A new kind of terrain::EditCommand needs an overload here, or EnqueueTerrainEdit fails to compile.
+// A new kind of terrain::EditCommand needs an overload of CheckTerrainEdit, or EnqueueTerrainEdit fails to compile
+
+/** Checks one kind of terrain edit before it is queued. */
 core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::SetMaterialCommand& command)
 {
     if (!materials.IsRegistered(command.Material))

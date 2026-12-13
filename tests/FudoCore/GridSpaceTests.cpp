@@ -20,11 +20,15 @@ using fudo::core::WorldPos;
 namespace
 {
 // The provisional values for the first vertical slice
-constexpr GridSpace TerrainSpace{ 0.5, 4 }; // 0.5 m cells, 16^3 cells per chunk (8 m)
-constexpr GridSpace WaterSpace{ 1.0, 3 };   // 1 m cells, 8^3 cells per chunk (8 m)
 
-// Fine cells, as a digging game might use
-constexpr GridSpace FineSpace{ 1.0 / 16.0, 5 }; // 1/16 m cells, 32^3 cells per chunk (2 m)
+/** 0.5 m cells, 16^3 cells per chunk (8 m). */
+constexpr GridSpace TerrainSpace{ 0.5, 4 };
+
+/** 1 m cells, 8^3 cells per chunk (8 m). */
+constexpr GridSpace WaterSpace{ 1.0, 3 };
+
+/** Fine cells, as a digging game might use: 1/16 m cells, 32^3 cells per chunk (2 m). */
+constexpr GridSpace FineSpace{ 1.0 / 16.0, 5 };
 
 void CheckRejected(const GridSpace& space)
 {

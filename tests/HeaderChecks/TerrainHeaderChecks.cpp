@@ -1,15 +1,15 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-// Compiles the FudoTerrain headers with the core settings (see tests/CMakeLists.txt).
-// Terrain::ForEachChangedChunk is a template that is only compiled where it is called,
-// and no FudoTerrain .cpp calls it, so it is called here.
-
 #include <cstdint>
 #include <type_traits>
 
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
+
+// Compiles the FudoTerrain headers with the core settings (see tests/CMakeLists.txt).
+// Terrain::ForEachChangedChunk is a template that is only compiled where it is called,
+// and no FudoTerrain .cpp calls it, so it is called here.
 
 namespace fudo::terrain
 {

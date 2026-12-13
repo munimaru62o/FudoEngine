@@ -24,7 +24,7 @@ void DefaultAssertHandler(const AssertInfo& info)
     std::abort();
 }
 
-// Atomic so that a handler installed on one thread is seen by asserts on another
+/** The installed handler. Atomic so that a handler installed on one thread is seen by asserts on another. */
 std::atomic<AssertHandler> CurrentHandler{ &DefaultAssertHandler };
 } // namespace
 

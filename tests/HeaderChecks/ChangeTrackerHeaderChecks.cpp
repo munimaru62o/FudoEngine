@@ -1,14 +1,14 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-// Compiles ChangeTracker.h with the core settings (see tests/CMakeLists.txt).
-// No core .cpp includes the header, and ForEachChangedChunk is a template that is only compiled where it is called,
-// so every member is used here.
-
 #include <cstdint>
 #include <type_traits>
 
 #include "fudo/core/ChangeTracker.h"
+
+// Compiles ChangeTracker.h with the core settings (see tests/CMakeLists.txt).
+// No core .cpp includes the header, and ForEachChangedChunk is a template that is only compiled where it is called,
+// so every member is used here.
 
 namespace fudo::core
 {

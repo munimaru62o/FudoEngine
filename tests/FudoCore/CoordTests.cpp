@@ -17,7 +17,7 @@ using fudo::core::WorldPos;
 
 namespace
 {
-// True when CellToLocal accepts a C (checked without a compile error, through a concept)
+/** True when CellToLocal accepts a C (checked without a compile error, through a concept). */
 template <class C>
 concept AcceptedByCellToLocal = requires(const GridSpace& space, const C& coord) { CellToLocal(space, coord); };
 } // namespace
