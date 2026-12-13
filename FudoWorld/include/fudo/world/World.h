@@ -55,10 +55,16 @@ struct WorldDesc
  * Usage:
  * @code
  * fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(desc);
- * world->EnqueueTerrainEdit(fudo::terrain::SetMaterialCommand{ cell, stoneId });
+ * if (world->EnqueueTerrainEdit(fudo::terrain::SetMaterialCommand{ cell, stoneId }).HasError()) { ... }
  * world->Step();   // Once per fixed time step
  *
- * lastSeen = world->GetTerrain()->ForEachChangedChunk(lastSeen, [&](const TerrainChunkChange& change) { ... }).Revision;
+ * const fudo::core::ChangeReadResult result =
+ *     world->GetTerrain()->ForEachChangedChunk(lastSeen, [&](const TerrainChunkChange& change) { ... });
+ * if (result.NeedsFullRebuild)
+ * {
+ *     // Rebuild everything from the current state of the terrain (e.g. GetChunkView for every chunk)
+ * }
+ * lastSeen = result.Revision;
  * @endcode
  *
  * @warning A pointer to a module is invalidated when the world that owns the module is destroyed,
