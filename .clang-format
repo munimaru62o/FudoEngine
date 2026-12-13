@@ -1,0 +1,105 @@
+# Formatting rules for the C++ code (clang-format 22).
+# They follow the style the code was written in by hand, so formatting changes as little as possible.
+# Visual Studio uses this file for Format Document (Ctrl+K, Ctrl+D) and format on type.
+---
+Language: Cpp
+BasedOnStyle: Microsoft
+Standard: c++20
+
+# Line length. Comments are not rewrapped: they break at "." or "," by hand, which a fixed width would undo.
+ColumnLimit: 135
+ReflowComments: Never
+
+# Indentation
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+# public: / private: are indented by 2 from the class (the Microsoft default, written here to make it explicit)
+AccessModifierOffset: -2
+IndentPPDirectives: BeforeHash
+PPIndentWidth: 4
+
+# Namespaces are not indented, so nesting does not push the code to the right.
+# Their closing braces get a comment (// namespace fudo::core) to show which namespace ends.
+NamespaceIndentation: None
+FixNamespaceComments: true
+ShortNamespaceLines: 0
+CompactNamespaces: false
+
+# Braces on their own lines (Allman), except a lambda's opening brace, which stays on the line of its parameters.
+# A lambda is usually an argument, and with its brace on the next line the call around it is laid out badly.
+# The lambda body is indented from the statement, and the closing brace lines up with the statement:
+#   tracker.ForEachChangedChunk(lastSeen, [&](const ChunkChange& change) {
+#       ...
+#   });
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  IndentBraces: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+  SplitEmptyNamespace: true
+LambdaBodyIndentation: OuterScope
+AllowShortLambdasOnASingleLine: All
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+
+# Case labels are indented inside switch, and a short case stays on one line, aligned with its neighbors
+IndentCaseLabels: true
+AllowShortCaseLabelsOnASingleLine: true
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+
+# Arguments that do not fit are continued on the next line with one indent, not aligned to the open parenthesis
+# When they do not fit on one line either, each argument (or braced list element) gets its own line.
+# Long conditions break before the operator, so each line starts with && or ||.
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+BinPackArguments: false
+BreakBeforeBinaryOperators: NonAssignment
+
+# Templates, requires clauses and constructor initializers
+BreakTemplateDeclarations: Yes
+SpaceAfterTemplateKeyword: true
+RequiresClausePosition: OwnLine
+IndentRequiresClause: true
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: Never
+ConstructorInitializerIndentWidth: 4
+
+# Spacing
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+Cpp11BracedListStyle: false
+SpaceBeforeCpp11BracedList: false
+SpacesBeforeTrailingComments: 1
+
+# Alignment
+AlignConsecutiveMacros: Consecutive
+AlignConsecutiveDeclarations: None
+AlignConsecutiveAssignments: None
+AlignEscapedNewlines: DontAlign
+AlignTrailingComments: true
+
+# Includes: sorted within each block, blocks kept as written (standard headers, then the project's)
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+
+MaxEmptyLinesToKeep: 1
+InsertNewlineAtEOF: true
+...

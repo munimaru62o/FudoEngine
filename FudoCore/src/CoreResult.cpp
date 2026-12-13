@@ -5,14 +5,14 @@
 
 namespace fudo::core
 {
-    const char* ToString(ErrorCode code)
+const char* ToString(ErrorCode code)
+{
+    switch (code)
     {
-        switch (code)
-        {
         case ErrorCode::InvalidArgument: return "InvalidArgument";
         case ErrorCode::OutOfRange:      return "OutOfRange";
         case ErrorCode::AlreadyExists:   return "AlreadyExists";
-        }
-        return "Unknown";
     }
+    return "Unknown";
 }
+} // namespace fudo::core

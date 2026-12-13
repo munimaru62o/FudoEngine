@@ -31,36 +31,36 @@ using fudo::world::WorldDesc;
 
 namespace
 {
-    constexpr MaterialId Stone = 1;
-    constexpr MaterialId Sand = 2;
-    constexpr MaterialId Unregistered = 99;
+constexpr MaterialId Stone = 1;
+constexpr MaterialId Sand = 2;
+constexpr MaterialId Unregistered = 99;
 
-    constexpr MaterialDef Air{ EmptyMaterialId, "Air", false };
-    constexpr MaterialDef Materials[] = {
-        { Stone, "Stone", true },
-        { Sand, "Sand", true },
-    };
-    constexpr int32_t MaterialCount = static_cast<int32_t>(std::size(Materials));
+constexpr MaterialDef Air{ EmptyMaterialId, "Air", false };
+constexpr MaterialDef Materials[] = {
+    { Stone, "Stone", true },
+    { Sand, "Sand", true },
+};
+constexpr int32_t MaterialCount = static_cast<int32_t>(std::size(Materials));
 
-    constexpr TerrainDesc ValidTerrain{ GridSpace{ 0.5, 2 }, 16 };
+constexpr TerrainDesc ValidTerrain{ GridSpace{ 0.5, 2 }, 16 };
 
-    WorldDesc MakeDesc(const TerrainDesc* terrain)
-    {
-        WorldDesc desc;
-        desc.EmptyMaterial = Air;
-        desc.Materials = Materials;
-        desc.MaterialCount = MaterialCount;
-        desc.Terrain = terrain;
-        return desc;
-    }
-
-    World MakeWorld(const TerrainDesc* terrain)
-    {
-        fudo::core::Result<World> world = World::Create(MakeDesc(terrain));
-        REQUIRE(world.HasValue());
-        return std::move(*world);
-    }
+WorldDesc MakeDesc(const TerrainDesc* terrain)
+{
+    WorldDesc desc;
+    desc.EmptyMaterial = Air;
+    desc.Materials = Materials;
+    desc.MaterialCount = MaterialCount;
+    desc.Terrain = terrain;
+    return desc;
 }
+
+World MakeWorld(const TerrainDesc* terrain)
+{
+    fudo::core::Result<World> world = World::Create(MakeDesc(terrain));
+    REQUIRE(world.HasValue());
+    return std::move(*world);
+}
+} // namespace
 
 TEST_CASE("Create registers the materials", "[world]")
 {
@@ -190,7 +190,7 @@ TEST_CASE("A terrain edit fails in a world without terrain", "[world]")
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 
-    world.Step();   // Nothing to step, and nothing breaks
+    world.Step(); // Nothing to step, and nothing breaks
 }
 
 TEST_CASE("The terrain keeps its address when the world is moved to a world without terrain", "[world]")

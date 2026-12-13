@@ -13,15 +13,15 @@
 
 namespace fudo::terrain
 {
-    // Sets the material of one cell.
-    // Digging is setting EmptyMaterialId, and placing is setting any other material.
-    struct SetMaterialCommand
-    {
-        core::CellCoord  Cell;
-        core::MaterialId Material;
-    };
+// Sets the material of one cell.
+// Digging is setting EmptyMaterialId, and placing is setting any other material.
+struct SetMaterialCommand
+{
+    core::CellCoord Cell;
+    core::MaterialId Material;
+};
 
-    // Every kind of edit command. A new kind is added as another alternative,
-    // and Terrain fails to compile until it can apply it (it applies the commands with std::visit).
-    using EditCommand = std::variant<SetMaterialCommand>;
-}
+// Every kind of edit command. A new kind is added as another alternative,
+// and Terrain fails to compile until it can apply it (it applies the commands with std::visit).
+using EditCommand = std::variant<SetMaterialCommand>;
+} // namespace fudo::terrain

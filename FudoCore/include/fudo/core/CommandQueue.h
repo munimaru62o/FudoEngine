@@ -34,66 +34,66 @@
 
 namespace fudo::core
 {
-    template <class T>
-    class CommandQueue
+template <class T>
+class CommandQueue
+{
+  public:
+    using ValueType = T;
+
+    CommandQueue() = default;
+
+    // Move-only like the grids, so the commands of one step are not applied twice by mistake.
+    // The move is noexcept so that a queue can be stored in a Result.
+    CommandQueue(const CommandQueue&) = delete;
+    CommandQueue& operator=(const CommandQueue&) = delete;
+    CommandQueue(CommandQueue&&) noexcept = default;
+    CommandQueue& operator=(CommandQueue&&) noexcept = default;
+    ~CommandQueue() = default;
+
+    // The number of commands waiting for the next ConsumeAll
+    [[nodiscard]] int32_t GetCount() const { return static_cast<int32_t>(Pending.size()); }
+
+    [[nodiscard]] bool IsEmpty() const { return Pending.empty(); }
+
+    void Push(const T& command) { Pending.push_back(command); }
+
+    void Push(T&& command) { Pending.push_back(std::move(command)); }
+
+    // Calls fn(const T&) for every command pushed before this call, in the order they were pushed,
+    // and removes them from the queue.
+    // fn may push to this queue. Those commands are kept for the next ConsumeAll.
+    // fn must not call ConsumeAll on this queue.
+    template <class Fn>
+        requires std::invocable<Fn&, const T&>
+    void ConsumeAll(Fn&& fn)
     {
-    public:
-        using ValueType = T;
-
-        CommandQueue() = default;
-
-        // Move-only like the grids, so the commands of one step are not applied twice by mistake.
-        // The move is noexcept so that a queue can be stored in a Result.
-        CommandQueue(const CommandQueue&) = delete;
-        CommandQueue& operator=(const CommandQueue&) = delete;
-        CommandQueue(CommandQueue&&) noexcept = default;
-        CommandQueue& operator=(CommandQueue&&) noexcept = default;
-        ~CommandQueue() = default;
-
-        // The number of commands waiting for the next ConsumeAll
-        [[nodiscard]] int32_t GetCount() const { return static_cast<int32_t>(Pending.size()); }
-
-        [[nodiscard]] bool IsEmpty() const { return Pending.empty(); }
-
-        void Push(const T& command) { Pending.push_back(command); }
-
-        void Push(T&& command) { Pending.push_back(std::move(command)); }
-
-        // Calls fn(const T&) for every command pushed before this call, in the order they were pushed,
-        // and removes them from the queue.
-        // fn may push to this queue. Those commands are kept for the next ConsumeAll.
-        // fn must not call ConsumeAll on this queue.
-        template <class Fn>
-            requires std::invocable<Fn&, const T&>
-        void ConsumeAll(Fn&& fn)
+        // The nested call is ignored, so the commands being consumed are not given twice
+        FUDO_ASSERT_MSG(!ConsumeInProgress, "ConsumeAll must not be called from a ConsumeAll callback of the same queue");
+        if (ConsumeInProgress) [[unlikely]]
         {
-            // The nested call is ignored, so the commands being consumed are not given twice
-            FUDO_ASSERT_MSG(!ConsumeInProgress, "ConsumeAll must not be called from a ConsumeAll callback of the same queue");
-            if (ConsumeInProgress) [[unlikely]]
-            {
-                return;
-            }
-
-            // Take the pending commands, so commands pushed by fn go to the emptied Pending
-            // and do not reallocate the array being read.
-            // The two arrays swap roles at every call and keep their capacity,
-            // so a queue that gets a similar number of commands every step stops allocating.
-            std::swap(Pending, Consuming);
-            ConsumeInProgress = true;
-            for (const T& command : Consuming)
-            {
-                // Through std::invoke, the same way std::invocable checks fn
-                std::invoke(fn, command);
-            }
-            ConsumeInProgress = false;
-            Consuming.clear();
+            return;
         }
 
-    private:
-        std::vector<T> Pending;     // Waiting for the next ConsumeAll, in the order they were pushed
-        std::vector<T> Consuming;   // Being given to fn. Empty outside ConsumeAll.
+        // Take the pending commands, so commands pushed by fn go to the emptied Pending
+        // and do not reallocate the array being read.
+        // The two arrays swap roles at every call and keep their capacity,
+        // so a queue that gets a similar number of commands every step stops allocating.
+        std::swap(Pending, Consuming);
+        ConsumeInProgress = true;
+        for (const T& command : Consuming)
+        {
+            // Through std::invoke, the same way std::invocable checks fn
+            std::invoke(fn, command);
+        }
+        ConsumeInProgress = false;
+        Consuming.clear();
+    }
 
-        // Kept in every build, so the class layout does not depend on FUDO_ENABLE_ASSERTS
-        bool ConsumeInProgress = false;
-    };
-}
+  private:
+    std::vector<T> Pending;   // Waiting for the next ConsumeAll, in the order they were pushed
+    std::vector<T> Consuming; // Being given to fn. Empty outside ConsumeAll.
+
+    // Kept in every build, so the class layout does not depend on FUDO_ENABLE_ASSERTS
+    bool ConsumeInProgress = false;
+};
+} // namespace fudo::core

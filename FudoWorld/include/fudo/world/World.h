@@ -33,65 +33,65 @@
 
 namespace fudo::world
 {
-    // The settings of a world. The host converts them from its own data (e.g. UE settings and DataTables).
-    struct WorldDesc
-    {
-        // The material of cells where nothing has been placed. Its Id must be core::EmptyMaterialId.
-        // Given apart from the other materials, because every world needs it (see core::MaterialRegistry::Create).
-        core::MaterialDef EmptyMaterial;
+// The settings of a world. The host converts them from its own data (e.g. UE settings and DataTables).
+struct WorldDesc
+{
+    // The material of cells where nothing has been placed. Its Id must be core::EmptyMaterialId.
+    // Given apart from the other materials, because every world needs it (see core::MaterialRegistry::Create).
+    core::MaterialDef EmptyMaterial;
 
-        // The other materials (pointer and count). The array only has to be valid during World::Create.
-        const core::MaterialDef* Materials = nullptr;
-        int32_t                  MaterialCount = 0;
+    // The other materials (pointer and count). The array only has to be valid during World::Create.
+    const core::MaterialDef* Materials = nullptr;
+    int32_t MaterialCount = 0;
 
-        // The terrain, or nullptr for a world without terrain. Only has to be valid during World::Create.
-        const terrain::TerrainDesc* Terrain = nullptr;
-    };
+    // The terrain, or nullptr for a world without terrain. Only has to be valid during World::Create.
+    const terrain::TerrainDesc* Terrain = nullptr;
+};
 
-    class FUDO_WORLD_API World
-    {
-    public:
-        // Registers the materials and creates the modules that desc asks for.
-        // Fails with the first error found: ErrorCode::InvalidArgument for a negative MaterialCount
-        // or a null Materials with a positive MaterialCount, or the error of MaterialRegistry::Create / Register
-        // or of a module's Create.
-        [[nodiscard]] static core::Result<World> Create(const WorldDesc& desc);
+class FUDO_WORLD_API World
+{
+  public:
+    // Registers the materials and creates the modules that desc asks for.
+    // Fails with the first error found: ErrorCode::InvalidArgument for a negative MaterialCount
+    // or a null Materials with a positive MaterialCount, or the error of MaterialRegistry::Create / Register
+    // or of a module's Create.
+    [[nodiscard]] static core::Result<World> Create(const WorldDesc& desc);
 
-        // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
-        // Move assignment releases the modules the destination had.
-        World(const World&) = delete;
-        World& operator=(const World&) = delete;
-        World(World&&) noexcept = default;
-        World& operator=(World&&) noexcept = default;
-        ~World() = default;
+    // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
+    // Move assignment releases the modules the destination had.
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+    World(World&&) noexcept = default;
+    World& operator=(World&&) noexcept = default;
+    ~World() = default;
 
-        // Advances the world by one fixed time step. For now this only applies the queued edits.
-        void Step();
+    // Advances the world by one fixed time step. For now this only applies the queued edits.
+    void Step();
 
-        // --- Editing ---
+    // --- Editing ---
 
-        // Queues a terrain edit for the next Step.
-        // Fails with ErrorCode::InvalidArgument if the world has no terrain,
-        // or if the edit uses a material that is not registered (nothing is queued then).
-        [[nodiscard]] core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
+    // Queues a terrain edit for the next Step.
+    // Fails with ErrorCode::InvalidArgument if the world has no terrain,
+    // or if the edit uses a material that is not registered (nothing is queued then).
+    [[nodiscard]] core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
 
-        // --- Reading ---
+    // --- Reading ---
 
-        [[nodiscard]] const core::MaterialRegistry& GetMaterials() const { return Materials; }
+    [[nodiscard]] const core::MaterialRegistry& GetMaterials() const { return Materials; }
 
-        // The terrain, or nullptr if the world has none.
-        // The pointer stays valid while a world owns this terrain: moving the world (construction or assignment)
-        // passes the terrain to the destination, and the pointer then depends on the destination's lifetime.
-        // It is invalidated when the owning world is destroyed, or when another world is move-assigned to it
-        // (the terrain it had is released).
-        [[nodiscard]] const terrain::Terrain* GetTerrain() const { return Terrain.get(); }
+    // The terrain, or nullptr if the world has none.
+    // The pointer stays valid while a world owns this terrain: moving the world (construction or assignment)
+    // passes the terrain to the destination, and the pointer then depends on the destination's lifetime.
+    // It is invalidated when the owning world is destroyed, or when another world is move-assigned to it
+    // (the terrain it had is released).
+    [[nodiscard]] const terrain::Terrain* GetTerrain() const { return Terrain.get(); }
 
-    private:
-        World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule);
+  private:
+    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule);
 
-        core::MaterialRegistry Materials;
+    core::MaterialRegistry Materials;
 
-        // On the heap, so its address does not change when the world is moved. nullptr if the world has no terrain.
-        std::unique_ptr<terrain::Terrain> Terrain;
-    };
-}
+    // On the heap, so its address does not change when the world is moved. nullptr if the world has no terrain.
+    std::unique_ptr<terrain::Terrain> Terrain;
+};
+} // namespace fudo::world

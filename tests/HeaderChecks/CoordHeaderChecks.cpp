@@ -8,11 +8,11 @@
 
 namespace fudo::core
 {
-    namespace
-    {
-        static_assert(CellCoord{ 1, 2, 3 } + CellCoord{ 1, -1, 0 } == CellCoord{ 2, 1, 3 });
-        static_assert(ChunkCoord{ 1, 2, 3 } - ChunkCoord{ 1, -1, 0 } == ChunkCoord{ 0, 3, 3 });
-        static_assert(WorldPos{ 0.5, 1.0, -2.0 } + WorldPos{ 0.5, 0.0, 2.0 } == WorldPos{ 1.0, 1.0, 0.0 });
-        static_assert(CellCoord{} == CellCoord{ 0, 0, 0 });
-    }
-}
+namespace
+{
+static_assert(CellCoord{ 1, 2, 3 } + CellCoord{ 1, -1, 0 } == CellCoord{ 2, 1, 3 });
+static_assert(ChunkCoord{ 1, 2, 3 } - ChunkCoord{ 1, -1, 0 } == ChunkCoord{ 0, 3, 3 });
+static_assert(WorldPos{ 0.5, 1.0, -2.0 } + WorldPos{ 0.5, 0.0, 2.0 } == WorldPos{ 1.0, 1.0, 0.0 });
+static_assert(CellCoord{} == CellCoord{ 0, 0, 0 });
+} // namespace
+} // namespace fudo::core

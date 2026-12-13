@@ -15,10 +15,10 @@ using fudo::test::ScopedAssertSpy;
 
 namespace
 {
-    void DummyHandler(const fudo::core::AssertInfo&)
-    {
-    }
+void DummyHandler(const fudo::core::AssertInfo&)
+{
 }
+} // namespace
 
 TEST_CASE("SetAssertHandler returns the previous handler and nullptr restores the default", "[core][assert]")
 {

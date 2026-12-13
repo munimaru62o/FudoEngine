@@ -31,53 +31,53 @@ using fudo::terrain::TerrainDesc;
 
 namespace
 {
-    constexpr GridSpace TerrainSpace{ 0.5, 2 };   // 4 cells per chunk side
-    constexpr int32_t   MaxTrackedChunks = 16;
-    constexpr TerrainDesc ValidDesc{ TerrainSpace, MaxTrackedChunks };
+constexpr GridSpace TerrainSpace{ 0.5, 2 }; // 4 cells per chunk side
+constexpr int32_t MaxTrackedChunks = 16;
+constexpr TerrainDesc ValidDesc{ TerrainSpace, MaxTrackedChunks };
 
-    constexpr MaterialId Stone = 1;
-    constexpr MaterialId Sand = 2;
+constexpr MaterialId Stone = 1;
+constexpr MaterialId Sand = 2;
 
-    Terrain MakeTerrain()
-    {
-        fudo::core::Result<Terrain> terrain = Terrain::Create(ValidDesc);
-        REQUIRE(terrain.HasValue());
-        return std::move(*terrain);
-    }
-
-    void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
-    {
-        terrain.Enqueue(SetMaterialCommand{ cell, material });
-        terrain.ApplyCommands();
-    }
-
-    // A reader that keeps the revision it last saw, like the display would
-    struct Reader
-    {
-        uint64_t LastSeen = 0;
-        bool NeededFullRebuild = false;
-        std::vector<TerrainChunkChange> Changes;
-
-        void Read(const Terrain& terrain)
-        {
-            Changes.clear();
-            const ChangeReadResult result =
-                terrain.ForEachChangedChunk(LastSeen, [this](const TerrainChunkChange& change) { Changes.push_back(change); });
-            LastSeen = result.Revision;
-            NeededFullRebuild = result.NeedsFullRebuild;
-        }
-
-        std::vector<ChunkCoord> Coords() const
-        {
-            std::vector<ChunkCoord> coords;
-            for (const TerrainChunkChange& change : Changes)
-            {
-                coords.push_back(change.Coord);
-            }
-            return coords;
-        }
-    };
+Terrain MakeTerrain()
+{
+    fudo::core::Result<Terrain> terrain = Terrain::Create(ValidDesc);
+    REQUIRE(terrain.HasValue());
+    return std::move(*terrain);
 }
+
+void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
+{
+    terrain.Enqueue(SetMaterialCommand{ cell, material });
+    terrain.ApplyCommands();
+}
+
+// A reader that keeps the revision it last saw, like the display would
+struct Reader
+{
+    uint64_t LastSeen = 0;
+    bool NeededFullRebuild = false;
+    std::vector<TerrainChunkChange> Changes;
+
+    void Read(const Terrain& terrain)
+    {
+        Changes.clear();
+        const ChangeReadResult result =
+            terrain.ForEachChangedChunk(LastSeen, [this](const TerrainChunkChange& change) { Changes.push_back(change); });
+        LastSeen = result.Revision;
+        NeededFullRebuild = result.NeedsFullRebuild;
+    }
+
+    std::vector<ChunkCoord> Coords() const
+    {
+        std::vector<ChunkCoord> coords;
+        for (const TerrainChunkChange& change : Changes)
+        {
+            coords.push_back(change.Coord);
+        }
+        return coords;
+    }
+};
+} // namespace
 
 TEST_CASE("Validate accepts a valid TerrainDesc and rejects invalid ones", "[terrain]")
 {
@@ -145,7 +145,7 @@ TEST_CASE("Placing a material creates its chunk, with the other cells empty", "[
 
     CHECK(terrain.GetChunkCount() == 1);
     CHECK(terrain.GetMaterial(cell) == Stone);
-    CHECK(terrain.GetMaterial(CellCoord{ 0, 0, 0 }) == EmptyMaterialId);   // Same chunk
+    CHECK(terrain.GetMaterial(CellCoord{ 0, 0, 0 }) == EmptyMaterialId); // Same chunk
     CHECK(terrain.FindChunkView(ChunkCoord{ 0, 0, 0 }).has_value());
 }
 
@@ -216,7 +216,7 @@ TEST_CASE("A reader gets each changed chunk once per ApplyCommands, in the order
     reader.Read(terrain);
     CHECK_FALSE(reader.NeededFullRebuild);
     CHECK(reader.Coords() == std::vector<ChunkCoord>{ first, second });
-    CHECK(terrain.GetRevision() == 2);   // One record per changed chunk, not per changed cell
+    CHECK(terrain.GetRevision() == 2); // One record per changed chunk, not per changed cell
 
     // The next read gets only the chunks changed after the previous one
     SetAndApply(terrain, CellCoord{ 0, 0, 1 }, Stone);
@@ -292,10 +292,8 @@ TEST_CASE("Edits queued while reading changes wait for the next ApplyCommands", 
 
     // Like a coupling rule that reacts to a terrain change with another edit
     const CellCoord above{ 0, 0, 1 };
-    const ChangeReadResult result = terrain.ForEachChangedChunk(0, [&](const TerrainChunkChange&)
-    {
-        terrain.Enqueue(SetMaterialCommand{ above, Sand });
-    });
+    const ChangeReadResult result =
+        terrain.ForEachChangedChunk(0, [&](const TerrainChunkChange&) { terrain.Enqueue(SetMaterialCommand{ above, Sand }); });
     CHECK_FALSE(result.NeedsFullRebuild);
     CHECK(terrain.GetMaterial(above) == EmptyMaterialId);
 

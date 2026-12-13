@@ -14,36 +14,36 @@
 
 namespace Catch
 {
-    template <>
-    struct StringMaker<fudo::core::WorldPos>
+template <>
+struct StringMaker<fudo::core::WorldPos>
+{
+    static std::string convert(const fudo::core::WorldPos& value)
     {
-        static std::string convert(const fudo::core::WorldPos& value)
-        {
-            std::ostringstream stream;
-            stream << "WorldPos{ " << value.X << ", " << value.Y << ", " << value.Z << " }";
-            return stream.str();
-        }
-    };
+        std::ostringstream stream;
+        stream << "WorldPos{ " << value.X << ", " << value.Y << ", " << value.Z << " }";
+        return stream.str();
+    }
+};
 
-    template <>
-    struct StringMaker<fudo::core::CellCoord>
+template <>
+struct StringMaker<fudo::core::CellCoord>
+{
+    static std::string convert(const fudo::core::CellCoord& value)
     {
-        static std::string convert(const fudo::core::CellCoord& value)
-        {
-            std::ostringstream stream;
-            stream << "CellCoord{ " << value.X << ", " << value.Y << ", " << value.Z << " }";
-            return stream.str();
-        }
-    };
+        std::ostringstream stream;
+        stream << "CellCoord{ " << value.X << ", " << value.Y << ", " << value.Z << " }";
+        return stream.str();
+    }
+};
 
-    template <>
-    struct StringMaker<fudo::core::ChunkCoord>
+template <>
+struct StringMaker<fudo::core::ChunkCoord>
+{
+    static std::string convert(const fudo::core::ChunkCoord& value)
     {
-        static std::string convert(const fudo::core::ChunkCoord& value)
-        {
-            std::ostringstream stream;
-            stream << "ChunkCoord{ " << value.X << ", " << value.Y << ", " << value.Z << " }";
-            return stream.str();
-        }
-    };
-}
+        std::ostringstream stream;
+        stream << "ChunkCoord{ " << value.X << ", " << value.Y << ", " << value.Z << " }";
+        return stream.str();
+    }
+};
+} // namespace Catch

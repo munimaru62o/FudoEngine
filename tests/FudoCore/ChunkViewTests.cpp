@@ -19,27 +19,27 @@ using fudo::core::GridSpace;
 
 namespace
 {
-    constexpr GridSpace WaterSpace{ 1.0, 2 };   // 4^3 cells per chunk
+constexpr GridSpace WaterSpace{ 1.0, 2 }; // 4^3 cells per chunk
 
-    // A different value for every cell of the grid, so a wrong cell is noticed
-    float CellValue(const CellCoord& cell)
-    {
-        constexpr float StepX = 1.0f;
-        constexpr float StepY = 100.0f;
-        constexpr float StepZ = 10000.0f;
-        return static_cast<float>(cell.X) * StepX + static_cast<float>(cell.Y) * StepY + static_cast<float>(cell.Z) * StepZ;
-    }
+// A different value for every cell of the grid, so a wrong cell is noticed
+float CellValue(const CellCoord& cell)
+{
+    constexpr float StepX = 1.0f;
+    constexpr float StepY = 100.0f;
+    constexpr float StepZ = 10000.0f;
+    return static_cast<float>(cell.X) * StepX + static_cast<float>(cell.Y) * StepY + static_cast<float>(cell.Z) * StepZ;
+}
 
-    void FillChunk(DenseChunkedGrid<float>& grid, const ChunkCoord& chunk)
+void FillChunk(DenseChunkedGrid<float>& grid, const ChunkCoord& chunk)
+{
+    float* data = grid.CreateChunk(chunk, 0.0f);
+    const CellCoord origin = fudo::core::ChunkToCell(WaterSpace, chunk);
+    for (int32_t i = 0; i < grid.GetCellsPerChunk(); ++i)
     {
-        float* data = grid.CreateChunk(chunk, 0.0f);
-        const CellCoord origin = fudo::core::ChunkToCell(WaterSpace, chunk);
-        for (int32_t i = 0; i < grid.GetCellsPerChunk(); ++i)
-        {
-            data[i] = CellValue(origin + fudo::core::IndexToLocal(WaterSpace, i));
-        }
+        data[i] = CellValue(origin + fudo::core::IndexToLocal(WaterSpace, i));
     }
 }
+} // namespace
 
 TEST_CASE("A chunk view reads the cells of its chunk", "[core][chunk-view]")
 {

@@ -21,18 +21,18 @@ using fudo::core::GridSpace;
 
 namespace
 {
-    constexpr GridSpace WaterSpace{ 1.0, 3 };   // 8^3 cells per chunk
+constexpr GridSpace WaterSpace{ 1.0, 3 }; // 8^3 cells per chunk
 
-    std::vector<ChunkCoord> ChunkOrder(const DenseChunkedGrid<float>& grid)
+std::vector<ChunkCoord> ChunkOrder(const DenseChunkedGrid<float>& grid)
+{
+    std::vector<ChunkCoord> order;
+    for (int32_t i = 0; i < grid.GetChunkCount(); ++i)
     {
-        std::vector<ChunkCoord> order;
-        for (int32_t i = 0; i < grid.GetChunkCount(); ++i)
-        {
-            order.push_back(grid.GetChunkCoord(i));
-        }
-        return order;
+        order.push_back(grid.GetChunkCoord(i));
     }
+    return order;
 }
+} // namespace
 
 // --- Index inside a chunk (GridSpace.h) ---
 
@@ -148,7 +148,7 @@ TEST_CASE("A cell's value is in its chunk's array at LocalToIndex", "[core][dens
     DenseChunkedGrid<float> grid(WaterSpace);
     const float* data = grid.CreateChunk(ChunkCoord{ -1, 0, 1 }, 0.0f);
 
-    const CellCoord cell{ -3, 5, 14 };   // local (5, 5, 6) in chunk (-1, 0, 1)
+    const CellCoord cell{ -3, 5, 14 }; // local (5, 5, 6) in chunk (-1, 0, 1)
     REQUIRE(fudo::core::CellToChunk(WaterSpace, cell) == ChunkCoord{ -1, 0, 1 });
     grid.Set(cell, 7.0f);
 
@@ -217,8 +217,7 @@ TEST_CASE("RemoveChunk moves the last chunk into its place and keeps the other a
 
 TEST_CASE("The same CreateChunk / RemoveChunk calls give the same order", "[core][dense-chunked-grid]")
 {
-    const auto build = []
-    {
+    const auto build = [] {
         DenseChunkedGrid<float> grid(WaterSpace);
         for (int32_t i = 0; i < 100; ++i)
         {

@@ -21,38 +21,38 @@ using fudo::core::ChunkCoord;
 
 namespace
 {
-    // A reader that keeps the revision it last saw, like the display or a coupling rule would
-    struct Reader
+// A reader that keeps the revision it last saw, like the display or a coupling rule would
+struct Reader
+{
+    uint64_t LastSeen = 0;
+    bool NeededFullRebuild = false;
+    std::vector<ChunkChange> Changes;
+
+    void Read(const ChangeTracker& tracker)
     {
-        uint64_t LastSeen = 0;
-        bool NeededFullRebuild = false;
-        std::vector<ChunkChange> Changes;
+        Changes.clear();
+        const ChangeReadResult result =
+            tracker.ForEachChangedChunk(LastSeen, [this](const ChunkChange& change) { Changes.push_back(change); });
+        LastSeen = result.Revision;
+        NeededFullRebuild = result.NeedsFullRebuild;
+    }
 
-        void Read(const ChangeTracker& tracker)
+    std::vector<ChunkCoord> Coords() const
+    {
+        std::vector<ChunkCoord> coords;
+        for (const ChunkChange& change : Changes)
         {
-            Changes.clear();
-            const ChangeReadResult result =
-                tracker.ForEachChangedChunk(LastSeen, [this](const ChunkChange& change) { Changes.push_back(change); });
-            LastSeen = result.Revision;
-            NeededFullRebuild = result.NeedsFullRebuild;
+            coords.push_back(change.Coord);
         }
+        return coords;
+    }
+};
 
-        std::vector<ChunkCoord> Coords() const
-        {
-            std::vector<ChunkCoord> coords;
-            for (const ChunkChange& change : Changes)
-            {
-                coords.push_back(change.Coord);
-            }
-            return coords;
-        }
-    };
-
-    constexpr ChunkCoord A{ 0, 0, 0 };
-    constexpr ChunkCoord B{ 1, 0, 0 };
-    constexpr ChunkCoord C{ -1, 2, 3 };
-    constexpr ChunkCoord D{ 0, -5, 0 };
-}
+constexpr ChunkCoord A{ 0, 0, 0 };
+constexpr ChunkCoord B{ 1, 0, 0 };
+constexpr ChunkCoord C{ -1, 2, 3 };
+constexpr ChunkCoord D{ 0, -5, 0 };
+} // namespace
 
 TEST_CASE("A new tracker has no changes", "[core][change-tracker]")
 {
@@ -118,7 +118,7 @@ TEST_CASE("Removals are reported with their kind, and the latest kind wins", "[c
     tracker.MarkChanged(B);
     tracker.MarkRemoved(A);
     tracker.MarkRemoved(B);
-    tracker.MarkChanged(B);   // Created again
+    tracker.MarkChanged(B); // Created again
 
     Reader reader;
     reader.Read(tracker);
@@ -155,7 +155,7 @@ TEST_CASE("A reader starting from GetRevision gets only later changes", "[core][
     tracker.MarkChanged(B);
 
     Reader reader;
-    reader.LastSeen = tracker.GetRevision();   // Built everything from the current state
+    reader.LastSeen = tracker.GetRevision(); // Built everything from the current state
     tracker.MarkChanged(C);
     reader.Read(tracker);
     CHECK(reader.Coords() == std::vector<ChunkCoord>{ C });
@@ -192,7 +192,7 @@ TEST_CASE("A reader that fell too far behind is told to rebuild everything", "[c
         tracker.MarkChanged(ChunkCoord{ i, 0, 0 });
         if (i == firstKept - 1)
         {
-            upToDate.Read(tracker);   // Sees every change up to the last discarded one
+            upToDate.Read(tracker); // Sees every change up to the last discarded one
         }
     }
 
@@ -231,7 +231,7 @@ TEST_CASE("A callback can read the same tracker again and record to another trac
         water.MarkChanged(change.Coord);
     });
     CHECK_FALSE(result.NeedsFullRebuild);
-    CHECK(nestedCount == 4);   // 2 changes read again in each of the 2 callbacks
+    CHECK(nestedCount == 4); // 2 changes read again in each of the 2 callbacks
 
     Reader reader;
     reader.Read(water);
@@ -249,12 +249,11 @@ TEST_CASE("A reader that collects the changes first can record while going throu
     tracker.MarkChanged(B);
 
     std::vector<ChunkChange> buffer;
-    const uint64_t lastSeen = tracker.ForEachChangedChunk(0, [&buffer](const ChunkChange& change) {
-        buffer.push_back(change);
-    }).Revision;
+    const uint64_t lastSeen =
+        tracker.ForEachChangedChunk(0, [&buffer](const ChunkChange& change) { buffer.push_back(change); }).Revision;
     for (const ChunkChange& change : buffer)
     {
-        tracker.MarkRemoved(change.Coord);   // Compacts the log, but the buffer is the reader's own
+        tracker.MarkRemoved(change.Coord); // Compacts the log, but the buffer is the reader's own
     }
 
     Reader reader;
@@ -268,8 +267,7 @@ TEST_CASE("A reader that collects the changes first can record while going throu
 
 TEST_CASE("The same calls give the same changes in the same order", "[core][change-tracker]")
 {
-    const auto run = []
-    {
+    const auto run = [] {
         ChangeTracker tracker(8);
         Reader reader;
         std::vector<ChunkChange> all;
@@ -345,11 +343,12 @@ TEST_CASE("Misusing the tracker is caught by FUDO_ASSERT", "[core][change-tracke
         tracker.MarkChanged(B);
 
         Reader reader;
-        reader.LastSeen = tracker.ForEachChangedChunk(0, [&tracker](const ChunkChange&) {
+        const ChangeReadResult result = tracker.ForEachChangedChunk(0, [&tracker](const ChunkChange&) {
             tracker.MarkChanged(C);
             tracker.MarkRemoved(D);
-        }).Revision;
-        CHECK(spy.GetFailureCount() == 4);   // 2 calls in each of the 2 callbacks
+        });
+        reader.LastSeen = result.Revision;
+        CHECK(spy.GetFailureCount() == 4); // 2 calls in each of the 2 callbacks
         CHECK(tracker.GetRevision() == 2);
 
         // Recording works again after the read
