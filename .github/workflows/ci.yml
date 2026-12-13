@@ -26,3 +26,18 @@ jobs:
       - run: cmake --preset ${{ matrix.preset }}
       - run: cmake --build --preset ${{ matrix.preset }} --parallel
       - run: ctest --preset ${{ matrix.preset }}
+
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      # The same version as the clang-format bundled with Visual Studio that is used locally,
+      # because the output can change between versions.
+      # Installed in a virtual environment, because the system Python does not allow pip installs.
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/clang-format"
+          "$RUNNER_TEMP/clang-format/bin/pip" install clang-format==22.1.3
+          echo "$RUNNER_TEMP/clang-format/bin" >> "$GITHUB_PATH"
+      - run: clang-format --version
+      # Only the files in the repository, the same set that is formatted locally
+      - run: git ls-files -z '*.h' '*.cpp' | xargs -0 clang-format --dry-run --Werror --style=file
