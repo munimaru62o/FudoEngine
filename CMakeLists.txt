@@ -19,6 +19,7 @@ include(FudoTargets)
 # Libraries (dependencies always point downward: Core <- Sim / Terrain <- World)
 add_subdirectory(FudoCore)
 add_subdirectory(FudoTerrain)
+add_subdirectory(FudoWorld)
 
 if(FUDO_BUILD_TESTS)
     enable_testing()
