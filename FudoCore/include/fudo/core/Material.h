@@ -62,6 +62,20 @@ struct MaterialDef
  */
 class MaterialRegistry
 {
+  private:
+    /**
+     * @struct Entry
+     * @brief One material in the registry.
+     */
+    struct Entry
+    {
+        /** Def.Name is always null. The name is kept in Name. */
+        MaterialDef Def;
+
+        std::string Name;
+        bool IsRegistered = false;
+    };
+
   public:
     /**
      * Creates a registry with the empty material (EmptyMaterialId),
@@ -70,6 +84,11 @@ class MaterialRegistry
      */
     [[nodiscard]] static Result<MaterialRegistry> Create(const MaterialDef& emptyMaterial);
 
+  private:
+    // Use Create, so a registry always has the empty material
+    MaterialRegistry() = default;
+
+  public:
     /**
      * Copies the definition, including the string that Name points to,
      * so the caller's string only has to be valid during the call.
@@ -102,25 +121,10 @@ class MaterialRegistry
     }
 
   private:
-    /**
-     * @struct Entry
-     * @brief One material in the registry.
-     */
-    struct Entry
-    {
-        /** Def.Name is always null. The name is kept in Name. */
-        MaterialDef Def;
-
-        std::string Name;
-        bool IsRegistered = false;
-    };
-
-    // Use Create, so a registry always has the empty material
-    MaterialRegistry() = default;
-
     /** @param def Must be valid, and its ID unregistered. */
     void Store(const MaterialDef& def);
 
+  private:
     /** The materials, indexed by ID. */
     std::vector<Entry> Entries;
 };

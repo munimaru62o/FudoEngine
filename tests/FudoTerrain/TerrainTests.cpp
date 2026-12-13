@@ -58,10 +58,6 @@ void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
  */
 struct Reader
 {
-    uint64_t LastSeen = 0;
-    bool NeededFullRebuild = false;
-    std::vector<TerrainChunkChange> Changes;
-
     void Read(const Terrain& terrain)
     {
         Changes.clear();
@@ -80,6 +76,10 @@ struct Reader
         }
         return coords;
     }
+
+    uint64_t LastSeen = 0;
+    bool NeededFullRebuild = false;
+    std::vector<TerrainChunkChange> Changes;
 };
 } // namespace
 

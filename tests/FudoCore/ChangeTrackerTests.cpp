@@ -27,10 +27,6 @@ namespace
  */
 struct Reader
 {
-    uint64_t LastSeen = 0;
-    bool NeededFullRebuild = false;
-    std::vector<ChunkChange> Changes;
-
     void Read(const ChangeTracker& tracker)
     {
         Changes.clear();
@@ -49,6 +45,10 @@ struct Reader
         }
         return coords;
     }
+
+    uint64_t LastSeen = 0;
+    bool NeededFullRebuild = false;
+    std::vector<ChunkChange> Changes;
 };
 
 constexpr ChunkCoord A{ 0, 0, 0 };

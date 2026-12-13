@@ -60,6 +60,22 @@ class DenseChunkedGrid
   public:
     using ValueType = T;
 
+  private:
+    /**
+     * @struct Chunk
+     * @brief One chunk: its coordinate and the values of its cells, in the order of LocalToIndex.
+     */
+    struct Chunk
+    {
+        ChunkCoord Coord;
+        std::vector<T> Cells;
+    };
+
+    /** T* for a grid, const T* for a const grid. */
+    template <class Self>
+    using DataPointer = std::conditional_t<std::is_const_v<Self>, const T*, T*>;
+
+  public:
     /** @param space Must have passed Validate(). */
     explicit DenseChunkedGrid(const GridSpace& space)
         : Space(space)
@@ -72,11 +88,14 @@ class DenseChunkedGrid
     // (Some standard libraries do not mark unordered_map's move noexcept, because it may allocate.
     // The core is built without exceptions, so an allocation failure stops the program either way.)
     DenseChunkedGrid(const DenseChunkedGrid&) = delete;
-    DenseChunkedGrid& operator=(const DenseChunkedGrid&) = delete;
     DenseChunkedGrid(DenseChunkedGrid&&) noexcept = default;
-    DenseChunkedGrid& operator=(DenseChunkedGrid&&) noexcept = default;
     ~DenseChunkedGrid() = default;
 
+  public:
+    DenseChunkedGrid& operator=(const DenseChunkedGrid&) = delete;
+    DenseChunkedGrid& operator=(DenseChunkedGrid&&) noexcept = default;
+
+  public:
     [[nodiscard]] const GridSpace& GetSpace() const { return Space; }
 
     /** The number of values in each chunk's array. */
@@ -200,16 +219,6 @@ class DenseChunkedGrid
     }
 
   private:
-    /**
-     * @struct Chunk
-     * @brief One chunk: its coordinate and the values of its cells, in the order of LocalToIndex.
-     */
-    struct Chunk
-    {
-        ChunkCoord Coord;
-        std::vector<T> Cells;
-    };
-
     // The const and non-const versions of a public function share one implementation below.
     // Self is DenseChunkedGrid or const DenseChunkedGrid, and the return type follows it
     // (Chunk& / T* or const Chunk& / const T*, see DataPointer), so no const_cast is needed.
@@ -221,10 +230,6 @@ class DenseChunkedGrid
         FUDO_ASSERT_MSG(index >= 0 && index < self.GetChunkCount(), "the chunk index is out of range");
         return self.Chunks[static_cast<std::size_t>(index)];
     }
-
-    /** T* for a grid, const T* for a const grid. */
-    template <class Self>
-    using DataPointer = std::conditional_t<std::is_const_v<Self>, const T*, T*>;
 
     template <class Self>
     [[nodiscard]] static DataPointer<Self> FindChunkDataImpl(Self& self, const ChunkCoord& chunk)
@@ -248,6 +253,7 @@ class DenseChunkedGrid
         return data + LocalToIndex(self.Space, CellToLocal(self.Space, cell));
     }
 
+  private:
     GridSpace Space;
 
     /** The chunks, in the order described in the class description. */

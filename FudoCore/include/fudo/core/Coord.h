@@ -38,16 +38,16 @@ struct Vec3
 
     using ValueType = T;
 
-    T X = T{};
-    T Y = T{};
-    T Z = T{};
-
     friend bool operator==(const Vec3&, const Vec3&) = default;
 
     /** Adds offsets, e.g. for visiting neighbor cells or chunks. */
     friend constexpr Vec3 operator+(const Vec3& a, const Vec3& b) { return Vec3{ a.X + b.X, a.Y + b.Y, a.Z + b.Z }; }
 
     friend constexpr Vec3 operator-(const Vec3& a, const Vec3& b) { return Vec3{ a.X - b.X, a.Y - b.Y, a.Z - b.Z }; }
+
+    T X = T{};
+    T Y = T{};
+    T Z = T{};
 };
 
 // The tags of the coordinate types. They are never defined; they are only names.

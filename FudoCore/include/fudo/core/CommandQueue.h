@@ -44,16 +44,20 @@ class CommandQueue
   public:
     using ValueType = T;
 
+  public:
     CommandQueue() = default;
 
     // Move-only like the grids, so the commands of one step are not applied twice by mistake.
     // The move is noexcept so that a queue can be stored in a Result.
     CommandQueue(const CommandQueue&) = delete;
-    CommandQueue& operator=(const CommandQueue&) = delete;
     CommandQueue(CommandQueue&&) noexcept = default;
-    CommandQueue& operator=(CommandQueue&&) noexcept = default;
     ~CommandQueue() = default;
 
+  public:
+    CommandQueue& operator=(const CommandQueue&) = delete;
+    CommandQueue& operator=(CommandQueue&&) noexcept = default;
+
+  public:
     /** The number of commands waiting for the next ConsumeAll. Commands being consumed are not counted. */
     [[nodiscard]] int32_t GetCount() const { return static_cast<int32_t>(Pending.size()); }
 

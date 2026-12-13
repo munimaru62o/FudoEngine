@@ -127,6 +127,13 @@ class [[nodiscard]] Result
   public:
     using ValueType = T;
 
+  private:
+    // The alternatives are selected by index, not by type,
+    // so that a T that can be constructed from an Error is never confused with it.
+    static constexpr std::size_t ValueIndex = 0;
+    static constexpr std::size_t ErrorIndex = 1;
+
+  public:
     /**
      * From a value (implicit when U converts to T implicitly, like std::expected).
      *
@@ -153,9 +160,19 @@ class [[nodiscard]] Result
     {
     }
 
+  public:
+    explicit operator bool() const { return HasValue(); }
+
+    [[nodiscard]] T& operator*() & { return GetValue(); }
+    [[nodiscard]] const T& operator*() const& { return GetValue(); }
+    [[nodiscard]] T&& operator*() && { return std::move(*this).GetValue(); }
+
+    [[nodiscard]] T* operator->() { return std::addressof(GetValue()); }
+    [[nodiscard]] const T* operator->() const { return std::addressof(GetValue()); }
+
+  public:
     [[nodiscard]] bool HasValue() const { return Storage.index() == ValueIndex; }
     [[nodiscard]] bool HasError() const { return Storage.index() == ErrorIndex; }
-    explicit operator bool() const { return HasValue(); }
 
     [[nodiscard]] T& GetValue() &
     {
@@ -172,13 +189,6 @@ class [[nodiscard]] Result
     }
 
     [[nodiscard]] T&& GetValue() && { return std::move(GetValue()); }
-
-    [[nodiscard]] T& operator*() & { return GetValue(); }
-    [[nodiscard]] const T& operator*() const& { return GetValue(); }
-    [[nodiscard]] T&& operator*() && { return std::move(*this).GetValue(); }
-
-    [[nodiscard]] T* operator->() { return std::addressof(GetValue()); }
-    [[nodiscard]] const T* operator->() const { return std::addressof(GetValue()); }
 
     [[nodiscard]] const Error& GetError() const
     {
@@ -201,11 +211,6 @@ class [[nodiscard]] Result
     }
 
   private:
-    // The alternatives are selected by index, not by type,
-    // so that a T that can be constructed from an Error is never confused with it.
-    static constexpr std::size_t ValueIndex = 0;
-    static constexpr std::size_t ErrorIndex = 1;
-
     std::variant<T, Error> Storage;
 };
 
@@ -233,6 +238,7 @@ class [[nodiscard]] Result<void>
   public:
     using ValueType = void;
 
+  public:
     /** Success. MakeSuccess() says it by name. */
     Result() = default;
 
@@ -241,9 +247,12 @@ class [[nodiscard]] Result<void>
     {
     }
 
+  public:
+    explicit operator bool() const { return IsSuccess(); }
+
+  public:
     [[nodiscard]] bool IsSuccess() const { return !StoredError.has_value(); }
     [[nodiscard]] bool HasError() const { return StoredError.has_value(); }
-    explicit operator bool() const { return IsSuccess(); }
 
     /** The same as IsSuccess(), under the name Result<T> uses, for code that handles both. */
     [[nodiscard]] bool HasValue() const { return IsSuccess(); }

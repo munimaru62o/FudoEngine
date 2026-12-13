@@ -102,6 +102,7 @@ class ChangeTracker
     static constexpr int32_t CompactThresholdFactor = 2;
     static_assert(CompactThresholdFactor > 1, "With a factor of 1, a log of distinct chunks is compacted at every change");
 
+  public:
     /**
      * @param maxTrackedChunks How many chunks' latest changes are kept at least (more than 0).
      *                         When more chunks change between two reads of a reader, that reader gets NeedsFullRebuild.
@@ -118,11 +119,14 @@ class ChangeTracker
     // (Some standard libraries do not mark unordered_map's move noexcept, because it may allocate.
     // The core is built without exceptions, so an allocation failure stops the program either way.)
     ChangeTracker(const ChangeTracker&) = delete;
-    ChangeTracker& operator=(const ChangeTracker&) = delete;
     ChangeTracker(ChangeTracker&&) noexcept = default;
-    ChangeTracker& operator=(ChangeTracker&&) noexcept = default;
     ~ChangeTracker() = default;
 
+  public:
+    ChangeTracker& operator=(const ChangeTracker&) = delete;
+    ChangeTracker& operator=(ChangeTracker&&) noexcept = default;
+
+  public:
     /**
      * The latest revision. 0 until the first change.
      * A new reader that builds everything from the current state starts with this value.
@@ -235,6 +239,7 @@ class ChangeTracker
         }
     }
 
+  private:
     int32_t MaxTrackedChunks;
     uint64_t Revision = 0;
 

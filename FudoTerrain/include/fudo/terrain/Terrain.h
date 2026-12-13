@@ -98,15 +98,22 @@ class Terrain
     /** Fails if desc fails Validate. */
     [[nodiscard]] static core::Result<Terrain> Create(const TerrainDesc& desc);
 
+  public:
     // Move-only like the grids, with noexcept moves so a terrain can be stored in a Result.
     // (Some standard libraries do not mark unordered_set's move noexcept, because it may allocate.
     // The core is built without exceptions, so an allocation failure stops the program either way.)
     Terrain(const Terrain&) = delete;
-    Terrain& operator=(const Terrain&) = delete;
     Terrain(Terrain&&) noexcept = default;
-    Terrain& operator=(Terrain&&) noexcept = default;
     ~Terrain() = default;
 
+  private:
+    explicit Terrain(const TerrainDesc& desc);
+
+  public:
+    Terrain& operator=(const Terrain&) = delete;
+    Terrain& operator=(Terrain&&) noexcept = default;
+
+  public:
     [[nodiscard]] const core::GridSpace& GetSpace() const { return Cells.GetSpace(); }
 
     // --- Editing ---
@@ -180,13 +187,12 @@ class Terrain
     }
 
   private:
-    explicit Terrain(const TerrainDesc& desc);
-
     void Apply(const SetMaterialCommand& command);
 
     /** Remembers a chunk changed by the edits being applied, once per chunk, in the order of their first change. */
     void NoteChanged(const core::ChunkCoord& chunk);
 
+  private:
     core::DenseChunkedGrid<core::MaterialId> Cells;
     core::ChangeTracker Changes;
     core::CommandQueue<EditCommand> Commands;

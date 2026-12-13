@@ -27,8 +27,6 @@ struct Tracked
 {
     static inline int Alive = 0;
 
-    int Value;
-
     explicit Tracked(int value)
         : Value(value)
     {
@@ -44,9 +42,12 @@ struct Tracked
     {
         ++Alive;
     }
+    ~Tracked() { --Alive; }
+
     Tracked& operator=(const Tracked&) = default;
     Tracked& operator=(Tracked&&) = default;
-    ~Tracked() { --Alive; }
+
+    int Value;
 };
 
 /** The usual shape of a function that can fail. */

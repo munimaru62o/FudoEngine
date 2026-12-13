@@ -27,6 +27,10 @@ namespace fudo::test
  */
 class ScopedAssertSpy
 {
+  private:
+    static inline int FailureCount = 0;
+    static inline core::AssertInfo LastFailure{};
+
   public:
     ScopedAssertSpy()
         : Previous(core::SetAssertHandler(&Record))
@@ -38,8 +42,11 @@ class ScopedAssertSpy
     ~ScopedAssertSpy() { core::SetAssertHandler(Previous); }
 
     ScopedAssertSpy(const ScopedAssertSpy&) = delete;
+
+  public:
     ScopedAssertSpy& operator=(const ScopedAssertSpy&) = delete;
 
+  public:
     int GetFailureCount() const { return FailureCount; }
     const core::AssertInfo& GetLastFailure() const { return LastFailure; }
 
@@ -50,9 +57,7 @@ class ScopedAssertSpy
         LastFailure = info;
     }
 
-    static inline int FailureCount = 0;
-    static inline core::AssertInfo LastFailure{};
-
+  private:
     core::AssertHandler Previous;
 };
 } // namespace fudo::test

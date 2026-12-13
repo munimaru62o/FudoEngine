@@ -37,6 +37,7 @@ class ChunkView
   public:
     using ValueType = T;
 
+  public:
     /** @param cells The chunk's GetCellsPerChunk(space) values, in the order of LocalToIndex. Must not be null. */
     ChunkView(const GridSpace& space, const ChunkCoord& coord, const T* cells)
         : Space(space)
@@ -46,6 +47,7 @@ class ChunkView
         FUDO_ASSERT_MSG(cells != nullptr, "a ChunkView needs the chunk's values");
     }
 
+  public:
     // GetSpace() and GetCoord() return copies, so a reference bound to the result stays valid
     // even when the view is a temporary (e.g. FindChunkView(c)->GetSpace()). Both types are small.
 

@@ -75,14 +75,21 @@ class FUDO_WORLD_API World
      */
     [[nodiscard]] static core::Result<World> Create(const WorldDesc& desc);
 
+  public:
     // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
-    // Move assignment releases the modules the destination had.
     World(const World&) = delete;
-    World& operator=(const World&) = delete;
     World(World&&) noexcept = default;
-    World& operator=(World&&) noexcept = default;
     ~World() = default;
 
+  private:
+    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule);
+
+  public:
+    // Move assignment releases the modules the destination had.
+    World& operator=(const World&) = delete;
+    World& operator=(World&&) noexcept = default;
+
+  public:
     /** Advances the world by one fixed time step. For now this only applies the queued edits. */
     void Step();
 
@@ -110,8 +117,6 @@ class FUDO_WORLD_API World
     [[nodiscard]] const terrain::Terrain* GetTerrain() const { return Terrain.get(); }
 
   private:
-    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule);
-
     core::MaterialRegistry Materials;
 
     /** On the heap, so its address does not change when the world is moved. nullptr if the world has no terrain. */
