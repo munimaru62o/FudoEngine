@@ -190,7 +190,7 @@ TEST_CASE("A terrain edit fails in a world without terrain", "[world]")
     world.Step();   // Nothing to step, and nothing breaks
 }
 
-TEST_CASE("The terrain keeps its address when the world is moved", "[world]")
+TEST_CASE("The terrain keeps its address when the world is moved to a world without terrain", "[world]")
 {
     World world = MakeWorld(&ValidTerrain);
     const Terrain* terrain = world.GetTerrain();
@@ -207,4 +207,24 @@ TEST_CASE("The terrain keeps its address when the world is moved", "[world]")
     CHECK(assigned.EnqueueTerrainEdit(SetMaterialCommand{ cell, Sand }).IsSuccess());
     assigned.Step();
     CHECK(terrain->GetMaterial(cell) == Sand);
+}
+
+TEST_CASE("Move assignment passes the source's terrain to a destination that had its own terrain", "[world]")
+{
+    World destination = MakeWorld(&ValidTerrain);
+    World source = MakeWorld(&ValidTerrain);
+    const Terrain* destinationTerrain = destination.GetTerrain();
+    const Terrain* sourceTerrain = source.GetTerrain();
+    REQUIRE(destinationTerrain != sourceTerrain);
+
+    // The destination releases its own terrain (destinationTerrain must not be used after this)
+    // and owns the source's terrain from now on
+    destination = std::move(source);
+    CHECK(destination.GetTerrain() == sourceTerrain);
+
+    // The pointer to the source's terrain is still valid, and now depends on the destination
+    const CellCoord cell{ 1, 2, 3 };
+    CHECK(destination.EnqueueTerrainEdit(SetMaterialCommand{ cell, Stone }).IsSuccess());
+    destination.Step();
+    CHECK(sourceTerrain->GetMaterial(cell) == Stone);
 }

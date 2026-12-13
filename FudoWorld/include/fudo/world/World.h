@@ -17,7 +17,9 @@
 //   (e.g. that a material is registered) before they are queued.
 //   The modules are given out read-only (GetTerrain returns a const pointer).
 // - Each module is kept at a fixed address, so a pointer from GetTerrain stays valid when the world is moved
-//   (e.g. out of the Result that Create returns), until the world is destroyed.
+//   (e.g. out of the Result that Create returns): the module moves to the destination with the world.
+//   The pointer is invalidated when the world that owns the module is destroyed,
+//   or when another world is move-assigned to it (the module it had is released). See GetTerrain.
 //
 // Usage:
 //   fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(desc);
@@ -52,7 +54,8 @@ namespace fudo::world
         // or of a module's Create.
         [[nodiscard]] static core::Result<World> Create(const WorldDesc& desc);
 
-        // Move-only. The modules stay at the same addresses when the world is moved.
+        // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
+        // Move assignment releases the modules the destination had.
         World(const World&) = delete;
         World& operator=(const World&) = delete;
         World(World&&) noexcept = default;
@@ -73,7 +76,11 @@ namespace fudo::world
 
         [[nodiscard]] const core::MaterialRegistry& GetMaterials() const { return Materials; }
 
-        // The terrain, or nullptr if the world has none. Valid until the world is destroyed.
+        // The terrain, or nullptr if the world has none.
+        // The pointer stays valid while a world owns this terrain: moving the world (construction or assignment)
+        // passes the terrain to the destination, and the pointer then depends on the destination's lifetime.
+        // It is invalidated when the owning world is destroyed, or when another world is move-assigned to it
+        // (the terrain it had is released).
         [[nodiscard]] const terrain::Terrain* GetTerrain() const { return Terrain.get(); }
 
     private:
