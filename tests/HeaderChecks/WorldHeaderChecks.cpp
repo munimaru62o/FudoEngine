@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 // Compiles World.h with the core settings (see tests/CMakeLists.txt).
 // WorldMain.cpp compiles it too; this file adds the checks on the type itself.
 

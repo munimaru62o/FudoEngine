@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #include "fudo/core/BuildConfig.h"
 
 namespace fudo::core

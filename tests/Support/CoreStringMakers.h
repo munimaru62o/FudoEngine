@@ -1,3 +1,6 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
 #pragma once
 
 #include <catch2/catch_tostring.hpp>
