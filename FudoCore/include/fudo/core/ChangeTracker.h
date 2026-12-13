@@ -105,7 +105,9 @@ class ChangeTracker
   public:
     /**
      * @param maxTrackedChunks How many chunks' latest changes are kept at least (more than 0).
-     *                         When more chunks change between two reads of a reader, that reader gets NeedsFullRebuild.
+     *                         A reader never gets NeedsFullRebuild if at most this many chunks changed since its last read.
+     *                         If more chunks changed, it may get NeedsFullRebuild
+     *                         (when compaction has discarded changes that the reader has not seen).
      *                         The log uses memory for up to CompactThresholdFactor * maxTrackedChunks changes.
      *                         The value depends on the game (how many chunks can change between reads), so the host gives it.
      */

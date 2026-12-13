@@ -38,7 +38,8 @@ struct TerrainDesc
 
     /**
      * How many chunks' latest changes are kept for readers (more than 0, see ChangeTracker).
-     * A reader that misses more changed chunks than this between two reads has to rebuild everything.
+     * A reader never has to rebuild everything if at most this many chunks changed between two of its reads.
+     * If more changed, it may have to.
      */
     int32_t MaxTrackedChunks = 0;
 };
