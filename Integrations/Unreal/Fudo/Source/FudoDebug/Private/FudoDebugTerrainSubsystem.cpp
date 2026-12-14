@@ -42,12 +42,7 @@ void UFudoDebugTerrainSubsystem::Deinitialize()
     {
         subsystem->OnStepped.Remove(SteppedHandle);
     }
-    // The world may already be destroying its actors when it ends
-    if (IsValid(View))
-    {
-        View->Destroy();
-    }
-    View = nullptr;
+    DestroyView();
     Super::Deinitialize();
 }
 
@@ -56,23 +51,20 @@ void UFudoDebugTerrainSubsystem::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
 
     const bool shouldShow = CVarShowTerrain.GetValueOnGameThread();
-    if (shouldShow && View == nullptr)
+    if (shouldShow)
     {
-        const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
-        if (subsystem == nullptr || !subsystem->HasFudoWorld())
+        if (!IsValid(View))
         {
-            return;
+            const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
+            if (subsystem != nullptr && subsystem->HasFudoWorld())
+            {
+                CreateView(*subsystem);
+            }
         }
-        FActorSpawnParameters parameters;
-        parameters.ObjectFlags |= RF_Transient;
-        View = GetWorld()->SpawnActor<AFudoDebugTerrainView>(parameters);
-        // Everything that changed before the view existed is drawn right away, not at the next step
-        View->Update(*subsystem);
     }
-    else if (!shouldShow && View != nullptr)
+    else
     {
-        View->Destroy();
-        View = nullptr;
+        DestroyView();
     }
 }
 
@@ -88,7 +80,7 @@ bool UFudoDebugTerrainSubsystem::DoesSupportWorldType(const EWorldType::Type Wor
 
 void UFudoDebugTerrainSubsystem::HandleStepped()
 {
-    if (View == nullptr)
+    if (!IsValid(View))
     {
         return;
     }
@@ -96,4 +88,28 @@ void UFudoDebugTerrainSubsystem::HandleStepped()
     {
         View->Update(*subsystem);
     }
+}
+
+void UFudoDebugTerrainSubsystem::CreateView(const UFudoWorldSubsystem& subsystem)
+{
+    FActorSpawnParameters parameters;
+    parameters.ObjectFlags |= RF_Transient;
+    View = GetWorld()->SpawnActor<AFudoDebugTerrainView>(parameters);
+    if (View == nullptr)
+    {
+        return;
+    }
+    // Everything that changed before the view existed is drawn right away, not at the next step.
+    // After that, HandleStepped updates the view after each step
+    View->Update(subsystem);
+}
+
+void UFudoDebugTerrainSubsystem::DestroyView()
+{
+    // IsValid, since the view may already be destroyed (e.g. while the world ends)
+    if (IsValid(View))
+    {
+        View->Destroy();
+    }
+    View = nullptr;
 }
