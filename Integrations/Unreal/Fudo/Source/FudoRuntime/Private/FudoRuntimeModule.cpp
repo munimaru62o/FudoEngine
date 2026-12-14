@@ -32,10 +32,18 @@ class FFudoRuntimeModule : public IModuleInterface
   public:
     virtual void StartupModule() override { PreviousAssertHandler = fudo::core::SetAssertHandler(&HandleFudoAssert); }
 
-    virtual void ShutdownModule() override { fudo::core::SetAssertHandler(PreviousAssertHandler); }
+    virtual void ShutdownModule() override
+    {
+        // Restore only while this module's handler is still installed,
+        // so a handler that someone else installed later is not replaced
+        if (fudo::core::GetAssertHandler() == &HandleFudoAssert)
+        {
+            fudo::core::SetAssertHandler(PreviousAssertHandler);
+        }
+    }
 
   private:
-    /** The handler before StartupModule, restored by ShutdownModule. */
+    /** The handler before StartupModule, restored by ShutdownModule if this module's handler is still installed. */
     fudo::core::AssertHandler PreviousAssertHandler = nullptr;
 };
 
