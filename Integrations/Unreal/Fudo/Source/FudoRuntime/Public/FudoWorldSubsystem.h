@@ -10,6 +10,12 @@
 
 #include "FudoWorldSubsystem.generated.h"
 
+class UDataTable;
+struct FFudoMaterialRow;
+
+/** Broadcast after the steps of a frame, if the frame ran at least one. */
+DECLARE_MULTICAST_DELEGATE(FOnFudoWorldStepped);
+
 /**
  * @class UFudoWorldSubsystem
  * @brief Owns the Fudo world of a game world, and advances it in fixed steps.
@@ -34,6 +40,10 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     GENERATED_BODY()
 
   public:
+    /** The most cells one EnqueueFillBox may fill, so that a wrong range cannot stall the game (2^20, a box of 128 x 128 x 64). */
+    static constexpr int64 MaxFillCells = int64{ 1 } << 20;
+
+  public:
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaTime) override;
@@ -48,6 +58,14 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo")
     bool EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId);
+
+    /**
+     * Queues edits that set the material of every terrain cell from Min to Max (both included). They are applied at the next step.
+     * Returns false and logs why if there is no Fudo world, Min is above Max on an axis, the box has more than MaxFillCells cells,
+     * or the material is not registered (nothing is queued then).
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo")
+    bool EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId);
 
     /** The material ID of a terrain cell, or 0 (the empty material) if there is no Fudo world. */
     UFUNCTION(BlueprintPure, Category = "Fudo")
@@ -72,6 +90,13 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
      */
     const fudo::world::World* GetFudoWorld() const { return FudoWorld.GetPtrOrNull(); }
 
+    /**
+     * The row of the materials table with an ID, for what the game keeps per material (e.g. its color), or null if there is none.
+     *
+     * @warning The pointer is invalidated when the subsystem is deinitialized, or when the table is edited in the editor.
+     */
+    const FFudoMaterialRow* FindMaterialRow(int32 MaterialId) const;
+
   protected:
     virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -79,15 +104,26 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     /** Builds the Fudo world from UFudoSettings. Logs the error and leaves FudoWorld unset if it fails. */
     void CreateFudoWorld();
 
+  public:
+    /** Broadcast after the steps of a frame (e.g. for a view to read the chunks that changed). Not broadcast in a frame without a step. */
+    FOnFudoWorldStepped OnStepped;
+
   private:
     TOptional<fudo::world::World> FudoWorld;
 
+    /** The materials table the world was created from, kept loaded for FindMaterialRow. */
+    UPROPERTY()
+    TObjectPtr<UDataTable> MaterialsTable;
+
+    /** The rows of MaterialsTable by ID. */
+    TMap<int32, const FFudoMaterialRow*> MaterialRows;
+
     /** Seconds per step, from UFudoSettings::StepsPerSecond. */
-    double StepSeconds = 0.0;
+    float StepSeconds = 0.0f;
 
     /** From UFudoSettings::MaxStepsPerFrame. */
     int32 MaxStepsPerFrame = 0;
 
     /** The game time not yet advanced by a step, in seconds. Always less than StepSeconds after a frame. */
-    double PendingSeconds = 0.0;
+    float PendingSeconds = 0.0f;
 };
