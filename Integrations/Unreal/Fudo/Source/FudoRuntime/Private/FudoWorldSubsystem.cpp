@@ -210,10 +210,20 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         return;
     }
 
+    if (settings->Materials.IsNull())
+    {
+        UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
+        return;
+    }
     const UDataTable* table = settings->Materials.LoadSynchronous();
     if (table == nullptr)
     {
-        UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
+        // The usual cause in a packaged build: the cook only follows references from assets, not from settings
+        UE_LOG(LogFudo,
+            Error,
+            TEXT("Could not load the materials table %s. In a packaged build, add its folder to Project Settings > Packaging > "
+                 "Additional Asset Directories to Cook"),
+            *settings->Materials.ToString());
         return;
     }
     FConvertedMaterials materials;
