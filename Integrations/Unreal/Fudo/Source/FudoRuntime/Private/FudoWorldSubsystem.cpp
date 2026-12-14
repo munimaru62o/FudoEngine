@@ -110,7 +110,7 @@ void UFudoWorldSubsystem::Deinitialize()
 {
     OnStepped.Clear();
     FudoWorld.Reset();
-    MaterialRows.Reset();
+    MaterialRowNames.Reset();
     MaterialsTable = nullptr;
     Super::Deinitialize();
 }
@@ -272,8 +272,13 @@ double UFudoWorldSubsystem::GetCellSize() const
 
 const FFudoMaterialRow* UFudoWorldSubsystem::FindMaterialRow(int32 MaterialId) const
 {
-    const FFudoMaterialRow* const* row = MaterialRows.Find(MaterialId);
-    return row != nullptr ? *row : nullptr;
+    const FName* name = MaterialRowNames.Find(MaterialId);
+    if (name == nullptr || MaterialsTable == nullptr)
+    {
+        return nullptr;
+    }
+    // A row removed or renamed during play is not found, which the callers treat like a material without a row
+    return MaterialsTable->FindRow<FFudoMaterialRow>(*name, TEXT("FindMaterialRow"), false);
 }
 
 bool UFudoWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -332,7 +337,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     FudoWorld.Emplace(MoveTemp(world).GetValue());
     MaterialsTable = table;
     table->ForeachRow<FFudoMaterialRow>(
-        TEXT("CreateFudoWorld"), [this](const FName&, const FFudoMaterialRow& row) { MaterialRows.Add(row.Id, &row); });
+        TEXT("CreateFudoWorld"), [this](const FName& name, const FFudoMaterialRow& row) { MaterialRowNames.Add(row.Id, name); });
     StepSeconds = 1.0f / static_cast<float>(settings->StepsPerSecond);
     MaxStepsPerFrame = settings->MaxStepsPerFrame;
     PendingSeconds = 0.0f;

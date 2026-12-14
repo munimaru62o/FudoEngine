@@ -93,7 +93,10 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     /**
      * The row of the materials table with an ID, for what the game keeps per material (e.g. its color), or null if there is none.
      *
-     * @warning The pointer is invalidated when the subsystem is deinitialized, or when the table is edited in the editor.
+     * The row is found again on each call, so it follows edits to the table in the editor.
+     *
+     * @warning The pointer is invalidated when the subsystem is deinitialized, or when the table is edited or reimported.
+     *          Call this each time instead of keeping the pointer.
      */
     const FFudoMaterialRow* FindMaterialRow(int32 MaterialId) const;
 
@@ -115,8 +118,11 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     UPROPERTY()
     TObjectPtr<UDataTable> MaterialsTable;
 
-    /** The rows of MaterialsTable by ID. */
-    TMap<int32, const FFudoMaterialRow*> MaterialRows;
+    /**
+     * The row names of MaterialsTable by material ID.
+     * Names are kept instead of row addresses, since the rows move when the table is edited or reimported.
+     */
+    TMap<int32, FName> MaterialRowNames;
 
     /** Seconds per step, from UFudoSettings::StepsPerSecond. */
     float StepSeconds = 0.0f;
