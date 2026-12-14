@@ -38,6 +38,10 @@ struct WorldDesc
     const terrain::TerrainDesc* Terrain = nullptr;
 };
 
+// Only the functions implemented in the .cpp file are exported, not the whole class:
+// exporting the class would also export its members' types (MaterialRegistry, std::unique_ptr),
+// which MSVC warns about (C4251). The inline functions are compiled where they are used.
+
 /**
  * @class World
  * @brief The entry point for a host (the UE adapter, tests, ...).
@@ -70,7 +74,7 @@ struct WorldDesc
  * @warning A pointer to a module is invalidated when the world that owns the module is destroyed,
  *          or when another world is move-assigned to it (the module it had is released). See GetTerrain.
  */
-class FUDO_WORLD_API World
+class World
 {
   public:
     /**
@@ -79,7 +83,7 @@ class FUDO_WORLD_API World
      * or a null Materials with a positive MaterialCount, or the error of MaterialRegistry::Create / Register
      * or of a module's Create.
      */
-    [[nodiscard]] static core::Result<World> Create(const WorldDesc& desc);
+    [[nodiscard]] FUDO_WORLD_API static core::Result<World> Create(const WorldDesc& desc);
 
   public:
     // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
@@ -97,7 +101,7 @@ class FUDO_WORLD_API World
 
   public:
     /** Advances the world by one fixed time step. For now this only applies the queued edits. */
-    void Step();
+    FUDO_WORLD_API void Step();
 
     // --- Editing ---
 
@@ -106,7 +110,7 @@ class FUDO_WORLD_API World
      * Fails with ErrorCode::InvalidArgument if the world has no terrain,
      * or if the edit uses a material that is not registered (nothing is queued then).
      */
-    [[nodiscard]] core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
 
     // --- Reading ---
 
