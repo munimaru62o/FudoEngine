@@ -53,19 +53,23 @@ bool ConvertMaterials(const UDataTable& table, FConvertedMaterials& out)
         return false;
     }
 
-    const TMap<FName, uint8*>& rows = table.GetRowMap();
+    // The rows are collected first, so a bad row can stop the conversion (ForeachRow cannot stop partway)
+    TArray<TPair<FName, const FFudoMaterialRow*>> rows;
+    table.ForeachRow<FFudoMaterialRow>(
+        TEXT("ConvertMaterials"), [&rows](const FName& name, const FFudoMaterialRow& row) { rows.Emplace(name, &row); });
+
     // Every name is stored before any MaterialDef points to one, so adding names never moves a string that is pointed to
     out.Names.reserve(rows.Num());
-    for (const TPair<FName, uint8*>& row : rows)
+    for (const TPair<FName, const FFudoMaterialRow*>& row : rows)
     {
         out.Names.emplace_back(TCHAR_TO_UTF8(*row.Key.ToString()));
     }
 
     bool hasEmptyMaterial = false;
     int32 index = 0;
-    for (const TPair<FName, uint8*>& row : rows)
+    for (const TPair<FName, const FFudoMaterialRow*>& row : rows)
     {
-        const FFudoMaterialRow& material = *reinterpret_cast<const FFudoMaterialRow*>(row.Value);
+        const FFudoMaterialRow& material = *row.Value;
         if (material.Id < 0 || material.Id > std::numeric_limits<fudo::core::MaterialId>::max())
         {
             UE_LOG(LogFudo, Error, TEXT("The material %s has the ID %d, outside 0 to 65535"), *row.Key.ToString(), material.Id);
@@ -104,7 +108,10 @@ void UFudoWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UFudoWorldSubsystem::Deinitialize()
 {
+    OnStepped.Clear();
     FudoWorld.Reset();
+    MaterialRowNames.Reset();
+    MaterialsTable = nullptr;
     Super::Deinitialize();
 }
 
@@ -117,7 +124,8 @@ void UFudoWorldSubsystem::Tick(float DeltaTime)
     }
 
     PendingSeconds += DeltaTime;
-    for (int32 step = 0; step < MaxStepsPerFrame && PendingSeconds >= StepSeconds; ++step)
+    int32 stepCount = 0;
+    for (; stepCount < MaxStepsPerFrame && PendingSeconds >= StepSeconds; ++stepCount)
     {
         FudoWorld->Step();
         PendingSeconds -= StepSeconds;
@@ -125,7 +133,11 @@ void UFudoWorldSubsystem::Tick(float DeltaTime)
     // Time that did not fit in this frame's steps is dropped, so a slow frame does not make the next ones slower too
     if (PendingSeconds >= StepSeconds)
     {
-        PendingSeconds = 0.0;
+        PendingSeconds = 0.0f;
+    }
+    if (stepCount > 0)
+    {
+        OnStepped.Broadcast();
     }
 }
 
@@ -152,6 +164,68 @@ bool UFudoWorldSubsystem::EnqueueSetMaterial(const FIntVector& Cell, int32 Mater
     {
         LogFudoError(TEXT("EnqueueSetMaterial"), result.GetError());
         return false;
+    }
+    return true;
+}
+
+bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId)
+{
+    if (!FudoWorld.IsSet())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: there is no Fudo world"));
+        return false;
+    }
+    if (Min.X > Max.X || Min.Y > Max.Y || Min.Z > Max.Z)
+    {
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: Min %s is above Max %s on an axis"), *Min.ToString(), *Max.ToString());
+        return false;
+    }
+    const int64 extents[] = { int64{ Max.X } - Min.X + 1, int64{ Max.Y } - Min.Y + 1, int64{ Max.Z } - Min.Z + 1 };
+    int64 cellCount = 1;
+    for (const int64 extent : extents)
+    {
+        // Checked before multiplying, so the count never goes past MaxFillCells and cannot overflow
+        if (extent > MaxFillCells / cellCount)
+        {
+            UE_LOG(LogFudo,
+                Warning,
+                TEXT("EnqueueFillBox: the box of %lld x %lld x %lld cells has more than %lld cells"),
+                extents[0],
+                extents[1],
+                extents[2],
+                MaxFillCells);
+            return false;
+        }
+        cellCount *= extent;
+    }
+    if (MaterialId < 0 || MaterialId > std::numeric_limits<fudo::core::MaterialId>::max())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the material ID %d is outside 0 to 65535"), MaterialId);
+        return false;
+    }
+
+    const fudo::core::MaterialId material = static_cast<fudo::core::MaterialId>(MaterialId);
+    // The world checks the material of every edit. It is the same for all of them, so only the first can fail
+    // The counters are int64, so a box that ends at the int32 maximum does not overflow them
+    for (int64 z = Min.Z; z <= Max.Z; ++z)
+    {
+        for (int64 y = Min.Y; y <= Max.Y; ++y)
+        {
+            for (int64 x = Min.X; x <= Max.X; ++x)
+            {
+                const fudo::core::CellCoord cell{
+                    static_cast<int32>(x),
+                    static_cast<int32>(y),
+                    static_cast<int32>(z),
+                };
+                const fudo::terrain::SetMaterialCommand command{ cell, material };
+                if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
+                {
+                    LogFudoError(TEXT("EnqueueFillBox"), result.GetError());
+                    return false;
+                }
+            }
+        }
     }
     return true;
 }
@@ -196,6 +270,17 @@ double UFudoWorldSubsystem::GetCellSize() const
     return FudoConversion::FromFudoLength(FudoWorld->GetTerrain()->GetSpace().CellSize);
 }
 
+const FFudoMaterialRow* UFudoWorldSubsystem::FindMaterialRow(int32 MaterialId) const
+{
+    const FName* name = MaterialRowNames.Find(MaterialId);
+    if (name == nullptr || MaterialsTable == nullptr)
+    {
+        return nullptr;
+    }
+    // A row removed or renamed during play is not found, which the callers treat like a material without a row
+    return MaterialsTable->FindRow<FFudoMaterialRow>(*name, TEXT("FindMaterialRow"), false);
+}
+
 bool UFudoWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
     return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
@@ -215,7 +300,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
         return;
     }
-    const UDataTable* table = settings->Materials.LoadSynchronous();
+    UDataTable* table = settings->Materials.LoadSynchronous();
     if (table == nullptr)
     {
         // The usual cause in a packaged build: the cook only follows references from assets, not from settings
@@ -250,9 +335,12 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         return;
     }
     FudoWorld.Emplace(MoveTemp(world).GetValue());
-    StepSeconds = 1.0 / settings->StepsPerSecond;
+    MaterialsTable = table;
+    table->ForeachRow<FFudoMaterialRow>(
+        TEXT("CreateFudoWorld"), [this](const FName& name, const FFudoMaterialRow& row) { MaterialRowNames.Add(row.Id, name); });
+    StepSeconds = 1.0f / static_cast<float>(settings->StepsPerSecond);
     MaxStepsPerFrame = settings->MaxStepsPerFrame;
-    PendingSeconds = 0.0;
+    PendingSeconds = 0.0f;
     UE_LOG(LogFudo,
         Log,
         TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d steps per second"),
