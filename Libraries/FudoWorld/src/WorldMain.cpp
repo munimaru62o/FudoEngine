@@ -6,20 +6,37 @@
 #include <utility>
 #include <variant>
 
+#include "fudo/core/CellBox.h"
+
 namespace fudo::world
 {
 namespace
 {
 // A new kind of terrain::EditCommand needs an overload of CheckTerrainEdit, or EnqueueTerrainEdit fails to compile
 
-/** Checks one kind of terrain edit before it is queued. */
-core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::SetMaterialCommand& command)
+core::ValidationResult CheckMaterial(const core::MaterialRegistry& materials, core::MaterialId material)
 {
-    if (!materials.IsRegistered(command.Material))
+    if (!materials.IsRegistered(material))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the edit uses a material that is not registered");
     }
     return core::MakeSuccess();
+}
+
+/** Checks one kind of terrain edit before it is queued. */
+core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::SetMaterialCommand& command)
+{
+    return CheckMaterial(materials, command.Material);
+}
+
+/** Rejects an empty box too: it would change nothing, so it is more likely a mistake than intended. */
+core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::FillBoxCommand& command)
+{
+    if (core::IsEmpty(command.Box))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the box of the edit has Min above Max on an axis");
+    }
+    return CheckMaterial(materials, command.Material);
 }
 } // namespace
 

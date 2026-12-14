@@ -8,6 +8,7 @@
 
 #include "fudo/core/Api.h"
 #include "fudo/core/Assert.h"
+#include "fudo/core/CellBox.h"
 #include "fudo/core/Coord.h"
 #include "fudo/core/Result.h"
 
@@ -106,6 +107,18 @@ inline constexpr int32_t MaxChunkShift = 10;
 namespace detail
 {
 /**
+ * A whole number of cells as an int32_t.
+ *
+ * @warning A value outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
+ */
+[[nodiscard]] inline int32_t ToCellChecked(double cell)
+{
+    FUDO_ASSERT_MSG(
+        cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX), "the position is outside the range of cell coordinates");
+    return static_cast<int32_t>(cell);
+}
+
+/**
  * floor(value / cellSize) as an int32_t.
  *
  * @warning A result outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
@@ -123,9 +136,21 @@ namespace detail
         return -1;
     }
 
-    FUDO_ASSERT_MSG(
-        cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX), "the position is outside the range of cell coordinates");
-    return static_cast<int32_t>(cell);
+    return ToCellChecked(cell);
+}
+
+/** The first and last cells on one axis whose centers are inside [min, max] (m). First is above last if there are none. */
+inline void WorldRangeToCells(double min, double max, double cellSize, int32_t& first, int32_t& last)
+{
+    // Found from the cell that contains each end, by comparing the end with that cell's center.
+    // Both are exact: the center is (cell + 0.5) * cellSize, and cellSize is a power of two.
+    // ceil(min / cellSize - 0.5) looks simpler, but subtracting 0.5 can round, e.g. for a tiny or negative quotient.
+    const auto center = [cellSize](int32_t cell) { return (static_cast<double>(cell) + 0.5) * cellSize; };
+    const int32_t minCell = WorldAxisToCell(min, cellSize);
+    const int32_t maxCell = WorldAxisToCell(max, cellSize);
+    // Through double, so a step past the int32_t range is caught instead of overflowing
+    first = min <= center(minCell) ? minCell : ToCellChecked(static_cast<double>(minCell) + 1.0);
+    last = max >= center(maxCell) ? maxCell : ToCellChecked(static_cast<double>(maxCell) - 1.0);
 }
 
 /** value << shift, checking that the result fits in int32_t. */
@@ -144,6 +169,22 @@ namespace detail
         detail::WorldAxisToCell(pos.Y, space.CellSize),
         detail::WorldAxisToCell(pos.Z, space.CellSize),
     };
+}
+
+/**
+ * The cells whose centers are inside a world box from min to max (both included),
+ * e.g. to turn a box placed in the editor or a collision shape into cells.
+ * Empty (see IsEmpty) if no cell center is inside on some axis, e.g. for a box thinner than a cell.
+ *
+ * @warning A cell outside int32_t (including from NaN and infinity) is a bug and is caught by FUDO_ASSERT, as in WorldToCell.
+ */
+[[nodiscard]] inline CellBox WorldBoxToCells(const GridSpace& space, const WorldPos& min, const WorldPos& max)
+{
+    CellBox box;
+    detail::WorldRangeToCells(min.X, max.X, space.CellSize, box.Min.X, box.Max.X);
+    detail::WorldRangeToCells(min.Y, max.Y, space.CellSize, box.Min.Y, box.Max.Y);
+    detail::WorldRangeToCells(min.Z, max.Z, space.CellSize, box.Min.Z, box.Max.Z);
+    return box;
 }
 
 /** The world position of a cell's min corner. */

@@ -4,10 +4,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
+#include "fudo/core/CellBox.h"
 #include "fudo/core/ChangeTracker.h"
 #include "fudo/core/Coord.h"
 #include "fudo/core/GridSpace.h"
@@ -16,6 +18,7 @@
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 
+using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChangeReadResult;
 using fudo::core::ChunkChangeKind;
@@ -24,6 +27,7 @@ using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
 using fudo::core::MaterialId;
+using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
 using fudo::terrain::TerrainChunkChange;
@@ -50,6 +54,17 @@ void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
 {
     terrain.Enqueue(SetMaterialCommand{ cell, material });
     terrain.ApplyCommands();
+}
+
+void FillAndApply(Terrain& terrain, const CellBox& box, MaterialId material)
+{
+    terrain.Enqueue(FillBoxCommand{ box, material });
+    terrain.ApplyCommands();
+}
+
+bool IsInside(const CellBox& box, const CellCoord& cell)
+{
+    return cell.X >= box.Min.X && cell.X <= box.Max.X && cell.Y >= box.Min.Y && cell.Y <= box.Max.Y && cell.Z >= box.Min.Z && cell.Z <= box.Max.Z;
 }
 
 /**
@@ -303,4 +318,114 @@ TEST_CASE("Edits queued while reading changes wait for the next ApplyCommands", 
 
     terrain.ApplyCommands();
     CHECK(terrain.GetMaterial(above) == Sand);
+}
+
+TEST_CASE("Filling a box sets every cell inside it and none outside", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    // Crosses chunk boundaries on X and Y, including negative coordinates (4 cells per chunk side)
+    const CellBox box{ CellCoord{ -2, -1, 0 }, CellCoord{ 5, 2, 1 } };
+    FillAndApply(terrain, box, Stone);
+
+    for (int32_t z = box.Min.Z - 1; z <= box.Max.Z + 1; ++z)
+    {
+        for (int32_t y = box.Min.Y - 1; y <= box.Max.Y + 1; ++y)
+        {
+            for (int32_t x = box.Min.X - 1; x <= box.Max.X + 1; ++x)
+            {
+                const CellCoord cell{ x, y, z };
+                CHECK(terrain.GetMaterial(cell) == (IsInside(box, cell) ? Stone : EmptyMaterialId));
+            }
+        }
+    }
+    // Chunks -1 to 1 on X, -1 to 0 on Y, 0 on Z
+    CHECK(terrain.GetChunkCount() == 3 * 2 * 1);
+}
+
+TEST_CASE("Filling a box with the empty material digs it and creates no chunk", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    const CellBox box{ CellCoord{ -5, -5, -5 }, CellCoord{ 5, 5, 5 } };
+
+    FillAndApply(terrain, box, EmptyMaterialId);
+    CHECK(terrain.GetChunkCount() == 0);
+    CHECK(terrain.GetRevision() == 0);
+
+    // Digging part of a filled box empties only that part and keeps the chunks
+    FillAndApply(terrain, box, Stone);
+    const int32_t chunkCount = terrain.GetChunkCount();
+    const CellBox dug{ CellCoord{ 0, 0, 0 }, CellCoord{ 5, 5, 5 } };
+    FillAndApply(terrain, dug, EmptyMaterialId);
+    CHECK(terrain.GetMaterial(CellCoord{ 0, 0, 0 }) == EmptyMaterialId);
+    CHECK(terrain.GetMaterial(CellCoord{ 5, 5, 5 }) == EmptyMaterialId);
+    CHECK(terrain.GetMaterial(CellCoord{ -1, 0, 0 }) == Stone);
+    CHECK(terrain.GetChunkCount() == chunkCount);
+}
+
+TEST_CASE("Filling a box records only the chunks whose cells changed, once each", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    Reader reader;
+
+    const int32_t chunkSize = fudo::core::GetChunkSizeInCells(TerrainSpace);
+    const CellBox firstChunk{ CellCoord{ 0, 0, 0 }, CellCoord{ chunkSize - 1, chunkSize - 1, chunkSize - 1 } };
+    FillAndApply(terrain, firstChunk, Stone);
+    reader.Read(terrain);
+    CHECK(reader.Coords() == std::vector<ChunkCoord>{ ChunkCoord{ 0, 0, 0 } });
+    CHECK(terrain.GetRevision() == 1); // One record for the chunk, not one per cell
+
+    // A box over both chunks changes only the second one, since the first is already stone
+    const CellBox twoChunks{ CellCoord{ 0, 0, 0 }, CellCoord{ 2 * chunkSize - 1, chunkSize - 1, chunkSize - 1 } };
+    FillAndApply(terrain, twoChunks, Stone);
+    reader.Read(terrain);
+    CHECK(reader.Coords() == std::vector<ChunkCoord>{ ChunkCoord{ 1, 0, 0 } });
+
+    // Filling it again changes nothing
+    const uint64_t revision = terrain.GetRevision();
+    FillAndApply(terrain, twoChunks, Stone);
+    CHECK(terrain.GetRevision() == revision);
+}
+
+TEST_CASE("A box can reach the smallest and largest cell coordinates", "[terrain]")
+{
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    Terrain terrain = MakeTerrain();
+
+    FillAndApply(terrain, CellBox{ CellCoord{ Highest - 1, Highest - 1, Highest - 1 }, CellCoord{ Highest, Highest, Highest } }, Stone);
+    CHECK(terrain.GetMaterial(CellCoord{ Highest, Highest, Highest }) == Stone);
+    CHECK(terrain.GetMaterial(CellCoord{ Highest - 1, Highest - 1, Highest - 1 }) == Stone);
+    CHECK(terrain.GetMaterial(CellCoord{ Highest - 2, Highest, Highest }) == EmptyMaterialId);
+
+    FillAndApply(terrain, CellBox{ CellCoord{ Lowest, Lowest, Lowest }, CellCoord{ Lowest + 1, Lowest + 1, Lowest + 1 } }, Stone);
+    CHECK(terrain.GetMaterial(CellCoord{ Lowest, Lowest, Lowest }) == Stone);
+    CHECK(terrain.GetMaterial(CellCoord{ Lowest + 1, Lowest + 1, Lowest + 1 }) == Stone);
+    CHECK(terrain.GetMaterial(CellCoord{ Lowest + 2, Lowest, Lowest }) == EmptyMaterialId);
+
+    CHECK(terrain.GetChunkCount() == 2);
+}
+
+TEST_CASE("An empty box changes nothing", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    FillAndApply(terrain, CellBox{ CellCoord{ 1, 0, 0 }, CellCoord{ 0, 0, 0 } }, Stone);
+    CHECK(terrain.GetChunkCount() == 0);
+    CHECK(terrain.GetRevision() == 0);
+}
+
+TEST_CASE("Box fills and cell edits are applied in the order they were queued", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 3, 3, 0 } };
+    const CellCoord before{ 1, 1, 0 };
+    const CellCoord after{ 2, 2, 0 };
+
+    terrain.Enqueue(SetMaterialCommand{ before, Sand }); // Overwritten by the box
+    terrain.Enqueue(FillBoxCommand{ box, Stone });
+    terrain.Enqueue(SetMaterialCommand{ after, Sand }); // Overwrites the box
+    terrain.ApplyCommands();
+
+    CHECK(terrain.GetMaterial(before) == Stone);
+    CHECK(terrain.GetMaterial(after) == Sand);
+    CHECK(terrain.GetMaterial(CellCoord{ 0, 0, 0 }) == Stone);
 }

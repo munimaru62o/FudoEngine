@@ -40,8 +40,12 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     GENERATED_BODY()
 
   public:
-    /** The most cells one EnqueueFillBox may fill, so that a wrong range cannot stall the game (2^20, a box of 128 x 128 x 64). */
-    static constexpr int64 MaxFillCells = int64{ 1 } << 20;
+    /**
+     * The most cells one EnqueueFillBox may fill (2^24, a box of 256 x 256 x 256).
+     * The edit is one small command, but applying it writes every cell and creates the chunks it covers,
+     * so a wrong range could otherwise stall the step or use up memory.
+     */
+    static constexpr int64 MaxFillCells = int64{ 1 } << 24;
 
   public:
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -60,7 +64,7 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     bool EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId);
 
     /**
-     * Queues edits that set the material of every terrain cell from Min to Max (both included). They are applied at the next step.
+     * Queues an edit that sets the material of every terrain cell from Min to Max (both included). It is applied at the next step.
      * Returns false and logs why if there is no Fudo world, Min is above Max on an axis, the box has more than MaxFillCells cells,
      * or the material is not registered (nothing is queued then).
      */
@@ -78,6 +82,14 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     /** The center of a terrain cell. Returns (0, 0, 0) if there is no Fudo world. */
     UFUNCTION(BlueprintPure, Category = "Fudo")
     FVector CellToLocation(const FIntVector& Cell) const;
+
+    /**
+     * The terrain cells whose centers are inside a box (cm), from OutMin to OutMax (both included), e.g. for EnqueueFillBox.
+     * Returns false if there is no Fudo world, the box is not valid, or no cell center is inside on some axis
+     * (e.g. a box thinner than a cell).
+     */
+    UFUNCTION(BlueprintPure, Category = "Fudo")
+    bool BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVector& OutMax) const;
 
     /** The edge of a terrain cell, in centimeters. Returns 0 if there is no Fudo world. */
     UFUNCTION(BlueprintPure, Category = "Fudo")

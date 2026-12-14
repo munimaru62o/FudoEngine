@@ -9,8 +9,10 @@
 #include <limits>
 
 #include "Support/CoreStringMakers.h"
+#include "fudo/core/CellBox.h"
 #include "fudo/core/GridSpace.h"
 
+using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ErrorCode;
@@ -235,4 +237,72 @@ TEST_CASE("Terrain and water chunks share boundaries", "[core][grid-space]")
         CAPTURE(pos);
         CHECK(WorldToChunk(TerrainSpace, pos) == WorldToChunk(WaterSpace, pos));
     }
+}
+
+TEST_CASE("WorldBoxToCells gives the cells whose centers are inside the box", "[core][grid-space]")
+{
+    // 0.5 m cells: the center of cell i is at i * 0.5 + 0.25
+    SECTION("A box over whole cells")
+    {
+        // Centers 0.25 and 0.75 are inside, 1.25 is not
+        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 1.0 });
+        CHECK(box.Min == CellCoord{ 0, 0, 0 });
+        CHECK(box.Max == CellCoord{ 1, 1, 1 });
+    }
+    SECTION("Centers on the box's faces are inside")
+    {
+        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.25, 0.25, 0.25 }, WorldPos{ 0.75, 0.75, 0.75 });
+        CHECK(box.Min == CellCoord{ 0, 0, 0 });
+        CHECK(box.Max == CellCoord{ 1, 1, 1 });
+    }
+    SECTION("Centers just outside the box's faces are not")
+    {
+        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.26, 0.26, 0.26 }, WorldPos{ 0.74, 0.74, 0.74 });
+        CHECK(box.Min == CellCoord{ 1, 1, 1 });
+        CHECK(box.Max == CellCoord{ 0, 0, 0 });
+        CHECK(IsEmpty(box));
+    }
+    SECTION("Negative positions")
+    {
+        // Centers -0.75 (cell -2) and -0.25 (cell -1)
+        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ -1.0, -1.0, -1.0 }, WorldPos{ -0.01, -0.01, -0.01 });
+        CHECK(box.Min == CellCoord{ -2, -2, -2 });
+        CHECK(box.Max == CellCoord{ -1, -1, -1 });
+    }
+    SECTION("A box around the origin")
+    {
+        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ -0.5, -0.5, -0.5 }, WorldPos{ 0.5, 0.5, 0.5 });
+        CHECK(box.Min == CellCoord{ -1, -1, -1 });
+        CHECK(box.Max == CellCoord{ 0, 0, 0 });
+    }
+    SECTION("A box thinner than a cell on one axis has no cells")
+    {
+        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.3 }, WorldPos{ 1.0, 1.0, 0.7 });
+        CHECK(IsEmpty(box));
+    }
+    SECTION("A point on a cell's center is that one cell")
+    {
+        const WorldPos center{ 0.75, -0.25, 1.25 };
+        const CellBox box = WorldBoxToCells(TerrainSpace, center, center);
+        CHECK(box.Min == CellCoord{ 1, -1, 2 });
+        CHECK(box.Max == CellCoord{ 1, -1, 2 });
+    }
+}
+
+TEST_CASE("WorldBoxToCells decides exactly for ends right next to a center", "[core][grid-space]")
+{
+    // The doubles just below and just above cell 0's center (0.25)
+    const double belowCenter = std::nextafter(0.25, 0.0);
+    const double aboveCenter = std::nextafter(0.25, 1.0);
+
+    // A box that ends just below the center leaves the cell out, and one that starts just above it too
+    const CellBox endsBelow = WorldBoxToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ belowCenter, 1.0, 1.0 });
+    CHECK(endsBelow.Max.X == -1);
+    const CellBox startsAbove = WorldBoxToCells(TerrainSpace, WorldPos{ aboveCenter, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 1.0 });
+    CHECK(startsAbove.Min.X == 1);
+
+    // A tiny positive start still includes cell 0 (its center is above it)
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const CellBox tinyStart = WorldBoxToCells(TerrainSpace, WorldPos{ tiny, tiny, tiny }, WorldPos{ 1.0, 1.0, 1.0 });
+    CHECK(tinyStart.Min == CellCoord{ 0, 0, 0 });
 }
