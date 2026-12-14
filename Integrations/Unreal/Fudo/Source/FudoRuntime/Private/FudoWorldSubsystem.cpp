@@ -14,6 +14,7 @@
 #include "FudoMaterialRow.h"
 #include "FudoSettings.h"
 
+#include "fudo/core/CellBox.h"
 #include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
@@ -175,28 +176,22 @@ bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector
         UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: there is no Fudo world"));
         return false;
     }
-    if (Min.X > Max.X || Min.Y > Max.Y || Min.Z > Max.Z)
+    const fudo::core::CellBox box{ FudoConversion::ToFudoCell(Min), FudoConversion::ToFudoCell(Max) };
+    if (fudo::core::IsEmpty(box))
     {
         UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: Min %s is above Max %s on an axis"), *Min.ToString(), *Max.ToString());
         return false;
     }
-    const int64 extents[] = { int64{ Max.X } - Min.X + 1, int64{ Max.Y } - Min.Y + 1, int64{ Max.Z } - Min.Z + 1 };
-    int64 cellCount = 1;
-    for (const int64 extent : extents)
+    if (fudo::core::HasMoreCellsThan(box, MaxFillCells))
     {
-        // Checked before multiplying, so the count never goes past MaxFillCells and cannot overflow
-        if (extent > MaxFillCells / cellCount)
-        {
-            UE_LOG(LogFudo,
-                Warning,
-                TEXT("EnqueueFillBox: the box of %lld x %lld x %lld cells has more than %lld cells"),
-                extents[0],
-                extents[1],
-                extents[2],
-                MaxFillCells);
-            return false;
-        }
-        cellCount *= extent;
+        UE_LOG(LogFudo,
+            Warning,
+            TEXT("EnqueueFillBox: the box of %lld x %lld x %lld cells has more than %lld cells"),
+            int64{ Max.X } - Min.X + 1,
+            int64{ Max.Y } - Min.Y + 1,
+            int64{ Max.Z } - Min.Z + 1,
+            MaxFillCells);
+        return false;
     }
     if (MaterialId < 0 || MaterialId > std::numeric_limits<fudo::core::MaterialId>::max())
     {
@@ -204,28 +199,11 @@ bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector
         return false;
     }
 
-    const fudo::core::MaterialId material = static_cast<fudo::core::MaterialId>(MaterialId);
-    // The world checks the material of every edit. It is the same for all of them, so only the first can fail
-    // The counters are int64, so a box that ends at the int32 maximum does not overflow them
-    for (int64 z = Min.Z; z <= Max.Z; ++z)
+    const fudo::terrain::FillBoxCommand command{ box, static_cast<fudo::core::MaterialId>(MaterialId) };
+    if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
     {
-        for (int64 y = Min.Y; y <= Max.Y; ++y)
-        {
-            for (int64 x = Min.X; x <= Max.X; ++x)
-            {
-                const fudo::core::CellCoord cell{
-                    static_cast<int32>(x),
-                    static_cast<int32>(y),
-                    static_cast<int32>(z),
-                };
-                const fudo::terrain::SetMaterialCommand command{ cell, material };
-                if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
-                {
-                    LogFudoError(TEXT("EnqueueFillBox"), result.GetError());
-                    return false;
-                }
-            }
-        }
+        LogFudoError(TEXT("EnqueueFillBox"), result.GetError());
+        return false;
     }
     return true;
 }
@@ -239,14 +217,23 @@ int32 UFudoWorldSubsystem::GetMaterial(const FIntVector& Cell) const
     return FudoWorld->GetTerrain()->GetMaterial(FudoConversion::ToFudoCell(Cell));
 }
 
-FIntVector UFudoWorldSubsystem::LocationToCell(const FVector& Location) const
+bool UFudoWorldSubsystem::LocationToCell(const FVector& Location, FIntVector& OutCell) const
 {
+    OutCell = FIntVector::ZeroValue;
     if (!FudoWorld.IsSet())
     {
-        return FIntVector::ZeroValue;
+        return false;
     }
+    // The location comes from outside (e.g. Blueprint), so the checked conversion is used:
+    // WorldToCell checks the range only with FUDO_ASSERT, which is compiled out of optimized builds
     const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
-    return FudoConversion::FromFudoCell(fudo::core::WorldToCell(space, FudoConversion::ToFudo(Location)));
+    const fudo::core::Result<fudo::core::CellCoord> cell = fudo::core::TryWorldToCell(space, FudoConversion::ToFudo(Location));
+    if (cell.HasError())
+    {
+        return false;
+    }
+    OutCell = FudoConversion::FromFudoCell(*cell);
+    return true;
 }
 
 FVector UFudoWorldSubsystem::CellToLocation(const FIntVector& Cell) const
@@ -259,6 +246,26 @@ FVector UFudoWorldSubsystem::CellToLocation(const FIntVector& Cell) const
     const fudo::core::WorldPos corner = fudo::core::CellToWorld(space, FudoConversion::ToFudoCell(Cell));
     const double halfCell = space.CellSize / 2.0;
     return FudoConversion::FromFudo(corner + fudo::core::WorldPos{ halfCell, halfCell, halfCell });
+}
+
+bool UFudoWorldSubsystem::BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVector& OutMax) const
+{
+    OutMin = FIntVector::ZeroValue;
+    OutMax = FIntVector::ZeroValue;
+    if (!FudoWorld.IsSet() || !Box.IsValid)
+    {
+        return false;
+    }
+    const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
+    const fudo::core::Result<fudo::core::CellBox> cells =
+        fudo::core::WorldBoxToCells(space, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max));
+    if (cells.HasError() || fudo::core::IsEmpty(*cells))
+    {
+        return false;
+    }
+    OutMin = FudoConversion::FromFudoCell(cells->Min);
+    OutMax = FudoConversion::FromFudoCell(cells->Max);
+    return true;
 }
 
 double UFudoWorldSubsystem::GetCellSize() const

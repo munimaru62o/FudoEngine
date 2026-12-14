@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Support/CoreStringMakers.h"
+#include "fudo/core/CellBox.h"
 #include "fudo/core/Coord.h"
 #include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
@@ -17,12 +18,14 @@
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
+using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
 using fudo::core::MaterialDef;
 using fudo::core::MaterialId;
+using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
 using fudo::terrain::TerrainDesc;
@@ -230,4 +233,40 @@ TEST_CASE("Move assignment passes the source's terrain to a destination that had
     CHECK(destination.EnqueueTerrainEdit(SetMaterialCommand{ cell, Stone }).IsSuccess());
     destination.Step();
     CHECK(sourceTerrain->GetMaterial(cell) == Stone);
+}
+
+TEST_CASE("A box fill is applied at the next Step", "[world]")
+{
+    World world = MakeWorld(&ValidTerrain);
+    const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 1 } };
+
+    CHECK(world.EnqueueTerrainEdit(FillBoxCommand{ box, Stone }).IsSuccess());
+    CHECK(world.GetTerrain()->GetMaterial(box.Max) == EmptyMaterialId);
+
+    world.Step();
+    CHECK(world.GetTerrain()->GetMaterial(box.Min) == Stone);
+    CHECK(world.GetTerrain()->GetMaterial(box.Max) == Stone);
+}
+
+TEST_CASE("A box fill with an unregistered material or an empty box is rejected and not queued", "[world]")
+{
+    World world = MakeWorld(&ValidTerrain);
+    const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 1 } };
+
+    SECTION("An unregistered material")
+    {
+        const fudo::core::ValidationResult result = world.EnqueueTerrainEdit(FillBoxCommand{ box, Unregistered });
+        REQUIRE(result.HasError());
+        CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
+    }
+    SECTION("Min above Max on an axis")
+    {
+        const CellBox empty{ CellCoord{ 0, 0, 2 }, CellCoord{ 1, 1, 1 } };
+        const fudo::core::ValidationResult result = world.EnqueueTerrainEdit(FillBoxCommand{ empty, Stone });
+        REQUIRE(result.HasError());
+        CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
+    }
+
+    world.Step();
+    CHECK(world.GetTerrain()->GetChunkCount() == 0);
 }

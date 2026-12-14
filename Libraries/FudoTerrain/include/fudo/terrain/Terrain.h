@@ -190,6 +190,10 @@ class Terrain
 
   private:
     void Apply(const SetMaterialCommand& command);
+    void Apply(const FillBoxCommand& command);
+
+    /** Sets the cells of a chunk that are inside a box. The chunk must overlap the box. */
+    void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, core::MaterialId material);
 
     /** Remembers a chunk changed by the edits being applied, once per chunk, in the order of their first change. */
     void NoteChanged(const core::ChunkCoord& chunk);

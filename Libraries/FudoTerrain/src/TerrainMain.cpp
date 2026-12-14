@@ -3,10 +3,36 @@
 
 #include "fudo/terrain/Terrain.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <variant>
+
+#include "fudo/core/CellBox.h"
 
 namespace fudo::terrain
 {
+namespace
+{
+/**
+ * @struct LocalRange
+ * @brief The cells of one axis of a chunk that are inside a box, in the chunk's local coordinates (both ends included).
+ */
+struct LocalRange
+{
+    int32_t First;
+    int32_t Last;
+};
+
+/** The part of [boxMin, boxMax] in a chunk that starts at chunkOrigin and ends at the local coordinate lastLocal. */
+LocalRange ClipToChunk(int32_t boxMin, int32_t boxMax, int32_t chunkOrigin, int32_t lastLocal)
+{
+    // In int64_t, since a box can reach far from the chunk and the difference may not fit in int32_t
+    const int64_t first = std::max<int64_t>(int64_t{ boxMin } - chunkOrigin, 0);
+    const int64_t last = std::min<int64_t>(int64_t{ boxMax } - chunkOrigin, lastLocal);
+    return LocalRange{ static_cast<int32_t>(first), static_cast<int32_t>(last) };
+}
+} // namespace
+
 core::ValidationResult Validate(const TerrainDesc& desc)
 {
     if (const core::ValidationResult space = core::Validate(desc.Space); space.HasError())
@@ -69,6 +95,77 @@ void Terrain::Apply(const SetMaterialCommand& command)
     }
     target = command.Material;
     NoteChanged(chunk);
+}
+
+void Terrain::Apply(const FillBoxCommand& command)
+{
+    if (core::IsEmpty(command.Box))
+    {
+        return;
+    }
+
+    const core::GridSpace& space = Cells.GetSpace();
+    const core::ChunkCoord firstChunk = core::CellToChunk(space, command.Box.Min);
+    const core::ChunkCoord lastChunk = core::CellToChunk(space, command.Box.Max);
+    // The counters are int64_t, so a box that ends at the largest chunk coordinate does not overflow them
+    for (int64_t z = firstChunk.Z; z <= lastChunk.Z; ++z)
+    {
+        for (int64_t y = firstChunk.Y; y <= lastChunk.Y; ++y)
+        {
+            for (int64_t x = firstChunk.X; x <= lastChunk.X; ++x)
+            {
+                const core::ChunkCoord chunk{
+                    static_cast<int32_t>(x),
+                    static_cast<int32_t>(y),
+                    static_cast<int32_t>(z),
+                };
+                FillChunk(chunk, command.Box, command.Material);
+            }
+        }
+    }
+}
+
+void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, core::MaterialId material)
+{
+    core::MaterialId* cells = Cells.FindChunkData(chunk);
+    if (cells == nullptr)
+    {
+        // A missing chunk is all EmptyMaterialId, so digging it changes nothing
+        if (material == core::EmptyMaterialId)
+        {
+            return;
+        }
+        cells = Cells.CreateChunk(chunk, core::EmptyMaterialId);
+    }
+
+    const core::GridSpace& space = Cells.GetSpace();
+    const core::CellCoord origin = core::ChunkToCell(space, chunk);
+    const int32_t lastLocal = core::GetChunkSizeInCells(space) - 1;
+    const LocalRange xs = ClipToChunk(box.Min.X, box.Max.X, origin.X, lastLocal);
+    const LocalRange ys = ClipToChunk(box.Min.Y, box.Max.Y, origin.Y, lastLocal);
+    const LocalRange zs = ClipToChunk(box.Min.Z, box.Max.Z, origin.Z, lastLocal);
+
+    bool hasChanged = false;
+    for (int32_t z = zs.First; z <= zs.Last; ++z)
+    {
+        for (int32_t y = ys.First; y <= ys.Last; ++y)
+        {
+            // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
+            int32_t index = core::LocalToIndex(space, core::CellCoord{ xs.First, y, z });
+            for (int32_t x = xs.First; x <= xs.Last; ++x, ++index)
+            {
+                if (cells[index] != material)
+                {
+                    cells[index] = material;
+                    hasChanged = true;
+                }
+            }
+        }
+    }
+    if (hasChanged)
+    {
+        NoteChanged(chunk);
+    }
 }
 
 void Terrain::NoteChanged(const core::ChunkCoord& chunk)

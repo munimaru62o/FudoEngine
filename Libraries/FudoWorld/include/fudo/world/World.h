@@ -108,7 +108,8 @@ class World
     /**
      * Queues a terrain edit for the next Step.
      * Fails with ErrorCode::InvalidArgument if the world has no terrain,
-     * or if the edit uses a material that is not registered (nothing is queued then).
+     * if the edit uses a material that is not registered,
+     * or if it fills an empty box (Min above Max on an axis). Nothing is queued then.
      */
     [[nodiscard]] FUDO_WORLD_API core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
 

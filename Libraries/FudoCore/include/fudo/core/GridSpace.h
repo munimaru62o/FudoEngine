@@ -8,6 +8,7 @@
 
 #include "fudo/core/Api.h"
 #include "fudo/core/Assert.h"
+#include "fudo/core/CellBox.h"
 #include "fudo/core/Coord.h"
 #include "fudo/core/Result.h"
 
@@ -106,11 +107,10 @@ inline constexpr int32_t MaxChunkShift = 10;
 namespace detail
 {
 /**
- * floor(value / cellSize) as an int32_t.
- *
- * @warning A result outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
+ * floor(value / cellSize), as a double that may be outside int32_t, or NaN for a NaN value.
+ * The callers check it with IsInCellRange before converting it to int32_t.
  */
-[[nodiscard]] inline int32_t WorldAxisToCell(double value, double cellSize)
+[[nodiscard]] inline double WorldAxisToCellUnchecked(double value, double cellSize)
 {
     const double cell = std::floor(value / cellSize);
 
@@ -120,11 +120,28 @@ namespace detail
     // A real zero (0.0 or -0.0) is not < 0.0, so it stays in cell 0.
     if (cell == 0.0 && value < 0.0) [[unlikely]]
     {
-        return -1;
+        return -1.0;
     }
+    return cell;
+}
 
-    FUDO_ASSERT_MSG(
-        cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX), "the position is outside the range of cell coordinates");
+/** Whether a whole number of cells fits in int32_t. False for NaN and infinity. */
+[[nodiscard]] inline bool IsInCellRange(double cell)
+{
+    return cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX);
+}
+
+/**
+ * floor(value / cellSize) as an int32_t.
+ *
+ * @warning A result outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
+ *          Converting such a result is undefined behavior when the asserts are compiled out,
+ *          so a position from outside the program (e.g. Blueprint input) goes through TryWorldToCell instead.
+ */
+[[nodiscard]] inline int32_t WorldAxisToCell(double value, double cellSize)
+{
+    const double cell = WorldAxisToCellUnchecked(value, cellSize);
+    FUDO_ASSERT_MSG(IsInCellRange(cell), "the position is outside the range of cell coordinates");
     return static_cast<int32_t>(cell);
 }
 
@@ -136,13 +153,99 @@ namespace detail
 }
 } // namespace detail
 
-/** The cell that contains a world position (floor, also for negative positions: -0.1 m is in cell -1). */
+/**
+ * The cell that contains a world position (floor, also for negative positions: -0.1 m is in cell -1).
+ *
+ * @warning A position outside the range of cell coordinates (including NaN and infinity) is a bug
+ *          and is caught by FUDO_ASSERT. Use TryWorldToCell for a position that may be outside.
+ */
 [[nodiscard]] inline CellCoord WorldToCell(const GridSpace& space, const WorldPos& pos)
 {
     return CellCoord{
         detail::WorldAxisToCell(pos.X, space.CellSize),
         detail::WorldAxisToCell(pos.Y, space.CellSize),
         detail::WorldAxisToCell(pos.Z, space.CellSize),
+    };
+}
+
+/**
+ * WorldToCell for a position that may be outside the range of cell coordinates (e.g. from Blueprint input).
+ * Fails with ErrorCode::OutOfRange for such a position, including NaN and infinity, in every build.
+ */
+[[nodiscard]] inline Result<CellCoord> TryWorldToCell(const GridSpace& space, const WorldPos& pos)
+{
+    const double x = detail::WorldAxisToCellUnchecked(pos.X, space.CellSize);
+    const double y = detail::WorldAxisToCellUnchecked(pos.Y, space.CellSize);
+    const double z = detail::WorldAxisToCellUnchecked(pos.Z, space.CellSize);
+    if (!detail::IsInCellRange(x) || !detail::IsInCellRange(y) || !detail::IsInCellRange(z))
+    {
+        return MakeError(ErrorCode::OutOfRange, "the position is outside the range of cell coordinates");
+    }
+    return CellCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) };
+}
+
+namespace detail
+{
+/**
+ * @struct CellRange
+ * @brief The first and last cells on one axis, as doubles: they may be just outside int32_t when the range is empty.
+ */
+struct CellRange
+{
+    double First = 0.0;
+    double Last = 0.0;
+};
+
+/**
+ * The cells on one axis whose centers are inside [min, max] (m). First is above Last if there are none.
+ * Returns false if an end is outside the range of cell coordinates (including NaN and infinity).
+ */
+[[nodiscard]] inline bool WorldRangeToCells(double min, double max, double cellSize, CellRange& range)
+{
+    const double minCell = WorldAxisToCellUnchecked(min, cellSize);
+    const double maxCell = WorldAxisToCellUnchecked(max, cellSize);
+    if (!IsInCellRange(minCell) || !IsInCellRange(maxCell))
+    {
+        return false;
+    }
+
+    // Found from the cell that contains each end, by comparing the end with that cell's center.
+    // Both are exact: the center is (cell + 0.5) * cellSize, and cellSize is a power of two.
+    // ceil(min / cellSize - 0.5) looks simpler, but subtracting 0.5 can round, e.g. for a tiny or negative quotient.
+    // The steps to the next cell stay in double, since they can go one past int32_t (then the range is empty).
+    range.First = min <= (minCell + 0.5) * cellSize ? minCell : minCell + 1.0;
+    range.Last = max >= (maxCell + 0.5) * cellSize ? maxCell : maxCell - 1.0;
+    return true;
+}
+} // namespace detail
+
+/**
+ * The cells whose centers are inside a world box from min to max (both included),
+ * e.g. to turn a box placed in the editor or a collision shape into cells.
+ * If no cell center is inside on some axis (e.g. for a box thinner than a cell), the box is empty (see IsEmpty).
+ *
+ * Fails with ErrorCode::OutOfRange if an end is outside the range of cell coordinates
+ * (including NaN and infinity), in every build, so it can take a box from outside the program (e.g. Blueprint input).
+ */
+[[nodiscard]] inline Result<CellBox> WorldBoxToCells(const GridSpace& space, const WorldPos& min, const WorldPos& max)
+{
+    detail::CellRange x;
+    detail::CellRange y;
+    detail::CellRange z;
+    if (!detail::WorldRangeToCells(min.X, max.X, space.CellSize, x) || !detail::WorldRangeToCells(min.Y, max.Y, space.CellSize, y)
+        || !detail::WorldRangeToCells(min.Z, max.Z, space.CellSize, z))
+    {
+        return MakeError(ErrorCode::OutOfRange, "the box is outside the range of cell coordinates");
+    }
+    if (x.First > x.Last || y.First > y.Last || z.First > z.Last)
+    {
+        // First or Last may be one past int32_t here, so an empty box is returned without converting them
+        return CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ -1, -1, -1 } };
+    }
+    // Every value is now between the ends' cells, which are in int32_t
+    return CellBox{
+        CellCoord{ static_cast<int32_t>(x.First), static_cast<int32_t>(y.First), static_cast<int32_t>(z.First) },
+        CellCoord{ static_cast<int32_t>(x.Last), static_cast<int32_t>(y.Last), static_cast<int32_t>(z.Last) },
     };
 }
 
