@@ -71,3 +71,10 @@ Testing/
 .vs/
 out/
 CMakeUserPresets.json
+
+# Unreal plugin: the core sources and LICENSE that the sync script of a host project puts in,
+# and what the editor builds into the plugin folder
+Integrations/Unreal/Fudo/Source/FudoEngine/Fudo*/
+Integrations/Unreal/Fudo/LICENSE
+Integrations/Unreal/Fudo/Binaries/
+Integrations/Unreal/Fudo/Intermediate/
