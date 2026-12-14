@@ -180,11 +180,23 @@ bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector
         UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: Min %s is above Max %s on an axis"), *Min.ToString(), *Max.ToString());
         return false;
     }
-    const int64 cellCount = (int64{ Max.X } - Min.X + 1) * (int64{ Max.Y } - Min.Y + 1) * (int64{ Max.Z } - Min.Z + 1);
-    if (cellCount > MaxFillCells)
+    const int64 extents[] = { int64{ Max.X } - Min.X + 1, int64{ Max.Y } - Min.Y + 1, int64{ Max.Z } - Min.Z + 1 };
+    int64 cellCount = 1;
+    for (const int64 extent : extents)
     {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the box has %lld cells, more than %lld"), cellCount, MaxFillCells);
-        return false;
+        // Checked before multiplying, so the count never goes past MaxFillCells and cannot overflow
+        if (extent > MaxFillCells / cellCount)
+        {
+            UE_LOG(LogFudo,
+                Warning,
+                TEXT("EnqueueFillBox: the box of %lld x %lld x %lld cells has more than %lld cells"),
+                extents[0],
+                extents[1],
+                extents[2],
+                MaxFillCells);
+            return false;
+        }
+        cellCount *= extent;
     }
     if (MaterialId < 0 || MaterialId > std::numeric_limits<fudo::core::MaterialId>::max())
     {
@@ -194,13 +206,19 @@ bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector
 
     const fudo::core::MaterialId material = static_cast<fudo::core::MaterialId>(MaterialId);
     // The world checks the material of every edit. It is the same for all of them, so only the first can fail
-    for (int32 z = Min.Z; z <= Max.Z; ++z)
+    // The counters are int64, so a box that ends at the int32 maximum does not overflow them
+    for (int64 z = Min.Z; z <= Max.Z; ++z)
     {
-        for (int32 y = Min.Y; y <= Max.Y; ++y)
+        for (int64 y = Min.Y; y <= Max.Y; ++y)
         {
-            for (int32 x = Min.X; x <= Max.X; ++x)
+            for (int64 x = Min.X; x <= Max.X; ++x)
             {
-                const fudo::terrain::SetMaterialCommand command{ fudo::core::CellCoord{ x, y, z }, material };
+                const fudo::core::CellCoord cell{
+                    static_cast<int32>(x),
+                    static_cast<int32>(y),
+                    static_cast<int32>(z),
+                };
+                const fudo::terrain::SetMaterialCommand command{ cell, material };
                 if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
                 {
                     LogFudoError(TEXT("EnqueueFillBox"), result.GetError());
