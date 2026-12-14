@@ -217,14 +217,23 @@ int32 UFudoWorldSubsystem::GetMaterial(const FIntVector& Cell) const
     return FudoWorld->GetTerrain()->GetMaterial(FudoConversion::ToFudoCell(Cell));
 }
 
-FIntVector UFudoWorldSubsystem::LocationToCell(const FVector& Location) const
+bool UFudoWorldSubsystem::LocationToCell(const FVector& Location, FIntVector& OutCell) const
 {
+    OutCell = FIntVector::ZeroValue;
     if (!FudoWorld.IsSet())
     {
-        return FIntVector::ZeroValue;
+        return false;
     }
+    // The location comes from outside (e.g. Blueprint), so the checked conversion is used:
+    // WorldToCell checks the range only with FUDO_ASSERT, which is compiled out of optimized builds
     const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
-    return FudoConversion::FromFudoCell(fudo::core::WorldToCell(space, FudoConversion::ToFudo(Location)));
+    const fudo::core::Result<fudo::core::CellCoord> cell = fudo::core::TryWorldToCell(space, FudoConversion::ToFudo(Location));
+    if (cell.HasError())
+    {
+        return false;
+    }
+    OutCell = FudoConversion::FromFudoCell(*cell);
+    return true;
 }
 
 FVector UFudoWorldSubsystem::CellToLocation(const FIntVector& Cell) const
@@ -248,13 +257,14 @@ bool UFudoWorldSubsystem::BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVe
         return false;
     }
     const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
-    const fudo::core::CellBox cells = fudo::core::WorldBoxToCells(space, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max));
-    if (fudo::core::IsEmpty(cells))
+    const fudo::core::Result<fudo::core::CellBox> cells =
+        fudo::core::WorldBoxToCells(space, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max));
+    if (cells.HasError() || fudo::core::IsEmpty(*cells))
     {
         return false;
     }
-    OutMin = FudoConversion::FromFudoCell(cells.Min);
-    OutMax = FudoConversion::FromFudoCell(cells.Max);
+    OutMin = FudoConversion::FromFudoCell(cells->Min);
+    OutMax = FudoConversion::FromFudoCell(cells->Max);
     return true;
 }
 

@@ -32,6 +32,14 @@ constexpr GridSpace WaterSpace{ 1.0, 3 };
 /** Fine cells, as a digging game might use: 1/16 m cells, 32^3 cells per chunk (2 m). */
 constexpr GridSpace FineSpace{ 1.0 / 16.0, 5 };
 
+/** WorldBoxToCells for a box that is in the range of cell coordinates. */
+CellBox ToCells(const GridSpace& space, const WorldPos& min, const WorldPos& max)
+{
+    const fudo::core::Result<CellBox> box = WorldBoxToCells(space, min, max);
+    REQUIRE(box.HasValue());
+    return *box;
+}
+
 void CheckRejected(const GridSpace& space)
 {
     CAPTURE(space.CellSize, space.ChunkShift);
@@ -245,45 +253,45 @@ TEST_CASE("WorldBoxToCells gives the cells whose centers are inside the box", "[
     SECTION("A box over whole cells")
     {
         // Centers 0.25 and 0.75 are inside, 1.25 is not
-        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 1.0 });
+        const CellBox box = ToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 1.0 });
         CHECK(box.Min == CellCoord{ 0, 0, 0 });
         CHECK(box.Max == CellCoord{ 1, 1, 1 });
     }
     SECTION("Centers on the box's faces are inside")
     {
-        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.25, 0.25, 0.25 }, WorldPos{ 0.75, 0.75, 0.75 });
+        const CellBox box = ToCells(TerrainSpace, WorldPos{ 0.25, 0.25, 0.25 }, WorldPos{ 0.75, 0.75, 0.75 });
         CHECK(box.Min == CellCoord{ 0, 0, 0 });
         CHECK(box.Max == CellCoord{ 1, 1, 1 });
     }
     SECTION("Centers just outside the box's faces are not")
     {
-        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.26, 0.26, 0.26 }, WorldPos{ 0.74, 0.74, 0.74 });
-        CHECK(box.Min == CellCoord{ 1, 1, 1 });
-        CHECK(box.Max == CellCoord{ 0, 0, 0 });
-        CHECK(IsEmpty(box));
+        CHECK(IsEmpty(ToCells(TerrainSpace, WorldPos{ 0.26, 0.26, 0.26 }, WorldPos{ 0.74, 0.74, 0.74 })));
     }
     SECTION("Negative positions")
     {
         // Centers -0.75 (cell -2) and -0.25 (cell -1)
-        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ -1.0, -1.0, -1.0 }, WorldPos{ -0.01, -0.01, -0.01 });
+        const CellBox box = ToCells(TerrainSpace, WorldPos{ -1.0, -1.0, -1.0 }, WorldPos{ -0.01, -0.01, -0.01 });
         CHECK(box.Min == CellCoord{ -2, -2, -2 });
         CHECK(box.Max == CellCoord{ -1, -1, -1 });
     }
     SECTION("A box around the origin")
     {
-        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ -0.5, -0.5, -0.5 }, WorldPos{ 0.5, 0.5, 0.5 });
+        const CellBox box = ToCells(TerrainSpace, WorldPos{ -0.5, -0.5, -0.5 }, WorldPos{ 0.5, 0.5, 0.5 });
         CHECK(box.Min == CellCoord{ -1, -1, -1 });
         CHECK(box.Max == CellCoord{ 0, 0, 0 });
     }
     SECTION("A box thinner than a cell on one axis has no cells")
     {
-        const CellBox box = WorldBoxToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.3 }, WorldPos{ 1.0, 1.0, 0.7 });
-        CHECK(IsEmpty(box));
+        CHECK(IsEmpty(ToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.3 }, WorldPos{ 1.0, 1.0, 0.7 })));
+    }
+    SECTION("A box with min above max has no cells")
+    {
+        CHECK(IsEmpty(ToCells(TerrainSpace, WorldPos{ 1.0, 0.0, 0.0 }, WorldPos{ 0.0, 1.0, 1.0 })));
     }
     SECTION("A point on a cell's center is that one cell")
     {
         const WorldPos center{ 0.75, -0.25, 1.25 };
-        const CellBox box = WorldBoxToCells(TerrainSpace, center, center);
+        const CellBox box = ToCells(TerrainSpace, center, center);
         CHECK(box.Min == CellCoord{ 1, -1, 2 });
         CHECK(box.Max == CellCoord{ 1, -1, 2 });
     }
@@ -296,13 +304,81 @@ TEST_CASE("WorldBoxToCells decides exactly for ends right next to a center", "[c
     const double aboveCenter = std::nextafter(0.25, 1.0);
 
     // A box that ends just below the center leaves the cell out, and one that starts just above it too
-    const CellBox endsBelow = WorldBoxToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ belowCenter, 1.0, 1.0 });
-    CHECK(endsBelow.Max.X == -1);
-    const CellBox startsAbove = WorldBoxToCells(TerrainSpace, WorldPos{ aboveCenter, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 1.0 });
-    CHECK(startsAbove.Min.X == 1);
+    CHECK(IsEmpty(ToCells(TerrainSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ belowCenter, 1.0, 1.0 })));
+    CHECK(ToCells(TerrainSpace, WorldPos{ aboveCenter, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 1.0 }).Min.X == 1);
 
     // A tiny positive start still includes cell 0 (its center is above it)
     const double tiny = std::numeric_limits<double>::denorm_min();
-    const CellBox tinyStart = WorldBoxToCells(TerrainSpace, WorldPos{ tiny, tiny, tiny }, WorldPos{ 1.0, 1.0, 1.0 });
-    CHECK(tinyStart.Min == CellCoord{ 0, 0, 0 });
+    CHECK(ToCells(TerrainSpace, WorldPos{ tiny, tiny, tiny }, WorldPos{ 1.0, 1.0, 1.0 }).Min == CellCoord{ 0, 0, 0 });
+}
+
+TEST_CASE("WorldBoxToCells handles the ends of the range of cell coordinates", "[core][grid-space]")
+{
+    const double cellSize = TerrainSpace.CellSize;
+    const double highest = static_cast<double>(std::numeric_limits<int32_t>::max());
+    const double lowest = static_cast<double>(std::numeric_limits<int32_t>::min());
+
+    SECTION("The highest and lowest cells")
+    {
+        const WorldPos highCenter{ (highest + 0.5) * cellSize, 0.25, 0.25 };
+        CHECK(ToCells(TerrainSpace, highCenter, highCenter).Min.X == std::numeric_limits<int32_t>::max());
+        const WorldPos lowCenter{ (lowest + 0.5) * cellSize, 0.25, 0.25 };
+        CHECK(ToCells(TerrainSpace, lowCenter, lowCenter).Min.X == std::numeric_limits<int32_t>::min());
+    }
+    SECTION("A box past the center of the highest cell is empty, not out of range")
+    {
+        // Its first cell would be one past int32_t
+        const WorldPos pastCenter{ (highest + 0.75) * cellSize, 0.25, 0.25 };
+        CHECK(IsEmpty(ToCells(TerrainSpace, pastCenter, pastCenter)));
+    }
+    SECTION("A box before the center of the lowest cell is empty, not out of range")
+    {
+        const WorldPos beforeCenter{ (lowest + 0.25) * cellSize, 0.25, 0.25 };
+        CHECK(IsEmpty(ToCells(TerrainSpace, beforeCenter, beforeCenter)));
+    }
+}
+
+TEST_CASE("WorldBoxToCells fails for ends outside the range of cell coordinates", "[core][grid-space]")
+{
+    const double cellSize = TerrainSpace.CellSize;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double pastHighest = (static_cast<double>(std::numeric_limits<int32_t>::max()) + 1.0) * cellSize;
+    const WorldPos origin{ 0.0, 0.0, 0.0 };
+
+    const WorldPos outside = GENERATE_COPY(WorldPos{ nan, 0.0, 0.0 },
+        WorldPos{ 0.0, 0.0, infinity },
+        WorldPos{ 0.0, -infinity, 0.0 },
+        WorldPos{ pastHighest, 0.0, 0.0 },
+        WorldPos{ 0.0, 0.0, -pastHighest - cellSize },
+        WorldPos{ 1e300, 0.0, 0.0 });
+    CAPTURE(outside);
+
+    const fudo::core::Result<CellBox> asMin = WorldBoxToCells(TerrainSpace, outside, origin);
+    REQUIRE(asMin.HasError());
+    CHECK(asMin.GetError().Code == ErrorCode::OutOfRange);
+    const fudo::core::Result<CellBox> asMax = WorldBoxToCells(TerrainSpace, origin, outside);
+    REQUIRE(asMax.HasError());
+    CHECK(asMax.GetError().Code == ErrorCode::OutOfRange);
+}
+
+TEST_CASE("TryWorldToCell matches WorldToCell inside the range", "[core][grid-space]")
+{
+    const WorldPos inside = GENERATE(WorldPos{ 0.1, 0.2, 0.3 }, WorldPos{ -0.1, -2.6, 100.0 }, WorldPos{ 0.0, -0.0, 0.5 });
+    CAPTURE(inside);
+    const fudo::core::Result<CellCoord> cell = TryWorldToCell(TerrainSpace, inside);
+    REQUIRE(cell.HasValue());
+    CHECK(*cell == WorldToCell(TerrainSpace, inside));
+}
+
+TEST_CASE("TryWorldToCell fails for positions outside the range of cell coordinates", "[core][grid-space]")
+{
+    const double pastHighest = (static_cast<double>(std::numeric_limits<int32_t>::max()) + 1.0) * TerrainSpace.CellSize;
+    const WorldPos outside = GENERATE_COPY(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 },
+        WorldPos{ 0.0, std::numeric_limits<double>::infinity(), 0.0 },
+        WorldPos{ 0.0, 0.0, pastHighest });
+    CAPTURE(outside);
+    const fudo::core::Result<CellCoord> failed = TryWorldToCell(TerrainSpace, outside);
+    REQUIRE(failed.HasError());
+    CHECK(failed.GetError().Code == ErrorCode::OutOfRange);
 }

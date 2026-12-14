@@ -30,8 +30,11 @@ DECLARE_MULTICAST_DELEGATE(FOnFudoWorldStepped);
  * Usage:
  * @code
  * UFudoWorldSubsystem* fudo = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
- * const FIntVector cell = fudo->LocationToCell(hit.Location);
- * fudo->EnqueueSetMaterial(cell, stoneId);   // Applied at the next step
+ * FIntVector cell;
+ * if (fudo->LocationToCell(hit.Location, cell))
+ * {
+ *     fudo->EnqueueSetMaterial(cell, stoneId);   // Applied at the next step
+ * }
  * @endcode
  */
 UCLASS()
@@ -75,9 +78,12 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     UFUNCTION(BlueprintPure, Category = "Fudo")
     int32 GetMaterial(const FIntVector& Cell) const;
 
-    /** The terrain cell that contains a location. Returns (0, 0, 0) if there is no Fudo world. */
+    /**
+     * The terrain cell that contains a location.
+     * Returns false if there is no Fudo world, or the location is outside the range of cell coordinates (including NaN).
+     */
     UFUNCTION(BlueprintPure, Category = "Fudo")
-    FIntVector LocationToCell(const FVector& Location) const;
+    bool LocationToCell(const FVector& Location, FIntVector& OutCell) const;
 
     /** The center of a terrain cell. Returns (0, 0, 0) if there is no Fudo world. */
     UFUNCTION(BlueprintPure, Category = "Fudo")
@@ -85,8 +91,8 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
 
     /**
      * The terrain cells whose centers are inside a box (cm), from OutMin to OutMax (both included), e.g. for EnqueueFillBox.
-     * Returns false if there is no Fudo world, the box is not valid, or no cell center is inside on some axis
-     * (e.g. a box thinner than a cell).
+     * Returns false if there is no Fudo world, the box is not valid or outside the range of cell coordinates (including NaN),
+     * or no cell center is inside on some axis (e.g. a box thinner than a cell).
      */
     UFUNCTION(BlueprintPure, Category = "Fudo")
     bool BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVector& OutMax) const;
