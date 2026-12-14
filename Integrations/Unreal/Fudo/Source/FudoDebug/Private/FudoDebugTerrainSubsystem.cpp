@@ -10,12 +10,14 @@
 
 namespace
 {
-TAutoConsoleVariable<bool> CVarShowTerrain(
+// Braces with a trailing comma keep one argument per line.
+// With parentheses, clang-format reads this as a function declaration and packs the arguments into two lines
+TAutoConsoleVariable<bool> CVarShowTerrain{
     TEXT("Fudo.Debug.ShowTerrain"),
     false,
     TEXT("Shows the terrain of the Fudo world as cubes colored by material (1 to show, 0 to hide)."),
-    ECVF_Cheat
-);
+    ECVF_Cheat,
+};
 } // namespace
 
 void UFudoDebugTerrainSubsystem::SetShowTerrain(bool bShow)
