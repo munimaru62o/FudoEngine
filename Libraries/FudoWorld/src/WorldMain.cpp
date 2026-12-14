@@ -31,8 +31,7 @@ core::Result<World> World::Create(const WorldDesc& desc)
     }
     if (desc.MaterialCount > 0 && desc.Materials == nullptr)
     {
-        return core::MakeError(
-            core::ErrorCode::InvalidArgument, "WorldDesc::Materials must not be null when MaterialCount is positive");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::Materials must not be null when MaterialCount is positive");
     }
 
     core::Result<core::MaterialRegistry> materials = core::MaterialRegistry::Create(desc.EmptyMaterial);
@@ -83,8 +82,7 @@ core::ValidationResult World::EnqueueTerrainEdit(const terrain::EditCommand& com
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the world has no terrain");
     }
-    if (const core::ValidationResult valid =
-            std::visit([this](const auto& edit) { return CheckTerrainEdit(Materials, edit); }, command);
+    if (const core::ValidationResult valid = std::visit([this](const auto& edit) { return CheckTerrainEdit(Materials, edit); }, command);
         valid.HasError())
     {
         return valid;

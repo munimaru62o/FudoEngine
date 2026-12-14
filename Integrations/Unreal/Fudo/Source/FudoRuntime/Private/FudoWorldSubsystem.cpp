@@ -71,9 +71,7 @@ bool ConvertMaterials(const UDataTable& table, FConvertedMaterials& out)
             UE_LOG(LogFudo, Error, TEXT("The material %s has the ID %d, outside 0 to 65535"), *row.Key.ToString(), material.Id);
             return false;
         }
-        const fudo::core::MaterialDef def{
-            static_cast<fudo::core::MaterialId>(material.Id), out.Names[index].c_str(), material.bIsSolid
-        };
+        const fudo::core::MaterialDef def{ static_cast<fudo::core::MaterialId>(material.Id), out.Names[index].c_str(), material.bIsSolid };
         ++index;
 
         if (def.Id != fudo::core::EmptyMaterialId)

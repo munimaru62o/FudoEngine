@@ -7,7 +7,7 @@ BasedOnStyle: Microsoft
 Standard: c++20
 
 # Line length. Comments are not rewrapped: they break at "." or "," by hand, which a fixed width would undo.
-ColumnLimit: 135
+ColumnLimit: 150
 ReflowComments: Never
 
 # Indentation
@@ -66,7 +66,9 @@ AlignConsecutiveShortCaseStatements:
   Enabled: true
 
 # Arguments that do not fit are continued on the next line with one indent, not aligned to the open parenthesis
-# When they do not fit on one line either, each argument (or braced list element) gets its own line.
+# When they do not fit on one line either, each argument gets its own line.
+# A braced list is formatted as a block instead: it breaks after "{" and may keep all its elements on the next line.
+# To put each element on its own line, end the list with a comma after the last element, which clang-format keeps.
 # Long conditions break before the operator, so each line starts with && or ||.
 AlignAfterOpenBracket: DontAlign
 AlignOperands: DontAlign

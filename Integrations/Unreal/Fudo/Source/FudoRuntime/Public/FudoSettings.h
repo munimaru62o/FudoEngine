@@ -28,8 +28,7 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
 
   public:
     /** The materials, as rows of FFudoMaterialRow. One row must have Id 0 (the empty material). */
-    UPROPERTY(config, EditAnywhere, Category = "Materials",
-        meta = (RequiredAssetDataTags = "RowStructure=/Script/FudoRuntime.FudoMaterialRow"))
+    UPROPERTY(config, EditAnywhere, Category = "Materials", meta = (RequiredAssetDataTags = "RowStructure=/Script/FudoRuntime.FudoMaterialRow"))
     TSoftObjectPtr<UDataTable> Materials;
 
     /** The edge of one terrain cell, in meters. A power of two (e.g. 0.5). */

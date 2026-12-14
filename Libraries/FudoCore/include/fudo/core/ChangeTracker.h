@@ -178,8 +178,8 @@ class ChangeTracker
         }
 
         // The log is in revision order, so the first change after `since` is found by binary search
-        const auto first = std::upper_bound(
-            Log.begin(), Log.end(), since, [](uint64_t value, const ChunkChange& change) { return value < change.Revision; });
+        const auto first =
+            std::upper_bound(Log.begin(), Log.end(), since, [](uint64_t value, const ChunkChange& change) { return value < change.Revision; });
         ++ReadDepth;
         for (auto it = first; it != Log.end(); ++it)
         {

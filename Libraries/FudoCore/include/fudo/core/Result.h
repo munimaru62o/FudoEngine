@@ -121,8 +121,7 @@ class [[nodiscard]] Result
     // and copy assignment copies into a temporary first and then moves it in.
     // A defaulted or implicitly declared move constructor is noexcept when all members' moves are,
     // so this usually needs no extra work. A hand-written move constructor must be declared noexcept.
-    static_assert(
-        std::is_nothrow_move_constructible_v<T>, "Result<T> requires a T whose move constructor does not throw (declare it noexcept)");
+    static_assert(std::is_nothrow_move_constructible_v<T>, "Result<T> requires a T whose move constructor does not throw (declare it noexcept)");
 
   public:
     using ValueType = T;
