@@ -100,11 +100,11 @@ TEST_CASE("Registered materials are found by their ID", "[core][material]")
 
 TEST_CASE("The largest ID can be registered", "[core][material]")
 {
-    constexpr MaterialId largest = std::numeric_limits<MaterialId>::max();
+    STATIC_REQUIRE(fudo::core::MaxMaterialId == std::numeric_limits<MaterialId>::max());
     MaterialRegistry registry = MakeRegistry();
-    REQUIRE(registry.Register(MaterialDef{ largest, "Largest", false }).IsSuccess());
-    CHECK(registry.IsRegistered(largest));
-    CHECK(std::string(registry.Get(largest).Name) == "Largest");
+    REQUIRE(registry.Register(MaterialDef{ fudo::core::MaxMaterialId, "Largest", false }).IsSuccess());
+    CHECK(registry.IsRegistered(fudo::core::MaxMaterialId));
+    CHECK(std::string(registry.Get(fudo::core::MaxMaterialId).Name) == "Largest");
 }
 
 TEST_CASE("The registry keeps its own copy of the names", "[core][material]")

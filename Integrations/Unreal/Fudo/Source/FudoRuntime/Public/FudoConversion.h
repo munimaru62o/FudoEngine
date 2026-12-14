@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 
 #include "fudo/core/Coord.h"
+#include "fudo/core/Material.h"
 
 /**
  * Conversions between UE's values and the core's.
@@ -47,5 +48,18 @@ inline constexpr double CentimetersPerMeter = 100.0;
 [[nodiscard]] inline FIntVector FromFudoCell(const fudo::core::CellCoord& cell)
 {
     return FIntVector(cell.X, cell.Y, cell.Z);
+}
+
+/**
+ * The core's material ID for a UE one, or unset if it is outside 0 to fudo::core::MaxMaterialId.
+ * UE keeps material IDs in int32, since Blueprints have no uint16.
+ */
+[[nodiscard]] inline TOptional<fudo::core::MaterialId> ToFudoMaterialId(int32 id)
+{
+    if (id < 0 || id > fudo::core::MaxMaterialId)
+    {
+        return {};
+    }
+    return static_cast<fudo::core::MaterialId>(id);
 }
 } // namespace FudoConversion

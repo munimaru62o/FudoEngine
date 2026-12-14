@@ -3,7 +3,6 @@
 
 #include "FudoWorldSubsystem.h"
 
-#include <limits>
 #include <string>
 #include <vector>
 
@@ -71,12 +70,14 @@ bool ConvertMaterials(const UDataTable& table, FConvertedMaterials& out)
     for (const TPair<FName, const FFudoMaterialRow*>& row : rows)
     {
         const FFudoMaterialRow& material = *row.Value;
-        if (material.Id < 0 || material.Id > std::numeric_limits<fudo::core::MaterialId>::max())
+        const TOptional<fudo::core::MaterialId> id = FudoConversion::ToFudoMaterialId(material.Id);
+        if (!id.IsSet())
         {
-            UE_LOG(LogFudo, Error, TEXT("The material %s has the ID %d, outside 0 to 65535"), *row.Key.ToString(), material.Id);
+            UE_LOG(
+                LogFudo, Error, TEXT("The material %s has the ID %d, outside 0 to %d"), *row.Key.ToString(), material.Id, fudo::core::MaxMaterialId);
             return false;
         }
-        const fudo::core::MaterialDef def{ static_cast<fudo::core::MaterialId>(material.Id), out.Names[index].c_str(), material.bIsSolid };
+        const fudo::core::MaterialDef def{ *id, out.Names[index].c_str(), material.bIsSolid };
         ++index;
 
         if (def.Id != fudo::core::EmptyMaterialId)
@@ -154,13 +155,14 @@ bool UFudoWorldSubsystem::EnqueueSetMaterial(const FIntVector& Cell, int32 Mater
         UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: there is no Fudo world"));
         return false;
     }
-    if (MaterialId < 0 || MaterialId > std::numeric_limits<fudo::core::MaterialId>::max())
+    const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
+    if (!material.IsSet())
     {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the material ID %d is outside 0 to 65535"), MaterialId);
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
         return false;
     }
 
-    const fudo::terrain::SetMaterialCommand command{ FudoConversion::ToFudoCell(Cell), static_cast<fudo::core::MaterialId>(MaterialId) };
+    const fudo::terrain::SetMaterialCommand command{ FudoConversion::ToFudoCell(Cell), *material };
     if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
     {
         LogFudoError(TEXT("EnqueueSetMaterial"), result.GetError());
@@ -193,13 +195,14 @@ bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector
             MaxFillCells);
         return false;
     }
-    if (MaterialId < 0 || MaterialId > std::numeric_limits<fudo::core::MaterialId>::max())
+    const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
+    if (!material.IsSet())
     {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the material ID %d is outside 0 to 65535"), MaterialId);
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
         return false;
     }
 
-    const fudo::terrain::FillBoxCommand command{ box, static_cast<fudo::core::MaterialId>(MaterialId) };
+    const fudo::terrain::FillBoxCommand command{ box, *material };
     if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
     {
         LogFudoError(TEXT("EnqueueFillBox"), result.GetError());
