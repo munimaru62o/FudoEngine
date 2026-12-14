@@ -30,8 +30,7 @@ struct Reader
     void Read(const ChangeTracker& tracker)
     {
         Changes.clear();
-        const ChangeReadResult result =
-            tracker.ForEachChangedChunk(LastSeen, [this](const ChunkChange& change) { Changes.push_back(change); });
+        const ChangeReadResult result = tracker.ForEachChangedChunk(LastSeen, [this](const ChunkChange& change) { Changes.push_back(change); });
         LastSeen = result.Revision;
         NeededFullRebuild = result.NeedsFullRebuild;
     }
@@ -252,8 +251,7 @@ TEST_CASE("A reader that collects the changes first can record while going throu
     tracker.MarkChanged(B);
 
     std::vector<ChunkChange> buffer;
-    const uint64_t lastSeen =
-        tracker.ForEachChangedChunk(0, [&buffer](const ChunkChange& change) { buffer.push_back(change); }).Revision;
+    const uint64_t lastSeen = tracker.ForEachChangedChunk(0, [&buffer](const ChunkChange& change) { buffer.push_back(change); }).Revision;
     for (const ChunkChange& change : buffer)
     {
         tracker.MarkRemoved(change.Coord); // Compacts the log, but the buffer is the reader's own

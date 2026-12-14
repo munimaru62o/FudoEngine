@@ -7,6 +7,7 @@ public class FudoRuntime : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "FudoEngine" });
+		PublicDependencyModuleNames.AddRange(
+			new string[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "FudoEngine" });
 	}
 }

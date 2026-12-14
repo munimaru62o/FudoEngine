@@ -123,16 +123,15 @@ namespace detail
         return -1;
     }
 
-    FUDO_ASSERT_MSG(cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX),
-        "the position is outside the range of cell coordinates");
+    FUDO_ASSERT_MSG(
+        cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX), "the position is outside the range of cell coordinates");
     return static_cast<int32_t>(cell);
 }
 
 /** value << shift, checking that the result fits in int32_t. */
 [[nodiscard]] inline int32_t ShiftLeftChecked(int32_t value, int32_t shift)
 {
-    FUDO_ASSERT_MSG(
-        value >= (INT32_MIN >> shift) && value <= (INT32_MAX >> shift), "the chunk is outside the range of cell coordinates");
+    FUDO_ASSERT_MSG(value >= (INT32_MIN >> shift) && value <= (INT32_MAX >> shift), "the chunk is outside the range of cell coordinates");
     return value * (int32_t{ 1 } << shift);
 }
 } // namespace detail
@@ -140,17 +139,21 @@ namespace detail
 /** The cell that contains a world position (floor, also for negative positions: -0.1 m is in cell -1). */
 [[nodiscard]] inline CellCoord WorldToCell(const GridSpace& space, const WorldPos& pos)
 {
-    return CellCoord{ detail::WorldAxisToCell(pos.X, space.CellSize),
+    return CellCoord{
+        detail::WorldAxisToCell(pos.X, space.CellSize),
         detail::WorldAxisToCell(pos.Y, space.CellSize),
-        detail::WorldAxisToCell(pos.Z, space.CellSize) };
+        detail::WorldAxisToCell(pos.Z, space.CellSize),
+    };
 }
 
 /** The world position of a cell's min corner. */
 [[nodiscard]] inline WorldPos CellToWorld(const GridSpace& space, const CellCoord& cell)
 {
-    return WorldPos{ static_cast<double>(cell.X) * space.CellSize,
+    return WorldPos{
+        static_cast<double>(cell.X) * space.CellSize,
         static_cast<double>(cell.Y) * space.CellSize,
-        static_cast<double>(cell.Z) * space.CellSize };
+        static_cast<double>(cell.Z) * space.CellSize,
+    };
 }
 
 /** The chunk that contains a cell (cell -1 is in chunk -1). */
@@ -164,9 +167,11 @@ namespace detail
 /** The cell at a chunk's min corner. */
 [[nodiscard]] inline CellCoord ChunkToCell(const GridSpace& space, const ChunkCoord& chunk)
 {
-    return CellCoord{ detail::ShiftLeftChecked(chunk.X, space.ChunkShift),
+    return CellCoord{
+        detail::ShiftLeftChecked(chunk.X, space.ChunkShift),
         detail::ShiftLeftChecked(chunk.Y, space.ChunkShift),
-        detail::ShiftLeftChecked(chunk.Z, space.ChunkShift) };
+        detail::ShiftLeftChecked(chunk.Z, space.ChunkShift),
+    };
 }
 
 /**
@@ -206,8 +211,8 @@ namespace detail
 [[nodiscard]] inline int32_t LocalToIndex(const GridSpace& space, const CellCoord& local)
 {
     const int32_t size = GetChunkSizeInCells(space);
-    FUDO_ASSERT_MSG(local.X >= 0 && local.X < size && local.Y >= 0 && local.Y < size && local.Z >= 0 && local.Z < size,
-        "the position is outside the chunk");
+    FUDO_ASSERT_MSG(
+        local.X >= 0 && local.X < size && local.Y >= 0 && local.Y < size && local.Z >= 0 && local.Z < size, "the position is outside the chunk");
     return local.X + (local.Y << detail::GetRowShift(space)) + (local.Z << detail::GetLayerShift(space));
 }
 
