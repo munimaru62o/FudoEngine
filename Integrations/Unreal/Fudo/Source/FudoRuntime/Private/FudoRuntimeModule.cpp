@@ -1,11 +1,12 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
+#include "FudoLog.h"
 #include "Modules/ModuleManager.h"
 
 #include "fudo/core/Assert.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogFudo, Log, All);
+DEFINE_LOG_CATEGORY(LogFudo);
 
 namespace
 {
