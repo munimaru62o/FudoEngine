@@ -43,6 +43,9 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     GENERATED_BODY()
 
   public:
+    /** The material ID of the empty material (e.g. air), which digging sets. */
+    static constexpr int32 EmptyMaterialId = fudo::core::EmptyMaterialId;
+
     /**
      * The most cells one EnqueueFillBox may fill (2^24, a box of 256 x 256 x 256).
      * The edit is one small command, but applying it writes every cell and creates the chunks it covers,
@@ -96,6 +99,17 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
      */
     UFUNCTION(BlueprintPure, Category = "Fudo")
     bool BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVector& OutMax) const;
+
+    /**
+     * The first filled terrain cell (any material but the empty one) on the segment from Start to End (cm),
+     * e.g. to pick the cell the player looks at.
+     * OutCellBefore is the cell before it on the segment, which shares the face the segment entered through
+     * (e.g. where to place a material on the hit surface). If Start is inside a filled cell, both are that cell.
+     * Returns false if there is no Fudo world, an end is outside the range of cell coordinates (including NaN),
+     * or no filled cell is on the segment.
+     */
+    UFUNCTION(BlueprintPure, Category = "Fudo")
+    bool TraceTerrain(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const;
 
     /** The edge of a terrain cell, in centimeters. Returns 0 if there is no Fudo world. */
     UFUNCTION(BlueprintPure, Category = "Fudo")
