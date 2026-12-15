@@ -26,6 +26,12 @@ struct CellBox
     CellCoord Max;
 };
 
+/**
+ * A box with no cells, for a function to return when it has none to give.
+ * Only Min being above Max matters. The position means nothing, so check for an empty box with IsEmpty, not by comparing with this.
+ */
+inline constexpr CellBox EmptyCellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ -1, -1, -1 } };
+
 /** Whether the box has no cells: Min is above Max on some axis. */
 [[nodiscard]] constexpr bool IsEmpty(const CellBox& box)
 {

@@ -27,6 +27,7 @@ TEST_CASE("A box with Min at or below Max on every axis has cells", "[core][cell
 
 TEST_CASE("A box with Min above Max on any axis is empty", "[core][cellbox]")
 {
+    STATIC_REQUIRE(IsEmpty(fudo::core::EmptyCellBox));
     STATIC_REQUIRE(IsEmpty(CellBox{ CellCoord{ 1, 0, 0 }, CellCoord{ 0, 0, 0 } }));
     STATIC_REQUIRE(IsEmpty(CellBox{ CellCoord{ 0, 1, 0 }, CellCoord{ 0, 0, 0 } }));
     STATIC_REQUIRE(IsEmpty(CellBox{ CellCoord{ 0, 0, 1 }, CellCoord{ 0, 0, 0 } }));

@@ -15,7 +15,6 @@
 
 #include "fudo/core/CellBox.h"
 #include "fudo/core/CellTraversal.h"
-#include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
 #include "fudo/terrain/EditCommand.h"
@@ -221,55 +220,13 @@ int32 UFudoWorldSubsystem::GetMaterial(const FIntVector& Cell) const
     return FudoWorld->GetTerrain()->GetMaterial(FudoConversion::ToFudoCell(Cell));
 }
 
-bool UFudoWorldSubsystem::LocationToCell(const FVector& Location, FIntVector& OutCell) const
-{
-    OutCell = FIntVector::ZeroValue;
-    if (!FudoWorld.IsSet())
-    {
-        return false;
-    }
-    // The location comes from outside (e.g. Blueprint), so the checked conversion is used:
-    // WorldToCell checks the range only with FUDO_ASSERT, which is compiled out of optimized builds
-    const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
-    const fudo::core::Result<fudo::core::CellCoord> cell = fudo::core::TryWorldToCell(space, FudoConversion::ToFudo(Location));
-    if (cell.HasError())
-    {
-        return false;
-    }
-    OutCell = FudoConversion::FromFudoCell(*cell);
-    return true;
-}
-
-FVector UFudoWorldSubsystem::CellToLocation(const FIntVector& Cell) const
+FFudoGridSpace UFudoWorldSubsystem::GetTerrainSpace() const
 {
     if (!FudoWorld.IsSet())
     {
-        return FVector::ZeroVector;
+        return FFudoGridSpace();
     }
-    const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
-    const fudo::core::WorldPos corner = fudo::core::CellToWorld(space, FudoConversion::ToFudoCell(Cell));
-    const double halfCell = space.CellSize / 2.0;
-    return FudoConversion::FromFudo(corner + fudo::core::WorldPos{ halfCell, halfCell, halfCell });
-}
-
-bool UFudoWorldSubsystem::BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVector& OutMax) const
-{
-    OutMin = FIntVector::ZeroValue;
-    OutMax = FIntVector::ZeroValue;
-    if (!FudoWorld.IsSet() || !Box.IsValid)
-    {
-        return false;
-    }
-    const fudo::core::GridSpace& space = FudoWorld->GetTerrain()->GetSpace();
-    const fudo::core::Result<fudo::core::CellBox> cells =
-        fudo::core::WorldBoxToCells(space, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max));
-    if (cells.HasError() || fudo::core::IsEmpty(*cells))
-    {
-        return false;
-    }
-    OutMin = FudoConversion::FromFudoCell(cells->Min);
-    OutMax = FudoConversion::FromFudoCell(cells->Max);
-    return true;
+    return FFudoGridSpace(FudoWorld->GetTerrain()->GetSpace());
 }
 
 bool UFudoWorldSubsystem::TraceTerrain(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const
@@ -302,15 +259,6 @@ bool UFudoWorldSubsystem::TraceTerrain(const FVector& Start, const FVector& End,
     OutHitCell = FudoConversion::FromFudoCell(*hit);
     OutCellBefore = FudoConversion::FromFudoCell(before.IsSet() ? *before : *hit);
     return true;
-}
-
-double UFudoWorldSubsystem::GetCellSize() const
-{
-    if (!FudoWorld.IsSet())
-    {
-        return 0.0;
-    }
-    return FudoConversion::FromFudoLength(FudoWorld->GetTerrain()->GetSpace().CellSize);
 }
 
 const FFudoMaterialRow* UFudoWorldSubsystem::FindMaterialRow(int32 MaterialId) const

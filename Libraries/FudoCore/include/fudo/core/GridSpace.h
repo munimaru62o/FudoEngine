@@ -197,7 +197,7 @@ struct CellRange
     if (x.First > x.Last || y.First > y.Last || z.First > z.Last)
     {
         // First or Last may be one past int32_t here, so an empty box is returned without converting them
-        return CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ -1, -1, -1 } };
+        return EmptyCellBox;
     }
     // Every value is now between the ends' cells, which are in int32_t
     return CellBox{
@@ -214,6 +214,13 @@ struct CellRange
         static_cast<double>(cell.Y) * space.CellSize,
         static_cast<double>(cell.Z) * space.CellSize,
     };
+}
+
+/** The world position of a cell's center. */
+[[nodiscard]] inline WorldPos CellToWorldCenter(const GridSpace& space, const CellCoord& cell)
+{
+    const double halfCell = space.CellSize / 2.0;
+    return CellToWorld(space, cell) + WorldPos{ halfCell, halfCell, halfCell };
 }
 
 /** The chunk that contains a cell (cell -1 is in chunk -1). */
