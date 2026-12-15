@@ -1,1 +1,77 @@
 # FudoEngine
+
+Fudo is a real-time simulation engine that handles water, wind, heat and terrain on a common grid of cells.
+The goal is a world where simple systems affect each other and produce results nobody scripted:
+a forest fire makes an updraft that turns the wind and the fire with it,
+or rain wears down the terrain until a river changes its course.
+
+The name is the Japanese word *fūdo* (風土), the climate and land of a place, written with the characters for wind and earth.
+
+> **Status: early development.** This is a personal project for learning and for working out the design.
+> Only the terrain works so far, and no simulation has been written yet.
+> The API changes without notice, and there are no releases.
+
+## What it is
+
+Fudo computes the state of the world and hands it to the game. Drawing that state is up to the game.
+The only drawing Fudo has itself is a set of debug views.
+
+- **The core** is plain C++20 that does not depend on any game engine. It is built and tested with CMake.
+- **The Unreal plugin** adapts the core to Unreal Engine: units, settings, materials from a DataTable, and debug views.
+
+## What works today
+
+- Terrain made of material cells, stored in chunks that are created only where something is placed
+- Edits queued as commands (one cell or a box of cells) and applied at fixed time steps
+- Tracking of changed chunks, so a reader updates only what changed
+- Picking cells along a line segment
+- Unreal: a world subsystem usable from C++ and Blueprint, and a debug view that shows the cells as cubes
+
+## Planned
+
+1. Water that reacts to changes in the terrain
+2. Capturing the shape of an Unreal scene, so the simulations work in ordinary levels
+3. Heat
+4. Wind and fire
+5. Rain and erosion
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `Libraries/FudoCore` | Coordinates, chunked grids, change tracking, command queue, materials |
+| `Libraries/FudoTerrain` | The terrain and its edit commands |
+| `Libraries/FudoWorld` | The entry point for a host: creates the modules and advances them step by step |
+| `Integrations/Unreal/Fudo` | The Unreal Engine plugin |
+| `tests` | Tests of the core (Catch2) |
+
+Dependencies only go down: `FudoWorld` uses `FudoTerrain`, and both use `FudoCore`.
+
+## Using it in Unreal Engine
+
+The plugin needs the core's sources inside its folder, so it does not build straight from this repository.
+[FudoSample](https://github.com/munimaru62o/FudoSample) is an Unreal Engine 5.9 project with a script that puts the two together.
+It is the easiest way to try Fudo. Only Windows (Win64) is supported for now.
+
+## Building the core
+
+Requires CMake 3.25 or later, a C++20 compiler, and Ninja (Windows) or Make (Linux). Catch2 is downloaded while configuring.
+
+```
+cmake --preset msvc-dev
+cmake --build --preset msvc-dev
+ctest --preset msvc-dev
+```
+
+| Preset | Use |
+|---|---|
+| `msvc-dev` | Development on Windows |
+| `msvc-ue-compat` | MSVC with compiler settings close to Unreal's |
+| `clang-ue-compat` | Clang on Linux with compiler settings close to Unreal's |
+| `clang-asan-ubsan` | Clang on Linux with the address and undefined behavior sanitizers |
+
+Run the MSVC presets from a Developer PowerShell, or open the folder in Visual Studio.
+
+## License
+
+[MIT](LICENSE). Third-party software is listed in [THIRD_PARTY_LICENSE](THIRD_PARTY_LICENSE).
