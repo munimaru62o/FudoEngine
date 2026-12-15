@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "FudoConversion.h"
 #include "FudoDebugLog.h"
+#include "FudoGridLibrary.h"
 #include "FudoMaterialRow.h"
 #include "FudoWorldSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -86,9 +87,10 @@ void AFudoDebugTerrainView::RebuildAll(const UFudoWorldSubsystem& subsystem)
 
 void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, const fudo::core::ChunkView<fudo::core::MaterialId>& chunk)
 {
-    // The cube mesh is scaled from its own size to the cell size
-    const double scale = subsystem.GetCellSize() / CubeMesh->GetBoundingBox().GetSize().X;
     const fudo::core::GridSpace space = chunk.GetSpace();
+    const FFudoGridSpace gridSpace(space);
+    // The cube mesh is scaled from its own size to the cell size
+    const double scale = UFudoGridLibrary::GetCellSize(gridSpace) / CubeMesh->GetBoundingBox().GetSize().X;
     const fudo::core::CellCoord firstCell = fudo::core::ChunkToCell(space, chunk.GetCoord());
 
     TMap<int32, TArray<FTransform>> cubes;
@@ -100,7 +102,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
             continue;
         }
         const fudo::core::CellCoord cell = firstCell + fudo::core::IndexToLocal(space, index);
-        const FVector location = subsystem.CellToLocation(FudoConversion::FromFudoCell(cell));
+        const FVector location = UFudoGridLibrary::CellToLocation(gridSpace, FudoConversion::FromFudoCell(cell));
         cubes.FindOrAdd(material).Emplace(FQuat::Identity, location, FVector(scale));
     }
 

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FudoGridSpace.h"
 #include "Subsystems/WorldSubsystem.h"
 
 #include "fudo/world/World.h"
@@ -31,7 +32,7 @@ DECLARE_MULTICAST_DELEGATE(FOnFudoWorldStepped);
  * @code
  * UFudoWorldSubsystem* fudo = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
  * FIntVector cell;
- * if (fudo->LocationToCell(hit.Location, cell))
+ * if (UFudoGridLibrary::LocationToCell(fudo->GetTerrainSpace(), hit.Location, cell))
  * {
  *     fudo->EnqueueSetMaterial(cell, stoneId);   // Applied at the next step
  * }
@@ -82,23 +83,11 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     int32 GetMaterial(const FIntVector& Cell) const;
 
     /**
-     * The terrain cell that contains a location.
-     * Returns false if there is no Fudo world, or the location is outside the range of cell coordinates (including NaN).
+     * The space of the terrain's cells, for the conversions of UFudoGridLibrary.
+     * Not set if there is no Fudo world (see FFudoGridSpace::IsSet). The conversions fail then.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo")
-    bool LocationToCell(const FVector& Location, FIntVector& OutCell) const;
-
-    /** The center of a terrain cell. Returns (0, 0, 0) if there is no Fudo world. */
-    UFUNCTION(BlueprintPure, Category = "Fudo")
-    FVector CellToLocation(const FIntVector& Cell) const;
-
-    /**
-     * The terrain cells whose centers are inside a box (cm), from OutMin to OutMax (both included), e.g. for EnqueueFillBox.
-     * Returns false if there is no Fudo world, the box is not valid or outside the range of cell coordinates (including NaN),
-     * or no cell center is inside on some axis (e.g. a box thinner than a cell).
-     */
-    UFUNCTION(BlueprintPure, Category = "Fudo")
-    bool BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVector& OutMax) const;
+    FFudoGridSpace GetTerrainSpace() const;
 
     /**
      * The first filled terrain cell (any material but the empty one) on the segment from Start to End (cm),
@@ -110,10 +99,6 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
      */
     UFUNCTION(BlueprintPure, Category = "Fudo")
     bool TraceTerrain(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const;
-
-    /** The edge of a terrain cell, in centimeters. Returns 0 if there is no Fudo world. */
-    UFUNCTION(BlueprintPure, Category = "Fudo")
-    double GetCellSize() const;
 
     /**
      * The Fudo world, for reading it from C++ (e.g. the changed chunks to draw), or null if there is none.

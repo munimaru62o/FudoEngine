@@ -172,6 +172,13 @@ TEST_CASE("WorldToCell keeps tiny negative positions below zero", "[core][grid-s
     CHECK(WorldToCell(space, WorldPos{ 0.0, -0.0, 0.0 }) == CellCoord{ 0, 0, 0 });
 }
 
+TEST_CASE("CellToWorldCenter gives the position half a cell from the min corner", "[core][grid-space]")
+{
+    const GridSpace space{ 0.5, 4 };
+    CHECK(CellToWorldCenter(space, CellCoord{ 0, 0, 0 }) == WorldPos{ 0.25, 0.25, 0.25 });
+    CHECK(CellToWorldCenter(space, CellCoord{ -1, 2, -3 }) == WorldPos{ -0.25, 1.25, -1.25 });
+}
+
 TEST_CASE("CellToWorld gives the min corner, and WorldToCell maps it back", "[core][grid-space]")
 {
     const GridSpace space = GENERATE(TerrainSpace, WaterSpace, FineSpace);
