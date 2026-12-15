@@ -30,12 +30,29 @@ struct SegmentAxis
     /** The cells still to step along this axis before the end's cell. */
     int64_t Remaining = 0;
 
+    /** The start of the segment along this axis (m). */
+    double From = 0.0;
+
+    /** The end minus the start of the segment along this axis (m). Not 0 if Step is not 0. */
+    double Length = 0.0;
+
     /** The t of the next cell boundary along this axis. */
     double NextT = std::numeric_limits<double>::infinity();
-
-    /** The t between two cell boundaries along this axis. */
-    double DeltaT = std::numeric_limits<double>::infinity();
 };
+
+/**
+ * The t at which the segment leaves `cell` along the axis: at the max corner of the cell when going up,
+ * its min corner when going down.
+ * A start exactly on the min corner going down leaves at t = 0, so the first step comes right away.
+ */
+[[nodiscard]] inline double GetExitT(const SegmentAxis& axis, int32_t cell, double cellSize)
+{
+    // Computed from the cell each time, instead of adding the t between two boundaries to the last one.
+    // Adding would gather rounding errors step by step,
+    // so two boundaries that the segment crosses at the same point could get different t values
+    const double boundary = (static_cast<double>(cell) + (axis.Step > 0 ? 1.0 : 0.0)) * cellSize;
+    return (boundary - axis.From) / axis.Length;
+}
 
 /** The crossing along one axis of a segment from `from` (in firstCell) to `to` (in lastCell). */
 [[nodiscard]] inline SegmentAxis MakeSegmentAxis(double from, double to, int32_t firstCell, int32_t lastCell, double cellSize)
@@ -50,12 +67,9 @@ struct SegmentAxis
     axis.Remaining = axis.Step > 0 ? int64_t{ lastCell } - firstCell : int64_t{ firstCell } - lastCell;
 
     // The ends are in different cells along this axis, so the length is not 0
-    const double length = to - from;
-    // The boundary the segment crosses first: the max corner of the first cell when going up, its min corner when going down.
-    // A start exactly on the min corner going down crosses it at t = 0, so the first step comes right away
-    const double boundary = (static_cast<double>(firstCell) + (axis.Step > 0 ? 1.0 : 0.0)) * cellSize;
-    axis.NextT = (boundary - from) / length;
-    axis.DeltaT = cellSize / (length > 0.0 ? length : -length);
+    axis.From = from;
+    axis.Length = to - from;
+    axis.NextT = GetExitT(axis, firstCell, cellSize);
     return axis;
 }
 } // namespace detail
@@ -69,7 +83,8 @@ struct SegmentAxis
  * (e.g. the empty cell in front of a hit, to place something on the hit surface).
  * Where the segment passes exactly through an edge or a corner of cells,
  * one of the cells beside it is given too, to keep the cells face to face.
- * The order among such cells is fixed (X, then Y, then Z), so the result is the same on every run.
+ * Which one is decided by the rounded t values of the boundaries, usually the one along X, then Y, then Z,
+ * but that order is not guaranteed. The same input always gives the same cells.
  *
  * It knows only the grid's geometry, not what the cells hold.
  * What counts as a hit, and what to do with it, is up to the caller.
@@ -135,7 +150,7 @@ template <class Fn>
             break; // The cell of `to` has been given
         }
         cell[next] += axes[next].Step;
-        axes[next].NextT += axes[next].DeltaT;
+        axes[next].NextT = detail::GetExitT(axes[next], cell[next], space.CellSize);
         --axes[next].Remaining;
     }
     return MakeSuccess();

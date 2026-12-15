@@ -90,6 +90,47 @@ TEST_CASE("A segment through a corner of cells also gives a cell beside the corn
     CHECK(cells == std::vector<CellCoord>{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 0, 0 }, CellCoord{ 1, 1, 0 } });
 }
 
+TEST_CASE("Boundaries crossed at the same point after earlier steps keep the order of the axes", "[core][cell-traversal]")
+{
+    // Crosses x = 1 and y = 0.5 together at t = 0.3, and x = 2 and y = 1 together at t = 0.7.
+    // Adding the t between two boundaries to the last one would give 0.1 + 0.2 = 0.30000000000000004 for x,
+    // after y's 0.3, and step along Y first
+    const WorldPos from{ 0.25, 0.125, 0.125 };
+    const std::vector<CellCoord> cells = CellsOnSegment(from, WorldPos{ 2.75, 1.375, 0.125 });
+    CHECK(cells
+        == std::vector<CellCoord>{
+            CellCoord{ 0, 0, 0 },
+            CellCoord{ 1, 0, 0 },
+            CellCoord{ 2, 0, 0 },
+            CellCoord{ 2, 1, 0 },
+            CellCoord{ 3, 1, 0 },
+            CellCoord{ 4, 1, 0 },
+            CellCoord{ 4, 2, 0 },
+            CellCoord{ 5, 2, 0 },
+        });
+
+    // Moving the end a little along Y makes the segment miss the corners, on one side or the other
+    constexpr double Nudge = 1.0 / (1 << 20);
+    SECTION("Ending a little lower crosses x first")
+    {
+        CHECK(CellsOnSegment(from, WorldPos{ 2.75, 1.375 - Nudge, 0.125 }) == cells);
+    }
+    SECTION("Ending a little higher crosses y first")
+    {
+        CHECK(CellsOnSegment(from, WorldPos{ 2.75, 1.375 + Nudge, 0.125 })
+            == std::vector<CellCoord>{
+                CellCoord{ 0, 0, 0 },
+                CellCoord{ 1, 0, 0 },
+                CellCoord{ 1, 1, 0 },
+                CellCoord{ 2, 1, 0 },
+                CellCoord{ 3, 1, 0 },
+                CellCoord{ 3, 2, 0 },
+                CellCoord{ 4, 2, 0 },
+                CellCoord{ 5, 2, 0 },
+            });
+    }
+}
+
 TEST_CASE("Every segment gives face-to-face cells from the cell of its start to the cell of its end", "[core][cell-traversal]")
 {
     const WorldPos from = GENERATE(WorldPos{ 0.1, 0.2, 0.3 }, WorldPos{ -3.7, 2.05, -0.6 }, WorldPos{ 0.0, 0.0, 0.0 });
