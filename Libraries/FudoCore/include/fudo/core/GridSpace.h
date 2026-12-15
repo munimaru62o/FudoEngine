@@ -3,13 +3,13 @@
 
 #pragma once
 
-#include <cmath>
 #include <cstdint>
 
 #include "fudo/core/Api.h"
 #include "fudo/core/Assert.h"
 #include "fudo/core/CellBox.h"
 #include "fudo/core/Coord.h"
+#include "fudo/core/GridAxis.h"
 #include "fudo/core/Result.h"
 
 namespace fudo::core
@@ -37,10 +37,16 @@ namespace fudo::core
  * const int32_t index = LocalToIndex(space, CellToLocal(space, cell));   // The cell in its chunk's array
  * @endcode
  *
+ * For a grid with one value per column (e.g. surface water), see ColumnSpace.
+ *
  * @note The default CellSize is intentionally invalid, so a GridSpace whose values were never set fails Validate().
  */
 struct GridSpace
 {
+    /** The coordinates of this space, for templates that take a space (DenseChunkedGrid, ChunkView). */
+    using CellCoordType = CellCoord;
+    using ChunkCoordType = ChunkCoord;
+
     /** The size of one cell (m). A power of two. */
     double CellSize = 0.0;
 
@@ -85,7 +91,7 @@ inline constexpr int32_t MaxChunkShift = 10;
 // Because CellSize is a power of two, dividing and multiplying by it is exact in floating point,
 // except near the smallest representable values (subnormals), where a division can underflow.
 // So a position exactly on a cell boundary is never pushed into the wrong cell by rounding,
-// and the one underflow case that would be (see WorldAxisToCell) is handled explicitly.
+// and the one underflow case that would be (see WorldAxisToCellUnchecked in GridAxis.h) is handled explicitly.
 
 [[nodiscard]] inline int32_t GetChunkSizeInCells(const GridSpace& space)
 {
@@ -103,55 +109,6 @@ inline constexpr int32_t MaxChunkShift = 10;
     const int32_t size = GetChunkSizeInCells(space);
     return size * size * size;
 }
-
-namespace detail
-{
-/**
- * floor(value / cellSize), as a double that may be outside int32_t, or NaN for a NaN value.
- * The callers check it with IsInCellRange before converting it to int32_t.
- */
-[[nodiscard]] inline double WorldAxisToCellUnchecked(double value, double cellSize)
-{
-    const double cell = std::floor(value / cellSize);
-
-    // A tiny negative position (e.g. -denorm_min with CellSize 2) can underflow to -0.0 in the division,
-    // and floor would then put it in cell 0, although it is below cell 0's min corner.
-    // Only a quotient of zero can lose the sign this way: any other negative quotient floors to -1 or less.
-    // A real zero (0.0 or -0.0) is not < 0.0, so it stays in cell 0.
-    if (cell == 0.0 && value < 0.0) [[unlikely]]
-    {
-        return -1.0;
-    }
-    return cell;
-}
-
-/** Whether a whole number of cells fits in int32_t. False for NaN and infinity. */
-[[nodiscard]] inline bool IsInCellRange(double cell)
-{
-    return cell >= static_cast<double>(INT32_MIN) && cell <= static_cast<double>(INT32_MAX);
-}
-
-/**
- * floor(value / cellSize) as an int32_t.
- *
- * @warning A result outside int32_t (including NaN and infinity) is a bug and is caught by FUDO_ASSERT.
- *          Converting such a result is undefined behavior when the asserts are compiled out,
- *          so a position from outside the program (e.g. Blueprint input) goes through TryWorldToCell instead.
- */
-[[nodiscard]] inline int32_t WorldAxisToCell(double value, double cellSize)
-{
-    const double cell = WorldAxisToCellUnchecked(value, cellSize);
-    FUDO_ASSERT_MSG(IsInCellRange(cell), "the position is outside the range of cell coordinates");
-    return static_cast<int32_t>(cell);
-}
-
-/** value << shift, checking that the result fits in int32_t. */
-[[nodiscard]] inline int32_t ShiftLeftChecked(int32_t value, int32_t shift)
-{
-    FUDO_ASSERT_MSG(value >= (INT32_MIN >> shift) && value <= (INT32_MAX >> shift), "the chunk is outside the range of cell coordinates");
-    return value * (int32_t{ 1 } << shift);
-}
-} // namespace detail
 
 /**
  * The cell that contains a world position (floor, also for negative positions: -0.1 m is in cell -1).
@@ -262,18 +219,20 @@ struct CellRange
 /** The chunk that contains a cell (cell -1 is in chunk -1). */
 [[nodiscard]] inline ChunkCoord CellToChunk(const GridSpace& space, const CellCoord& cell)
 {
-    // Arithmetic right shift, which rounds toward negative infinity.
-    // (Right-shifting a negative value is arithmetic by definition since C++20.)
-    return ChunkCoord{ cell.X >> space.ChunkShift, cell.Y >> space.ChunkShift, cell.Z >> space.ChunkShift };
+    return ChunkCoord{
+        detail::AxisCellToChunk(cell.X, space.ChunkShift),
+        detail::AxisCellToChunk(cell.Y, space.ChunkShift),
+        detail::AxisCellToChunk(cell.Z, space.ChunkShift),
+    };
 }
 
 /** The cell at a chunk's min corner. */
 [[nodiscard]] inline CellCoord ChunkToCell(const GridSpace& space, const ChunkCoord& chunk)
 {
     return CellCoord{
-        detail::ShiftLeftChecked(chunk.X, space.ChunkShift),
-        detail::ShiftLeftChecked(chunk.Y, space.ChunkShift),
-        detail::ShiftLeftChecked(chunk.Z, space.ChunkShift),
+        detail::AxisChunkToCell(chunk.X, space.ChunkShift),
+        detail::AxisChunkToCell(chunk.Y, space.ChunkShift),
+        detail::AxisChunkToCell(chunk.Z, space.ChunkShift),
     };
 }
 
@@ -283,9 +242,11 @@ struct CellRange
  */
 [[nodiscard]] inline CellCoord CellToLocal(const GridSpace& space, const CellCoord& cell)
 {
-    // Masking a negative value gives the right result because C++20 integers are two's complement
-    const int32_t mask = GetChunkSizeInCells(space) - 1;
-    return CellCoord{ cell.X & mask, cell.Y & mask, cell.Z & mask };
+    return CellCoord{
+        detail::AxisCellToLocal(cell.X, space.ChunkShift),
+        detail::AxisCellToLocal(cell.Y, space.ChunkShift),
+        detail::AxisCellToLocal(cell.Z, space.ChunkShift),
+    };
 }
 
 namespace detail

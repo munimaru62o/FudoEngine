@@ -47,9 +47,11 @@ namespace fudo::core
  * }
  * @endcode
  *
- * @tparam T The value of a cell. Must be trivially copyable and not bool (use std::uint8_t instead).
+ * @tparam T         The value of a cell. Must be trivially copyable and not bool (use std::uint8_t instead).
+ * @tparam SpaceType GridSpace for a grid of cells, or ColumnSpace for a grid with one value per column.
+ *                   It decides the coordinate types, so a cell cannot be passed to a grid of columns by mistake.
  */
-template <class T>
+template <class T, class SpaceType = GridSpace>
 class DenseChunkedGrid
 {
     // Cell values are plain data, so a chunk can be copied as raw memory (e.g. to save it or upload it).
@@ -59,6 +61,8 @@ class DenseChunkedGrid
 
   public:
     using ValueType = T;
+    using CellCoordType = typename SpaceType::CellCoordType;
+    using ChunkCoordType = typename SpaceType::ChunkCoordType;
 
   private:
     /**
@@ -67,7 +71,7 @@ class DenseChunkedGrid
      */
     struct Chunk
     {
-        ChunkCoord Coord;
+        ChunkCoordType Coord;
         std::vector<T> Cells;
     };
 
@@ -77,10 +81,10 @@ class DenseChunkedGrid
 
   public:
     /** @param space Must have passed Validate(). */
-    explicit DenseChunkedGrid(const GridSpace& space)
+    explicit DenseChunkedGrid(const SpaceType& space)
         : Space(space)
     {
-        FUDO_ASSERT_MSG(Validate(space).IsSuccess(), "the GridSpace must pass Validate()");
+        FUDO_ASSERT_MSG(Validate(space).IsSuccess(), "the space must pass Validate()");
     }
 
     // A grid can hold a lot of memory, so it is not copied by accident. Moving is cheap.
@@ -96,23 +100,20 @@ class DenseChunkedGrid
     DenseChunkedGrid& operator=(DenseChunkedGrid&&) noexcept = default;
 
   public:
-    [[nodiscard]] const GridSpace& GetSpace() const { return Space; }
-
-    /** The number of values in each chunk's array. */
-    [[nodiscard]] int32_t GetCellsPerChunk() const { return core::GetCellsPerChunk(Space); }
+    [[nodiscard]] const SpaceType& GetSpace() const { return Space; }
 
     // --- Chunks ---
 
     [[nodiscard]] int32_t GetChunkCount() const { return static_cast<int32_t>(Chunks.size()); }
 
-    [[nodiscard]] bool HasChunk(const ChunkCoord& chunk) const { return Lookup.contains(chunk); }
+    [[nodiscard]] bool HasChunk(const ChunkCoordType& chunk) const { return Lookup.contains(chunk); }
 
     /**
-     * Creates a chunk with every cell set to initialValue and returns its array (GetCellsPerChunk() values).
+     * Creates a chunk with every cell set to initialValue and returns its array (GetCellsPerChunk(GetSpace()) values).
      *
      * @warning Creating a chunk that already exists is a bug (asserts). The existing chunk is then returned unchanged.
      */
-    T* CreateChunk(const ChunkCoord& chunk, const T& initialValue)
+    T* CreateChunk(const ChunkCoordType& chunk, const T& initialValue)
     {
         const auto [it, inserted] = Lookup.try_emplace(chunk, GetChunkCount());
         FUDO_ASSERT_MSG(inserted, "the chunk already exists");
@@ -120,7 +121,7 @@ class DenseChunkedGrid
         {
             return Chunks[static_cast<std::size_t>(it->second)].Cells.data();
         }
-        Chunks.push_back(Chunk{ chunk, std::vector<T>(static_cast<std::size_t>(GetCellsPerChunk()), initialValue) });
+        Chunks.push_back(Chunk{ chunk, std::vector<T>(static_cast<std::size_t>(GetCellsPerChunk(Space)), initialValue) });
         return Chunks.back().Cells.data();
     }
 
@@ -131,7 +132,7 @@ class DenseChunkedGrid
      * @note The last chunk moves into the removed chunk's place, so the order of GetChunkCoord(i) changes.
      * @warning Removing a chunk that does not exist is a bug (asserts). Nothing is changed then.
      */
-    void RemoveChunk(const ChunkCoord& chunk)
+    void RemoveChunk(const ChunkCoordType& chunk)
     {
         const auto it = Lookup.find(chunk);
         FUDO_ASSERT_MSG(it != Lookup.end(), "the chunk does not exist");
@@ -151,44 +152,44 @@ class DenseChunkedGrid
     }
 
     /**
-     * A chunk's array (GetCellsPerChunk() values, in the order of LocalToIndex), or nullptr if the chunk does not exist.
+     * A chunk's array (GetCellsPerChunk(GetSpace()) values, in the order of LocalToIndex), or nullptr if the chunk does not exist.
      *
      * @warning Valid only until the chunk is removed or the grid is destroyed.
      */
-    [[nodiscard]] T* FindChunkData(const ChunkCoord& chunk) { return FindChunkDataImpl(*this, chunk); }
-    [[nodiscard]] const T* FindChunkData(const ChunkCoord& chunk) const { return FindChunkDataImpl(*this, chunk); }
+    [[nodiscard]] T* FindChunkData(const ChunkCoordType& chunk) { return FindChunkDataImpl(*this, chunk); }
+    [[nodiscard]] const T* FindChunkData(const ChunkCoordType& chunk) const { return FindChunkDataImpl(*this, chunk); }
 
     // The i-th chunk, for visiting every chunk (see the order in the class description)
 
-    [[nodiscard]] ChunkCoord GetChunkCoord(int32_t index) const { return GetChunkImpl(*this, index).Coord; }
+    [[nodiscard]] ChunkCoordType GetChunkCoord(int32_t index) const { return GetChunkImpl(*this, index).Coord; }
     [[nodiscard]] T* GetChunkData(int32_t index) { return GetChunkImpl(*this, index).Cells.data(); }
     [[nodiscard]] const T* GetChunkData(int32_t index) const { return GetChunkImpl(*this, index).Cells.data(); }
 
     // --- Read-only views (see ChunkView.h). Valid as long as the chunk's array (see FindChunkData). ---
 
     /** A view of a chunk, or std::nullopt if the chunk does not exist. */
-    [[nodiscard]] std::optional<ChunkView<T>> FindChunkView(const ChunkCoord& chunk) const
+    [[nodiscard]] std::optional<ChunkView<T, SpaceType>> FindChunkView(const ChunkCoordType& chunk) const
     {
         const T* data = FindChunkData(chunk);
         if (data == nullptr)
         {
             return std::nullopt;
         }
-        return ChunkView<T>(Space, chunk, data);
+        return ChunkView<T, SpaceType>(Space, chunk, data);
     }
 
     /** A view of the i-th chunk, for visiting every chunk. */
-    [[nodiscard]] ChunkView<T> GetChunkView(int32_t index) const
+    [[nodiscard]] ChunkView<T, SpaceType> GetChunkView(int32_t index) const
     {
         const Chunk& chunk = GetChunkImpl(*this, index);
-        return ChunkView<T>(Space, chunk.Coord, chunk.Cells.data());
+        return ChunkView<T, SpaceType>(Space, chunk.Coord, chunk.Cells.data());
     }
 
     // --- Cells ---
 
     /** The value of a cell, or nullptr if its chunk does not exist. */
-    [[nodiscard]] T* TryGet(const CellCoord& cell) { return TryGetImpl(*this, cell); }
-    [[nodiscard]] const T* TryGet(const CellCoord& cell) const { return TryGetImpl(*this, cell); }
+    [[nodiscard]] T* TryGet(const CellCoordType& cell) { return TryGetImpl(*this, cell); }
+    [[nodiscard]] const T* TryGet(const CellCoordType& cell) const { return TryGetImpl(*this, cell); }
 
     /**
      * The value of a cell whose chunk exists.
@@ -196,7 +197,7 @@ class DenseChunkedGrid
      * @warning A cell in a chunk that does not exist is a bug (asserts).
      *          The behavior is undefined then if asserts are disabled, like std::vector::operator[].
      */
-    [[nodiscard]] const T& Get(const CellCoord& cell) const
+    [[nodiscard]] const T& Get(const CellCoordType& cell) const
     {
         const T* value = TryGet(cell);
         FUDO_ASSERT_MSG(value != nullptr, "the cell's chunk does not exist");
@@ -208,7 +209,7 @@ class DenseChunkedGrid
      *
      * @warning A cell in a chunk that does not exist is a bug (asserts). Nothing is changed then.
      */
-    void Set(const CellCoord& cell, const T& value)
+    void Set(const CellCoordType& cell, const T& value)
     {
         T* target = TryGet(cell);
         FUDO_ASSERT_MSG(target != nullptr, "the cell's chunk does not exist");
@@ -232,7 +233,7 @@ class DenseChunkedGrid
     }
 
     template <class Self>
-    [[nodiscard]] static DataPointer<Self> FindChunkDataImpl(Self& self, const ChunkCoord& chunk)
+    [[nodiscard]] static DataPointer<Self> FindChunkDataImpl(Self& self, const ChunkCoordType& chunk)
     {
         const auto it = self.Lookup.find(chunk);
         if (it == self.Lookup.end())
@@ -243,7 +244,7 @@ class DenseChunkedGrid
     }
 
     template <class Self>
-    [[nodiscard]] static DataPointer<Self> TryGetImpl(Self& self, const CellCoord& cell)
+    [[nodiscard]] static DataPointer<Self> TryGetImpl(Self& self, const CellCoordType& cell)
     {
         const DataPointer<Self> data = FindChunkDataImpl(self, CellToChunk(self.Space, cell));
         if (data == nullptr)
@@ -254,12 +255,12 @@ class DenseChunkedGrid
     }
 
   private:
-    GridSpace Space;
+    SpaceType Space;
 
     /** The chunks, in the order described in the class description. */
     std::vector<Chunk> Chunks;
 
     /** Each chunk's index in Chunks. */
-    std::unordered_map<ChunkCoord, int32_t, detail::ChunkCoordHash> Lookup;
+    std::unordered_map<ChunkCoordType, int32_t, detail::ChunkCoordHash> Lookup;
 };
 } // namespace fudo::core

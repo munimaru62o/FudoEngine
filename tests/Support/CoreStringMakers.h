@@ -46,4 +46,26 @@ struct StringMaker<fudo::core::ChunkCoord>
         return stream.str();
     }
 };
+
+template <>
+struct StringMaker<fudo::core::ColumnCoord>
+{
+    static std::string convert(const fudo::core::ColumnCoord& value)
+    {
+        std::ostringstream stream;
+        stream << "ColumnCoord{ " << value.X << ", " << value.Y << " }";
+        return stream.str();
+    }
+};
+
+template <>
+struct StringMaker<fudo::core::ColumnChunkCoord>
+{
+    static std::string convert(const fudo::core::ColumnChunkCoord& value)
+    {
+        std::ostringstream stream;
+        stream << "ColumnChunkCoord{ " << value.X << ", " << value.Y << " }";
+        return stream.str();
+    }
+};
 } // namespace Catch

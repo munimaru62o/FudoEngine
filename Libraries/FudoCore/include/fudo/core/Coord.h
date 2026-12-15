@@ -50,10 +50,39 @@ struct Vec3
     T Z = T{};
 };
 
+/**
+ * @struct Vec2
+ * @brief Two components (X, Y) of type T, the base of the coordinate types of grids of columns (see ColumnSpace).
+ *
+ * The same as Vec3, without Z.
+ *
+ * @tparam Tag Only makes the types distinct (see Vec3).
+ * @tparam T   The component type. Must be arithmetic.
+ */
+template <class Tag, class T>
+struct Vec2
+{
+    static_assert(std::is_arithmetic_v<T>, "Vec2 components must be arithmetic types");
+
+    using ValueType = T;
+
+    friend bool operator==(const Vec2&, const Vec2&) = default;
+
+    /** Adds offsets, e.g. for visiting neighbor columns or chunks. */
+    friend constexpr Vec2 operator+(const Vec2& a, const Vec2& b) { return Vec2{ a.X + b.X, a.Y + b.Y }; }
+
+    friend constexpr Vec2 operator-(const Vec2& a, const Vec2& b) { return Vec2{ a.X - b.X, a.Y - b.Y }; }
+
+    T X = T{};
+    T Y = T{};
+};
+
 // The tags of the coordinate types. They are never defined; they are only names.
 struct WorldTag;
 struct CellTag;
 struct ChunkTag;
+struct ColumnTag;
+struct ColumnChunkTag;
 
 /** A position in the world (m). */
 using WorldPos = Vec3<WorldTag, double>;
@@ -64,11 +93,17 @@ using CellCoord = Vec3<CellTag, int32_t>;
 /** The index of a chunk in one grid instance. */
 using ChunkCoord = Vec3<ChunkTag, int32_t>;
 
+/** The index of a column in one grid of columns. */
+using ColumnCoord = Vec2<ColumnTag, int32_t>;
+
+/** The index of a chunk in one grid of columns. */
+using ColumnChunkCoord = Vec2<ColumnChunkTag, int32_t>;
+
 namespace detail
 {
 /**
  * @struct ChunkCoordHash
- * @brief Hash of a chunk coordinate, for the core's hash maps keyed by chunk (looking chunks up only).
+ * @brief Hash of a chunk coordinate (3D or of columns), for the core's hash maps keyed by chunk (looking chunks up only).
  *
  * @note The core never uses hash values for an order that affects results.
  */
@@ -86,6 +121,8 @@ struct ChunkCoordHash
         hash ^= hash >> 32;
         return static_cast<std::size_t>(hash);
     }
+
+    [[nodiscard]] std::size_t operator()(const ColumnChunkCoord& coord) const noexcept { return (*this)(ChunkCoord{ coord.X, coord.Y, 0 }); }
 };
 } // namespace detail
 } // namespace fudo::core

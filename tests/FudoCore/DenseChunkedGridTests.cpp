@@ -77,7 +77,7 @@ TEST_CASE("A new grid has no chunks", "[core][dense-chunked-grid]")
 
     CHECK(grid.GetSpace().CellSize == WaterSpace.CellSize);
     CHECK(grid.GetSpace().ChunkShift == WaterSpace.ChunkShift);
-    CHECK(grid.GetCellsPerChunk() == 512);
+    CHECK(GetCellsPerChunk(grid.GetSpace()) == 512);
     CHECK(grid.GetChunkCount() == 0);
     CHECK_FALSE(grid.HasChunk(ChunkCoord{ 0, 0, 0 }));
     CHECK(grid.FindChunkData(ChunkCoord{ 0, 0, 0 }) == nullptr);
@@ -94,7 +94,7 @@ TEST_CASE("CreateChunk fills every cell with the initial value", "[core][dense-c
     CHECK(grid.HasChunk(ChunkCoord{ -1, 2, 0 }));
     CHECK(grid.FindChunkData(ChunkCoord{ -1, 2, 0 }) == data);
 
-    for (int32_t i = 0; i < grid.GetCellsPerChunk(); ++i)
+    for (int32_t i = 0; i < GetCellsPerChunk(grid.GetSpace()); ++i)
     {
         REQUIRE(data[i] == 0.25f);
     }
@@ -264,7 +264,7 @@ TEST_CASE("Material ids can be stored", "[core][dense-chunked-grid]")
     (void)terrain.CreateChunk(ChunkCoord{ 0, 0, -1 }, std::uint16_t{ 0 });
     terrain.Set(CellCoord{ 3, 4, -1 }, std::uint16_t{ 42 });
 
-    CHECK(terrain.GetCellsPerChunk() == 4096);
+    CHECK(GetCellsPerChunk(terrain.GetSpace()) == 4096);
     CHECK(terrain.Get(CellCoord{ 3, 4, -1 }) == 42);
     CHECK(terrain.Get(CellCoord{ 3, 4, -2 }) == 0);
 }
