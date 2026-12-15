@@ -50,7 +50,7 @@ Dependencies only go down: `FudoWorld` uses `FudoTerrain`, and both use `FudoCor
 ## Using it in Unreal Engine
 
 The plugin needs the core's sources inside its folder, so it does not build straight from this repository.
-[FudoSample](https://github.com/munimaru62o/FudoSample) is an Unreal Engine 5.9 project with a script that puts the two together.
+[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) is an Unreal Engine 5.9 project with a script that puts the two together.
 It is the easiest way to try Fudo. Only Windows (Win64) is supported for now.
 
 ## Building the core
