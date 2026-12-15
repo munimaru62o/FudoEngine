@@ -4,7 +4,7 @@
 #include "fudo/core/Coord.h"
 
 // Compiles Coord.h with the core settings (see tests/CMakeLists.txt).
-// Vec3's hidden friend operators are only compiled where they are used, so they are used here.
+// The hidden friend operators of Vec3 and Vec2 are only compiled where they are used, so they are used here.
 
 namespace fudo::core
 {
@@ -14,5 +14,8 @@ static_assert(CellCoord{ 1, 2, 3 } + CellCoord{ 1, -1, 0 } == CellCoord{ 2, 1, 3
 static_assert(ChunkCoord{ 1, 2, 3 } - ChunkCoord{ 1, -1, 0 } == ChunkCoord{ 0, 3, 3 });
 static_assert(WorldPos{ 0.5, 1.0, -2.0 } + WorldPos{ 0.5, 0.0, 2.0 } == WorldPos{ 1.0, 1.0, 0.0 });
 static_assert(CellCoord{} == CellCoord{ 0, 0, 0 });
+static_assert(ColumnCoord{ 1, 2 } + ColumnCoord{ -1, 1 } == ColumnCoord{ 0, 3 });
+static_assert(ColumnChunkCoord{ 1, 2 } - ColumnChunkCoord{ -1, 1 } == ColumnChunkCoord{ 2, 1 });
+static_assert(ColumnCoord{} == ColumnCoord{ 0, 0 });
 } // namespace
 } // namespace fudo::core

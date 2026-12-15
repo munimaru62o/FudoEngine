@@ -28,19 +28,22 @@ namespace fudo::core
  * }
  * @endcode
  *
- * @tparam T The value type of the cells.
+ * @tparam T         The value type of the cells.
+ * @tparam SpaceType The space of the grid: GridSpace, or ColumnSpace for a grid of columns.
  * @warning The view does not own the values. It is valid only as long as the array it points to,
  *          e.g. until a chunk of DenseChunkedGrid is removed or the grid is destroyed.
  */
-template <class T>
+template <class T, class SpaceType = GridSpace>
 class ChunkView
 {
   public:
     using ValueType = T;
+    using CellCoordType = typename SpaceType::CellCoordType;
+    using ChunkCoordType = typename SpaceType::ChunkCoordType;
 
   public:
     /** @param cells The chunk's GetCellsPerChunk(space) values, in the order of LocalToIndex. Must not be null. */
-    ChunkView(const GridSpace& space, const ChunkCoord& coord, const T* cells)
+    ChunkView(const SpaceType& space, const ChunkCoordType& coord, const T* cells)
         : Space(space)
         , Coord(coord)
         , Cells(cells)
@@ -52,9 +55,9 @@ class ChunkView
     // GetSpace() and GetCoord() return copies, so a reference bound to the result stays valid
     // even when the view is a temporary (e.g. FindChunkView(c)->GetSpace()). Both types are small.
 
-    [[nodiscard]] GridSpace GetSpace() const { return Space; }
+    [[nodiscard]] SpaceType GetSpace() const { return Space; }
 
-    [[nodiscard]] ChunkCoord GetCoord() const { return Coord; }
+    [[nodiscard]] ChunkCoordType GetCoord() const { return Coord; }
 
     /** The number of values that GetData() points to. */
     [[nodiscard]] int32_t GetCellCount() const { return GetCellsPerChunk(Space); }
@@ -68,7 +71,7 @@ class ChunkView
      *
      * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT in LocalToIndex.
      */
-    [[nodiscard]] const T& Get(const CellCoord& local) const { return Cells[LocalToIndex(Space, local)]; }
+    [[nodiscard]] const T& Get(const CellCoordType& local) const { return Cells[LocalToIndex(Space, local)]; }
 
     /**
      * The value at an index of the chunk's array (in the order of LocalToIndex), e.g. to visit every cell in order.
@@ -83,10 +86,10 @@ class ChunkView
     }
 
   private:
-    /** A copy, so the view does not depend on where the grid keeps its GridSpace. */
-    GridSpace Space;
+    /** A copy, so the view does not depend on where the grid keeps its space. */
+    SpaceType Space;
 
-    ChunkCoord Coord;
+    ChunkCoordType Coord;
     const T* Cells;
 };
 } // namespace fudo::core

@@ -35,7 +35,7 @@ void FillChunk(DenseChunkedGrid<float>& grid, const ChunkCoord& chunk)
 {
     float* data = grid.CreateChunk(chunk, 0.0f);
     const CellCoord origin = fudo::core::ChunkToCell(WaterSpace, chunk);
-    for (int32_t i = 0; i < grid.GetCellsPerChunk(); ++i)
+    for (int32_t i = 0; i < GetCellsPerChunk(grid.GetSpace()); ++i)
     {
         data[i] = CellValue(origin + fudo::core::IndexToLocal(WaterSpace, i));
     }
@@ -51,7 +51,7 @@ TEST_CASE("A chunk view reads the cells of its chunk", "[core][chunk-view]")
     const ChunkView<float> view = grid.GetChunkView(0);
     CHECK(view.GetCoord() == chunk);
     CHECK(view.GetSpace().ChunkShift == WaterSpace.ChunkShift);
-    CHECK(view.GetCellCount() == grid.GetCellsPerChunk());
+    CHECK(view.GetCellCount() == GetCellsPerChunk(grid.GetSpace()));
     CHECK(view.GetData() == grid.GetChunkData(0));
 
     // Every position inside the chunk gives the value of the matching cell of the grid
