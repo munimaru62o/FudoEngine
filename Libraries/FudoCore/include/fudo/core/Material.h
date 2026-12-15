@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,14 @@ using MaterialId = uint16_t;
  * Only this role is fixed. The host gives its name and properties (e.g. air, or vacuum in a game set in space).
  */
 inline constexpr MaterialId EmptyMaterialId = MaterialId{};
+
+/**
+ * The largest material ID.
+ *
+ * @note A host that keeps IDs in a wider type checks them against this (e.g. the UE adapter, since Blueprints have no uint16).
+ *       UE's ClampMax on such a property is a string, so it has to be kept in step by hand.
+ */
+inline constexpr MaterialId MaxMaterialId = std::numeric_limits<MaterialId>::max();
 
 /**
  * @struct MaterialDef

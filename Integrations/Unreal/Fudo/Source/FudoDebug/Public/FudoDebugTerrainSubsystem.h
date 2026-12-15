@@ -9,6 +9,7 @@
 #include "FudoDebugTerrainSubsystem.generated.h"
 
 class AFudoDebugTerrainView;
+class UFudoWorldSubsystem;
 
 /**
  * @class UFudoDebugTerrainSubsystem
@@ -48,6 +49,12 @@ class FUDODEBUG_API UFudoDebugTerrainSubsystem : public UTickableWorldSubsystem
 
   private:
     void HandleStepped();
+
+    /** Spawns the view and draws the current terrain with it. Leaves View null if the spawn fails. */
+    void CreateView(const UFudoWorldSubsystem& subsystem);
+
+    /** Destroys the view if there is one. */
+    void DestroyView();
 
   private:
     /** The view while the console variable is on, or null. */

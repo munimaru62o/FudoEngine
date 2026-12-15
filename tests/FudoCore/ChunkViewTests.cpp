@@ -63,6 +63,19 @@ TEST_CASE("A chunk view reads the cells of its chunk", "[core][chunk-view]")
     }
 }
 
+TEST_CASE("A chunk view reads a cell by an index of the chunk's array", "[core][chunk-view]")
+{
+    DenseChunkedGrid<float> grid(WaterSpace);
+    FillChunk(grid, ChunkCoord{ 2, -1, 0 });
+    const ChunkView<float> view = grid.GetChunkView(0);
+
+    // The index and the position inside the chunk give the same cell
+    for (int32_t i = 0; i < view.GetCellCount(); ++i)
+    {
+        REQUIRE(view.GetAt(i) == view.Get(fudo::core::IndexToLocal(WaterSpace, i)));
+    }
+}
+
 TEST_CASE("FindChunkView finds a chunk by its coordinate", "[core][chunk-view]")
 {
     DenseChunkedGrid<float> grid(WaterSpace);
@@ -132,6 +145,20 @@ TEST_CASE("A chunk view without values is caught by FUDO_ASSERT", "[core][chunk-
     const ChunkView<float> view(WaterSpace, ChunkCoord{ 0, 0, 0 }, nullptr);
     CHECK(spy.GetFailureCount() == 1);
     CHECK(view.GetData() == nullptr);
+}
+
+TEST_CASE("An index outside the chunk is caught by FUDO_ASSERT", "[core][chunk-view]")
+{
+    // The values around the view, so a read past either end stays inside this array
+    float cells[3] = {};
+    constexpr GridSpace OneCellChunks{ 1.0, 0 };
+    const ChunkView<float> view(OneCellChunks, ChunkCoord{ 0, 0, 0 }, &cells[1]);
+
+    const fudo::test::ScopedAssertSpy spy;
+    [[maybe_unused]] const float& below = view.GetAt(-1);
+    CHECK(spy.GetFailureCount() == 1);
+    [[maybe_unused]] const float& past = view.GetAt(view.GetCellCount());
+    CHECK(spy.GetFailureCount() == 2);
 }
 
 #endif

@@ -23,7 +23,8 @@ namespace fudo::core
  * @code
  * if (const std::optional<ChunkView<float>> view = grid.FindChunkView(chunk))
  * {
- *     const float value = view->Get(CellToLocal(view->GetSpace(), cell));
+ *     const float value = view->Get(CellToLocal(view->GetSpace(), cell));   // By a position inside the chunk
+ *     const float first = view->GetAt(0);                                     // By an index of the chunk's array
  * }
  * @endcode
  *
@@ -68,6 +69,18 @@ class ChunkView
      * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT in LocalToIndex.
      */
     [[nodiscard]] const T& Get(const CellCoord& local) const { return Cells[LocalToIndex(Space, local)]; }
+
+    /**
+     * The value at an index of the chunk's array (in the order of LocalToIndex), e.g. to visit every cell in order.
+     * IndexToLocal gives the cell's position inside the chunk.
+     *
+     * @warning An index outside [0, GetCellCount()) is a bug and is caught by FUDO_ASSERT.
+     */
+    [[nodiscard]] const T& GetAt(int32_t index) const
+    {
+        FUDO_ASSERT_MSG(index >= 0 && index < GetCellCount(), "the index is outside the chunk");
+        return Cells[index];
+    }
 
   private:
     /** A copy, so the view does not depend on where the grid keeps its GridSpace. */

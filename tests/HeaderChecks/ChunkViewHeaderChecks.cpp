@@ -23,6 +23,7 @@ static_assert(std::is_trivially_copyable_v<ChunkView<float>>);
 
 // Read-only: every access gives const values
 static_assert(std::is_same_v<decltype(std::declval<ChunkView<float>&>().Get(CellCoord{})), const float&>);
+static_assert(std::is_same_v<decltype(std::declval<ChunkView<float>&>().GetAt(0)), const float&>);
 static_assert(std::is_same_v<decltype(std::declval<ChunkView<float>&>().GetData()), const float*>);
 
 // Copies, so a reference bound to the result does not dangle when the view is a temporary

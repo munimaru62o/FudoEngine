@@ -94,7 +94,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
     TMap<int32, TArray<FTransform>> cubes;
     for (int32 index = 0; index < chunk.GetCellCount(); ++index)
     {
-        const fudo::core::MaterialId material = chunk.GetData()[index];
+        const fudo::core::MaterialId material = chunk.GetAt(index);
         if (material == fudo::core::EmptyMaterialId)
         {
             continue;
