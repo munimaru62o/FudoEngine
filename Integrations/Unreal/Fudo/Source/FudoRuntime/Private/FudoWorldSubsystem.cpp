@@ -14,6 +14,7 @@
 #include "FudoSettings.h"
 
 #include "fudo/core/CellBox.h"
+#include "fudo/core/CellTraversal.h"
 #include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
@@ -268,6 +269,38 @@ bool UFudoWorldSubsystem::BoxToCells(const FBox& Box, FIntVector& OutMin, FIntVe
     }
     OutMin = FudoConversion::FromFudoCell(cells->Min);
     OutMax = FudoConversion::FromFudoCell(cells->Max);
+    return true;
+}
+
+bool UFudoWorldSubsystem::TraceTerrain(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const
+{
+    OutHitCell = FIntVector::ZeroValue;
+    OutCellBefore = FIntVector::ZeroValue;
+    if (!FudoWorld.IsSet())
+    {
+        return false;
+    }
+    const fudo::terrain::Terrain& terrain = *FudoWorld->GetTerrain();
+
+    // The core only gives the cells on the segment. What counts as a hit is decided here
+    TOptional<fudo::core::CellCoord> hit;
+    TOptional<fudo::core::CellCoord> before;
+    const fudo::core::ValidationResult result = fudo::core::ForEachCellOnSegment(
+        terrain.GetSpace(), FudoConversion::ToFudo(Start), FudoConversion::ToFudo(End), [&terrain, &hit, &before](const fudo::core::CellCoord& cell) {
+        if (terrain.GetMaterial(cell) != fudo::core::EmptyMaterialId)
+        {
+            hit = cell;
+            return false;
+        }
+        before = cell;
+        return true;
+    });
+    if (result.HasError() || !hit.IsSet())
+    {
+        return false;
+    }
+    OutHitCell = FudoConversion::FromFudoCell(*hit);
+    OutCellBefore = FudoConversion::FromFudoCell(before.IsSet() ? *before : *hit);
     return true;
 }
 
