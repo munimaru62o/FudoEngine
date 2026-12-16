@@ -40,12 +40,13 @@ The only drawing Fudo has itself is a set of debug views.
 | Folder | Contents |
 |---|---|
 | `Libraries/FudoCore` | Coordinates, chunked grids, change tracking, command queue, materials |
+| `Libraries/FudoSim` | The simulations. For now, water flowing on the surface (not connected to the terrain yet) |
 | `Libraries/FudoTerrain` | The terrain and its edit commands |
 | `Libraries/FudoWorld` | The entry point for a host: creates the modules and advances them step by step |
 | `Integrations/Unreal/Fudo` | The Unreal Engine plugin |
 | `tests` | Tests of the core (Catch2) |
 
-Dependencies only go down: `FudoWorld` uses `FudoTerrain`, and both use `FudoCore`.
+Dependencies only go down: `FudoWorld` uses `FudoTerrain`, and all of them use `FudoCore`. `FudoSim` and `FudoTerrain` do not know each other.
 
 ## Using it in Unreal Engine
 
