@@ -6,14 +6,45 @@
 #include <memory>
 #include <span>
 
+#include "fudo/core/Coord.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
+#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterCommand.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/Api.h"
 
 namespace fudo::world
 {
+namespace rules
+{
+class WaterGroundUpdater;
+} // namespace rules
+
+/**
+ * @struct WaterAreaDesc
+ * @brief Where the water of a world is calculated.
+ *
+ * The area is a rectangle of water chunks, and all of them are created with the world,
+ * so the memory and the time of a step depend on the size of the area and not on how much water there is.
+ * Water does not flow out of the area, as if there were a wall around it.
+ *
+ * @note The default area is intentionally empty, so a WaterAreaDesc whose values were never set fails World::Create.
+ */
+struct WaterAreaDesc
+{
+    /** The first and last chunks of the area, both included, in the chunks of sim::WaterDesc::Space. */
+    core::ColumnChunkCoord MinChunk{ 0, 0 };
+    core::ColumnChunkCoord MaxChunk{ -1, -1 };
+
+    /**
+     * The lowest height of the ground (m), within sim::MaxGroundHeight.
+     * It is the ground where the terrain has nothing solid above this height, e.g. where nothing was placed or everything was dug away.
+     */
+    float FloorHeight = 0.0f;
+};
+
 /**
  * @struct WorldDesc
  * @brief The settings of a world.
@@ -34,6 +65,16 @@ struct WorldDesc
 
     /** The terrain, or nullptr for a world without terrain. */
     const terrain::TerrainDesc* Terrain = nullptr;
+
+    /**
+     * The water on the surface, or nullptr for a world without water.
+     * With a terrain too, the terrain is the ground of the water, and Space.CellSize must not be smaller than the terrain's.
+     * The same size is best: with larger columns, a ditch narrower than a column may carry no water.
+     */
+    const sim::WaterDesc* Water = nullptr;
+
+    /** Only used if Water is given. */
+    WaterAreaDesc WaterArea;
 };
 
 // Only the functions implemented in the .cpp file are exported, not the whole class:
@@ -48,10 +89,12 @@ struct WorldDesc
  * and is the only way for the host to edit it.
  *
  * - Modules are optional. A module whose desc is not given is not created (e.g. a world without terrain).
- * - Edits go through the world (EnqueueTerrainEdit), so they are checked in one place
+ * - The modules do not know each other. The world passes the changes of one to another if it has both
+ *   (e.g. the shape of the terrain to the water, so water flows into a hole that was dug).
+ * - Edits go through the world (EnqueueTerrainEdit, EnqueueAddWater), so they are checked in one place
  *   (e.g. that a material is registered) before they are queued.
- *   The modules are given out read-only (GetTerrain returns a const pointer).
- * - Each module is kept at a fixed address, so a pointer from GetTerrain stays valid when the world is moved
+ *   The modules are given out read-only (GetTerrain and GetWater return const pointers).
+ * - Each module is kept at a fixed address, so a pointer to a module stays valid when the world is moved
  *   (e.g. out of the Result that Create returns): the module moves to the destination with the world.
  *
  * Usage:
@@ -77,26 +120,35 @@ class World
   public:
     /**
      * Registers the materials and creates the modules that desc asks for.
-     * Fails with the first error found: the error of MaterialRegistry::Create / Register or of a module's Create.
+     * Fails with the first error found: the error of MaterialRegistry::Create / Register or of a module's Create,
+     * or ErrorCode::InvalidArgument if WaterArea is empty or outside the range of the coordinates,
+     * if its FloorHeight is outside the limit, or if the water is finer than the terrain.
      */
     [[nodiscard]] FUDO_WORLD_API static core::Result<World> Create(const WorldDesc& desc);
 
   public:
     // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
+    // Defined in the .cpp file, where rules::WaterGroundUpdater is a complete type.
     World(const World&) = delete;
-    World(World&&) noexcept = default;
-    ~World() = default;
+    FUDO_WORLD_API World(World&&) noexcept;
+    FUDO_WORLD_API ~World();
 
   private:
-    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule);
+    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
+        std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater);
 
   public:
     // Move assignment releases the modules the destination had.
     World& operator=(const World&) = delete;
-    World& operator=(World&&) noexcept = default;
+    FUDO_WORLD_API World& operator=(World&&) noexcept;
 
   public:
-    /** Advances the world by one fixed time step. For now this only applies the queued edits. */
+    /**
+     * Advances the world by one fixed time step:
+     * applies the queued terrain edits, gives the new shape of the terrain to the water, then advances the water.
+     *
+     * @note The water advances by sim::WaterDesc::StepSeconds, so the host calls Step once per that time.
+     */
     FUDO_WORLD_API void Step();
 
     // --- Editing ---
@@ -108,6 +160,13 @@ class World
      * or if it fills an empty box (Min above Max on an axis). Nothing is queued then.
      */
     [[nodiscard]] FUDO_WORLD_API core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
+
+    /**
+     * Queues water to add at the next Step, after the terrain edits of that step.
+     * Fails with ErrorCode::InvalidArgument if the world has no water, or with the error of sim::Water::Enqueue
+     * (e.g. ErrorCode::OutOfRange for a position outside the area of the water). Nothing is queued then.
+     */
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult EnqueueAddWater(const sim::AddWaterCommand& command);
 
     // --- Reading ---
 
@@ -123,10 +182,25 @@ class World
      */
     [[nodiscard]] const terrain::Terrain* GetTerrain() const { return Terrain.get(); }
 
+    /**
+     * The water, or nullptr if the world has none.
+     *
+     * @warning The pointer is valid as long as one from GetTerrain.
+     */
+    [[nodiscard]] const sim::Water* GetWater() const { return Water.get(); }
+
   private:
     core::MaterialRegistry Materials;
 
     /** On the heap, so its address does not change when the world is moved. nullptr if the world has no terrain. */
     std::unique_ptr<terrain::Terrain> Terrain;
+
+    /** On the heap for the same reason. nullptr if the world has no water. */
+    std::unique_ptr<sim::Water> Water;
+
+    // The coupling rules. Each is nullptr unless the world has both of its modules.
+
+    /** Keeps the ground of the water in step with the terrain. */
+    std::unique_ptr<rules::WaterGroundUpdater> WaterGroundUpdater;
 };
 } // namespace fudo::world

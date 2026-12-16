@@ -346,6 +346,11 @@ float Water::GetDepth(const core::ColumnCoord& column) const
     return depth != nullptr ? *depth : 0.0f;
 }
 
+const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
+{
+    return Grounds.TryGet(column);
+}
+
 bool Water::IsUnderwater(const core::WorldPos& pos) const
 {
     const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);

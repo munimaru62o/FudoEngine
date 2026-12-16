@@ -8,7 +8,7 @@ or rain wears down the terrain until a river changes its course.
 The name is the Japanese word *fūdo* (風土), the climate and land of a place, written with the characters for wind and earth.
 
 > **Status: early development.** This is a personal project for learning and for working out the design.
-> Only the terrain works so far, and no simulation has been written yet.
+> Terrain and surface water work in the core so far. The water is not available in the Unreal plugin yet.
 > The API changes without notice, and there are no releases.
 
 ## What it is
@@ -25,11 +25,12 @@ The only drawing Fudo has itself is a set of debug views.
 - Edits queued as commands (one cell or a box of cells) and applied at fixed time steps
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment
+- Water that flows on the surface, and follows the terrain as it is dug or built up
 - Unreal: a world subsystem usable from C++ and Blueprint, and a debug view that shows the cells as cubes
 
 ## Planned
 
-1. Water that reacts to changes in the terrain
+1. Water in the Unreal plugin, with a debug view
 2. Capturing the shape of an Unreal scene, so the simulations work in ordinary levels
 3. Heat
 4. Wind and fire
@@ -40,13 +41,13 @@ The only drawing Fudo has itself is a set of debug views.
 | Folder | Contents |
 |---|---|
 | `Libraries/FudoCore` | Coordinates, chunked grids, change tracking, command queue, materials |
-| `Libraries/FudoSim` | The simulations. For now, water flowing on the surface (not connected to the terrain yet) |
+| `Libraries/FudoSim` | The simulations. For now, water flowing on the surface |
 | `Libraries/FudoTerrain` | The terrain and its edit commands |
-| `Libraries/FudoWorld` | The entry point for a host: creates the modules and advances them step by step |
+| `Libraries/FudoWorld` | The entry point for a host: creates the modules, advances them step by step, and passes changes between them |
 | `Integrations/Unreal/Fudo` | The Unreal Engine plugin |
 | `tests` | Tests of the core (Catch2) |
 
-Dependencies only go down: `FudoWorld` uses `FudoTerrain`, and all of them use `FudoCore`. `FudoSim` and `FudoTerrain` do not know each other.
+Dependencies only go down: `FudoWorld` uses `FudoSim` and `FudoTerrain`, and all of them use `FudoCore`. `FudoSim` and `FudoTerrain` do not know each other.
 
 ## Using it in Unreal Engine
 

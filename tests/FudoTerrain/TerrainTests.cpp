@@ -23,10 +23,13 @@ using fudo::core::CellCoord;
 using fudo::core::ChangeReadResult;
 using fudo::core::ChunkChangeKind;
 using fudo::core::ChunkCoord;
+using fudo::core::ColumnCoord;
 using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
+using fudo::core::MaterialDef;
 using fudo::core::MaterialId;
+using fudo::core::MaterialRegistry;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
@@ -42,12 +45,23 @@ constexpr TerrainDesc ValidDesc{ TerrainSpace, MaxTrackedChunks };
 
 constexpr MaterialId Stone = 1;
 constexpr MaterialId Sand = 2;
+constexpr MaterialId Leaves = 3; // Not solid
 
 Terrain MakeTerrain()
 {
     fudo::core::Result<Terrain> terrain = Terrain::Create(ValidDesc);
     REQUIRE(terrain.HasValue());
     return std::move(*terrain);
+}
+
+MaterialRegistry MakeMaterials()
+{
+    fudo::core::Result<MaterialRegistry> materials = MaterialRegistry::Create(MaterialDef{ EmptyMaterialId, "Air", false });
+    REQUIRE(materials.HasValue());
+    REQUIRE(materials->Register(MaterialDef{ Stone, "Stone", true }).IsSuccess());
+    REQUIRE(materials->Register(MaterialDef{ Sand, "Sand", true }).IsSuccess());
+    REQUIRE(materials->Register(MaterialDef{ Leaves, "Leaves", false }).IsSuccess());
+    return std::move(*materials);
 }
 
 void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
@@ -428,4 +442,51 @@ TEST_CASE("Box fills and cell edits are applied in the order they were queued", 
     CHECK(terrain.GetMaterial(before) == Stone);
     CHECK(terrain.GetMaterial(after) == Sand);
     CHECK(terrain.GetMaterial(CellCoord{ 0, 0, 0 }) == Stone);
+}
+
+TEST_CASE("The ground is the top of the highest solid cell of a column", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+    const ColumnCoord column{ -3, 5 };
+    const auto setCell = [&](int32_t z, MaterialId material) { SetAndApply(terrain, CellCoord{ column.X, column.Y, z }, material); };
+
+    CHECK_FALSE(terrain.FindGroundHeight(column, materials).has_value());
+
+    // Chunks created in no particular order of height, with gaps between them
+    setCell(1, Stone);
+    CHECK(terrain.FindGroundHeight(column, materials) == 2 * TerrainSpace.CellSize);
+    setCell(-50, Sand);
+    CHECK(terrain.FindGroundHeight(column, materials) == 2 * TerrainSpace.CellSize);
+    setCell(100, Stone);
+    CHECK(terrain.FindGroundHeight(column, materials) == 101 * TerrainSpace.CellSize);
+    setCell(30, Stone);
+    CHECK(terrain.FindGroundHeight(column, materials) == 101 * TerrainSpace.CellSize);
+
+    // The next columns are not affected, in the same chunk or another
+    CHECK_FALSE(terrain.FindGroundHeight(ColumnCoord{ column.X + 1, column.Y }, materials).has_value());
+    CHECK_FALSE(terrain.FindGroundHeight(ColumnCoord{ column.X, column.Y - 2 }, materials).has_value());
+
+    // Digging below the ground (a tunnel) changes nothing. A material that is not solid is not ground.
+    setCell(30, EmptyMaterialId);
+    CHECK(terrain.FindGroundHeight(column, materials) == 101 * TerrainSpace.CellSize);
+    setCell(100, Leaves);
+    CHECK(terrain.FindGroundHeight(column, materials) == 2 * TerrainSpace.CellSize);
+    setCell(1, EmptyMaterialId);
+    CHECK(terrain.FindGroundHeight(column, materials) == -49 * TerrainSpace.CellSize);
+    setCell(-50, EmptyMaterialId);
+    CHECK_FALSE(terrain.FindGroundHeight(column, materials).has_value());
+}
+
+TEST_CASE("The ground can be at the smallest and largest cell coordinates", "[terrain]")
+{
+    constexpr int32_t First = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Last = std::numeric_limits<int32_t>::max();
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+
+    SetAndApply(terrain, CellCoord{ First, Last, First }, Stone);
+    CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(First) + 1.0) * TerrainSpace.CellSize);
+    SetAndApply(terrain, CellCoord{ First, Last, Last }, Stone);
+    CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(Last) + 1.0) * TerrainSpace.CellSize);
 }
