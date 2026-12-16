@@ -20,6 +20,13 @@ namespace
 /** True when CellToLocal accepts a C (checked without a compile error, through a concept). */
 template <class C>
 concept AcceptedByCellToLocal = requires(const GridSpace& space, const C& coord) { CellToLocal(space, coord); };
+
+/** True when Dot and Cross accept two C. */
+template <class C>
+concept HasProducts = requires(const C& coord) {
+    Dot(coord, coord);
+    Cross(coord, coord);
+};
 } // namespace
 
 TEST_CASE("Coordinate types have the documented component types", "[core][coord]")
@@ -66,4 +73,23 @@ TEST_CASE("Coordinates add and subtract per component", "[core][coord]")
     const ChunkCoord chunk{ -1, 0, 1 };
     CHECK(chunk + ChunkCoord{ 1, 1, 1 } == ChunkCoord{ 0, 1, 2 });
     CHECK(chunk - ChunkCoord{ 1, 1, 1 } == ChunkCoord{ -2, -1, 0 });
+}
+
+TEST_CASE("Positions have a dot and a cross product", "[core][coord]")
+{
+    const WorldPos x{ 1.0, 0.0, 0.0 };
+    const WorldPos y{ 0.0, 1.0, 0.0 };
+    const WorldPos z{ 0.0, 0.0, 1.0 };
+    CHECK(Cross(x, y) == z);
+    CHECK(Cross(y, z) == x);
+    CHECK(Cross(z, x) == y);
+    CHECK(Cross(y, x) == WorldPos{ 0.0, 0.0, -1.0 });
+
+    const WorldPos a{ 1.0, 2.0, 3.0 };
+    const WorldPos b{ 4.0, -5.0, 6.0 };
+    CHECK(Dot(a, b) == 12.0);
+    CHECK(Cross(a, b) == WorldPos{ 27.0, 6.0, -13.0 });
+
+    STATIC_REQUIRE(HasProducts<WorldPos>);
+    STATIC_REQUIRE_FALSE(HasProducts<CellCoord>);
 }

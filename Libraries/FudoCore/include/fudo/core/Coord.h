@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -49,6 +50,22 @@ struct Vec3
     T Y = T{};
     T Z = T{};
 };
+
+// Only for floating-point components: the products of int32_t coordinates overflow easily
+
+/** The dot product. With a vector of length 1, it is how far the other one goes in its direction. */
+template <class Tag, std::floating_point T>
+[[nodiscard]] constexpr T Dot(const Vec3<Tag, T>& a, const Vec3<Tag, T>& b)
+{
+    return a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+}
+
+/** The cross product: at a right angle to both, and as long as the area of the parallelogram they span. */
+template <class Tag, std::floating_point T>
+[[nodiscard]] constexpr Vec3<Tag, T> Cross(const Vec3<Tag, T>& a, const Vec3<Tag, T>& b)
+{
+    return Vec3<Tag, T>{ a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X };
+}
 
 /**
  * @struct Vec2
