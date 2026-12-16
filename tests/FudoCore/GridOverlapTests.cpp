@@ -105,3 +105,16 @@ TEST_CASE("GetColumnChunksOver works at the smallest and largest cell coordinate
     CHECK(box.Min == ColumnChunkCoord{ Lowest, Highest - 15 });
     CHECK(box.Max == ColumnChunkCoord{ Lowest + 15, Highest });
 }
+
+TEST_CASE("GetColumnChunksOver works for sizes whose ratio is infinite in double", "[core][grid-overlap]")
+{
+    const GridSpace cells{ 0x1p-1000, 0 };
+    const ColumnSpace columns{ 0x1p992, 0 };
+    REQUIRE(Validate(cells).IsSuccess());
+    REQUIRE(Validate(columns).IsSuccess());
+
+    // Every cell below 0 is in the chunk before 0, however small it is
+    const ColumnChunkBox box = GetColumnChunksOver(cells, ChunkCoord{ -5, 5, 0 }, columns);
+    CHECK(box.Min == ColumnChunkCoord{ -1, 0 });
+    CHECK(box.Max == ColumnChunkCoord{ -1, 0 });
+}

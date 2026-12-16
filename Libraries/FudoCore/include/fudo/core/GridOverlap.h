@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <cmath>
 #include <cstdint>
 
 #include "fudo/core/Assert.h"
@@ -77,12 +76,15 @@ struct ColumnChunkBox
 [[nodiscard]] inline ColumnChunkBox GetColumnChunksOver(const GridSpace& gridSpace, const ChunkCoord& chunk, const ColumnSpace& columnSpace)
 {
     FUDO_ASSERT_MSG(columnSpace.CellSize >= gridSpace.CellSize, "the columns must not be smaller than the cells");
-    // Exact in double, since every size is a power of two
+    // Exact in double, since every size is a power of two. Infinite for extreme sizes, which toChunk handles
     const double cellsPerColumnChunk = columnSpace.CellSize / gridSpace.CellSize * GetChunkSizeInCells(columnSpace);
     const CellCoord firstCell = ChunkToCell(gridSpace, chunk);
     const double lastLocal = GetChunkSizeInCells(gridSpace) - 1.0;
     // The columns are not smaller than the cells, so their chunks fit in int32_t like the cells
-    const auto toChunk = [cellsPerColumnChunk](double cell) { return static_cast<int32_t>(std::floor(cell / cellsPerColumnChunk)); };
+    const auto toChunk = [cellsPerColumnChunk](double cell) {
+        // Not a plain floor: with an infinite size, a negative cell divided by it is -0.0, but its chunk is -1
+        return static_cast<int32_t>(detail::WorldAxisToCellUnchecked(cell, cellsPerColumnChunk));
+    };
     return ColumnChunkBox{
         ColumnChunkCoord{ toChunk(firstCell.X), toChunk(firstCell.Y) },
         ColumnChunkCoord{ toChunk(firstCell.X + lastLocal), toChunk(firstCell.Y + lastLocal) },
