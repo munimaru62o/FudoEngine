@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -67,11 +68,6 @@ std::vector<float> MakeGround(const ColumnSpace& space, const ColumnChunkCoord& 
     return heights;
 }
 
-int32_t GetCount(const std::vector<float>& heights)
-{
-    return static_cast<int32_t>(heights.size());
-}
-
 /** The chunks of the test area. */
 std::vector<ColumnChunkCoord> GetAreaChunks(const ColumnSpace& space)
 {
@@ -101,7 +97,7 @@ Water MakeArea(const WaterDesc& desc, Fn&& groundAt, bool reverseChunks = false)
     for (const ColumnChunkCoord& chunk : chunks)
     {
         const std::vector<float> ground = MakeGround(desc.Space, chunk, groundAt);
-        REQUIRE(water.CreateChunk(chunk, ground.data(), GetCount(ground)).IsSuccess());
+        REQUIRE(water.CreateChunk(chunk, ground).IsSuccess());
     }
     return water;
 }
@@ -329,12 +325,12 @@ TEST_CASE("Water flows into a chunk that is added later", "[sim][water]")
 {
     Water water = MakeWater(ValidDesc);
     const std::vector<float> ground(static_cast<std::size_t>(GetCellsPerChunk(ValidDesc.Space)), 0.0f);
-    REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, ground.data(), GetCount(ground)).IsSuccess());
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, ground).IsSuccess());
     Add(water, ColumnCoord{ 0, 0 }, 16.0f);
     Steps(water, 1000);
     CHECK(water.GetDepth(ColumnCoord{ -1, 0 }) == 0.0f);
 
-    REQUIRE(water.CreateChunk(ColumnChunkCoord{ -1, 0 }, ground.data(), GetCount(ground)).IsSuccess());
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ -1, 0 }, ground).IsSuccess());
     Steps(water, 2000);
     CHECK(water.GetDepth(ColumnCoord{ -1, 0 }) == Approx(0.5f).margin(0.001));
     CHECK(water.GetDepth(ColumnCoord{ 3, 3 }) == Approx(0.5f).margin(0.001));
@@ -352,7 +348,7 @@ TEST_CASE("Water flows into ground that is dug out", "[sim][water]")
     // Open the wall in one chunk
     const ColumnChunkCoord dug{ 0, 0 };
     const std::vector<float> ground = MakeGround(space, dug, FlatGround);
-    REQUIRE(water.SetGroundHeights(dug, ground.data(), GetCount(ground)).IsSuccess());
+    REQUIRE(water.SetGroundHeights(dug, ground).IsSuccess());
     Steps(water, 2000);
     CHECK(water.GetDepth(ColumnCoord{ 5, 1 }) > 0.1f);
     CHECK(GetTotalDepth(water) == Approx(128.0).epsilon(VolumeTolerance));
@@ -363,8 +359,8 @@ TEST_CASE("Added water appears at the next step", "[sim][water]")
     WaterDesc desc = ValidDesc;
     desc.Space = ColumnSpace{ 2.0, 0 }; // One column of 4 m^2, so nothing can flow away
     Water water = MakeWater(desc);
-    const float ground = 10.0f;
-    REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, &ground, 1).IsSuccess());
+    const float ground[] = { 10.0f };
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, ground).IsSuccess());
 
     REQUIRE(water.Enqueue(AddWaterCommand{ WorldPos{ 0.5, 1.5, -100.0 }, 2.0f }).IsSuccess());
     CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
@@ -388,21 +384,20 @@ TEST_CASE("Wrong input is rejected and changes nothing", "[sim][water]")
     Water water = MakeWater(ValidDesc);
     const ColumnChunkCoord chunk{ 0, 0 };
     std::vector<float> ground(static_cast<std::size_t>(GetCellsPerChunk(ValidDesc.Space)), 0.0f);
-    const int32_t count = GetCount(ground);
 
-    CHECK(water.SetGroundHeights(chunk, ground.data(), count).GetError().Code == ErrorCode::OutOfRange);
-    CHECK(water.CreateChunk(chunk, ground.data(), count - 1).GetError().Code == ErrorCode::InvalidArgument);
-    CHECK(water.CreateChunk(chunk, nullptr, count).GetError().Code == ErrorCode::InvalidArgument);
-    REQUIRE(water.CreateChunk(chunk, ground.data(), count).IsSuccess());
-    CHECK(water.CreateChunk(chunk, ground.data(), count).GetError().Code == ErrorCode::AlreadyExists);
+    CHECK(water.SetGroundHeights(chunk, ground).GetError().Code == ErrorCode::OutOfRange);
+    CHECK(water.CreateChunk(chunk, std::span(ground).first(ground.size() - 1)).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.CreateChunk(chunk, {}).GetError().Code == ErrorCode::InvalidArgument);
+    REQUIRE(water.CreateChunk(chunk, ground).IsSuccess());
+    CHECK(water.CreateChunk(chunk, ground).GetError().Code == ErrorCode::AlreadyExists);
 
     const float tooHigh = std::nextafter(MaxGroundHeight, std::numeric_limits<float>::infinity());
     const float badHeight = GENERATE_COPY(
         tooHigh, -tooHigh, std::numeric_limits<float>::max(), std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN());
     CAPTURE(badHeight);
     ground.back() = badHeight;
-    CHECK(water.CreateChunk(ColumnChunkCoord{ 1, 0 }, ground.data(), count).GetError().Code == ErrorCode::InvalidArgument);
-    CHECK(water.SetGroundHeights(chunk, ground.data(), count).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.CreateChunk(ColumnChunkCoord{ 1, 0 }, ground).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.SetGroundHeights(chunk, ground).GetError().Code == ErrorCode::InvalidArgument);
 
     const WorldPos inside{ 0.5, 0.5, 0.0 };
     const float tooMuch = std::nextafter(MaxAddedDepth, std::numeric_limits<float>::infinity()); // On a column of 1 m^2
@@ -444,9 +439,9 @@ TEST_CASE("Chunks at the ends of the range of chunk coordinates have no neighbor
     WaterDesc desc = ValidDesc;
     desc.Space.ChunkShift = 0;
     Water water = MakeWater(desc);
-    const float ground = 0.0f;
+    const float ground[] = { 0.0f };
     const int32_t end = GENERATE(std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max());
-    REQUIRE(water.CreateChunk(ColumnChunkCoord{ end, end }, &ground, 1).IsSuccess());
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ end, end }, ground).IsSuccess());
     Add(water, ColumnCoord{ end, end }, 1.0f);
     Steps(water, 10);
     CHECK(water.GetDepth(ColumnCoord{ end, end }) == 1.0f);

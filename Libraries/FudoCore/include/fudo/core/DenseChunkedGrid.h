@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -56,7 +57,7 @@ class DenseChunkedGrid
 {
     // Cell values are plain data, so a chunk can be copied as raw memory (e.g. to save it or upload it).
     static_assert(std::is_trivially_copyable_v<T>, "DenseChunkedGrid<T>: T must be trivially copyable");
-    // std::vector<bool> packs bits and cannot give a bool* to a chunk's cells. Use std::uint8_t instead.
+    // std::vector<bool> packs bits and cannot give a span of bool over a chunk's cells. Use std::uint8_t instead.
     static_assert(!std::is_same_v<T, bool>, "DenseChunkedGrid<T>: use std::uint8_t instead of bool");
 
   public:
@@ -75,9 +76,9 @@ class DenseChunkedGrid
         std::vector<T> Cells;
     };
 
-    /** T* for a grid, const T* for a const grid. */
+    /** T for a grid, const T for a const grid. */
     template <class Self>
-    using DataPointer = std::conditional_t<std::is_const_v<Self>, const T*, T*>;
+    using ValueOf = std::conditional_t<std::is_const_v<Self>, const T, T>;
 
   public:
     /** @param space Must have passed Validate(). */
@@ -109,25 +110,25 @@ class DenseChunkedGrid
     [[nodiscard]] bool HasChunk(const ChunkCoordType& chunk) const { return Lookup.contains(chunk); }
 
     /**
-     * Creates a chunk with every cell set to initialValue and returns its array (GetCellsPerChunk(GetSpace()) values).
+     * Creates a chunk with every cell set to initialValue and returns its values (as FindChunkData does).
      *
      * @warning Creating a chunk that already exists is a bug (asserts). The existing chunk is then returned unchanged.
      */
-    T* CreateChunk(const ChunkCoordType& chunk, const T& initialValue)
+    std::span<T> CreateChunk(const ChunkCoordType& chunk, const T& initialValue)
     {
         const auto [it, inserted] = Lookup.try_emplace(chunk, GetChunkCount());
         FUDO_ASSERT_MSG(inserted, "the chunk already exists");
         if (!inserted)
         {
-            return Chunks[static_cast<std::size_t>(it->second)].Cells.data();
+            return Chunks[static_cast<std::size_t>(it->second)].Cells;
         }
         Chunks.push_back(Chunk{ chunk, std::vector<T>(static_cast<std::size_t>(GetCellsPerChunk(Space)), initialValue) });
-        return Chunks.back().Cells.data();
+        return Chunks.back().Cells;
     }
 
     /**
      * Removes a chunk.
-     * Pointers to other chunks' arrays stay valid (the arrays themselves are not moved).
+     * The spans of other chunks stay valid (the arrays themselves are not moved).
      *
      * @note The last chunk moves into the removed chunk's place, so the order of GetChunkCoord(i) changes.
      * @warning Removing a chunk that does not exist is a bug (asserts). Nothing is changed then.
@@ -152,26 +153,27 @@ class DenseChunkedGrid
     }
 
     /**
-     * A chunk's array (GetCellsPerChunk(GetSpace()) values, in the order of LocalToIndex), or nullptr if the chunk does not exist.
+     * A chunk's values (GetCellsPerChunk(GetSpace()) of them, in the order of LocalToIndex).
+     * Empty if the chunk does not exist. A chunk that exists is never empty.
      *
      * @warning Valid only until the chunk is removed or the grid is destroyed.
      */
-    [[nodiscard]] T* FindChunkData(const ChunkCoordType& chunk) { return FindChunkDataImpl(*this, chunk); }
-    [[nodiscard]] const T* FindChunkData(const ChunkCoordType& chunk) const { return FindChunkDataImpl(*this, chunk); }
+    [[nodiscard]] std::span<T> FindChunkData(const ChunkCoordType& chunk) { return FindChunkDataImpl(*this, chunk); }
+    [[nodiscard]] std::span<const T> FindChunkData(const ChunkCoordType& chunk) const { return FindChunkDataImpl(*this, chunk); }
 
     // The i-th chunk, for visiting every chunk (see the order in the class description)
 
     [[nodiscard]] ChunkCoordType GetChunkCoord(int32_t index) const { return GetChunkImpl(*this, index).Coord; }
-    [[nodiscard]] T* GetChunkData(int32_t index) { return GetChunkImpl(*this, index).Cells.data(); }
-    [[nodiscard]] const T* GetChunkData(int32_t index) const { return GetChunkImpl(*this, index).Cells.data(); }
+    [[nodiscard]] std::span<T> GetChunkData(int32_t index) { return GetChunkImpl(*this, index).Cells; }
+    [[nodiscard]] std::span<const T> GetChunkData(int32_t index) const { return GetChunkImpl(*this, index).Cells; }
 
     // --- Read-only views (see ChunkView.h). Valid as long as the chunk's array (see FindChunkData). ---
 
     /** A view of a chunk, or std::nullopt if the chunk does not exist. */
     [[nodiscard]] std::optional<ChunkView<T, SpaceType>> FindChunkView(const ChunkCoordType& chunk) const
     {
-        const T* data = FindChunkData(chunk);
-        if (data == nullptr)
+        const std::span<const T> data = FindChunkData(chunk);
+        if (data.empty())
         {
             return std::nullopt;
         }
@@ -182,7 +184,7 @@ class DenseChunkedGrid
     [[nodiscard]] ChunkView<T, SpaceType> GetChunkView(int32_t index) const
     {
         const Chunk& chunk = GetChunkImpl(*this, index);
-        return ChunkView<T, SpaceType>(Space, chunk.Coord, chunk.Cells.data());
+        return ChunkView<T, SpaceType>(Space, chunk.Coord, chunk.Cells);
     }
 
     // --- Cells ---
@@ -222,7 +224,7 @@ class DenseChunkedGrid
   private:
     // The const and non-const versions of a public function share one implementation below.
     // Self is DenseChunkedGrid or const DenseChunkedGrid, and the return type follows it
-    // (Chunk& / T* or const Chunk& / const T*, see DataPointer), so no const_cast is needed.
+    // (Chunk& / T or const Chunk& / const T, see ValueOf), so no const_cast is needed.
     // (C++23's explicit object parameter, `this auto& self`, does the same, but the core targets C++20.)
 
     template <class Self>
@@ -233,25 +235,25 @@ class DenseChunkedGrid
     }
 
     template <class Self>
-    [[nodiscard]] static DataPointer<Self> FindChunkDataImpl(Self& self, const ChunkCoordType& chunk)
+    [[nodiscard]] static std::span<ValueOf<Self>> FindChunkDataImpl(Self& self, const ChunkCoordType& chunk)
     {
         const auto it = self.Lookup.find(chunk);
         if (it == self.Lookup.end())
         {
-            return nullptr;
+            return {};
         }
-        return self.Chunks[static_cast<std::size_t>(it->second)].Cells.data();
+        return self.Chunks[static_cast<std::size_t>(it->second)].Cells;
     }
 
     template <class Self>
-    [[nodiscard]] static DataPointer<Self> TryGetImpl(Self& self, const CellCoordType& cell)
+    [[nodiscard]] static ValueOf<Self>* TryGetImpl(Self& self, const CellCoordType& cell)
     {
-        const DataPointer<Self> data = FindChunkDataImpl(self, CellToChunk(self.Space, cell));
-        if (data == nullptr)
+        const std::span<ValueOf<Self>> data = FindChunkDataImpl(self, CellToChunk(self.Space, cell));
+        if (data.empty())
         {
             return nullptr;
         }
-        return data + LocalToIndex(self.Space, CellToLocal(self.Space, cell));
+        return &data[static_cast<std::size_t>(LocalToIndex(self.Space, CellToLocal(self.Space, cell)))];
     }
 
   private:

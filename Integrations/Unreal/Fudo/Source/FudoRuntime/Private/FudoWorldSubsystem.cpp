@@ -315,8 +315,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
 
     fudo::world::WorldDesc desc;
     desc.EmptyMaterial = materials.EmptyMaterial;
-    desc.Materials = materials.Materials.data();
-    desc.MaterialCount = static_cast<int32>(materials.Materials.size());
+    desc.Materials = materials.Materials;
     desc.Terrain = &terrain;
 
     fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(desc);
@@ -335,7 +334,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     UE_LOG(LogFudo,
         Log,
         TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d steps per second"),
-        desc.MaterialCount + 1,
+        static_cast<int32>(desc.Materials.size()) + 1,
         terrain.Space.CellSize,
         settings->StepsPerSecond);
 }

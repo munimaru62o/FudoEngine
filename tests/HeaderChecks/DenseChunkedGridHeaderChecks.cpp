@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -28,10 +29,10 @@ static_assert(!std::is_copy_assignable_v<DenseChunkedGrid<float>>);
 using Grid = DenseChunkedGrid<float>;
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().TryGet(CellCoord{})), float*>);
 static_assert(std::is_same_v<decltype(std::declval<const Grid&>().TryGet(CellCoord{})), const float*>);
-static_assert(std::is_same_v<decltype(std::declval<Grid&>().FindChunkData(ChunkCoord{})), float*>);
-static_assert(std::is_same_v<decltype(std::declval<const Grid&>().FindChunkData(ChunkCoord{})), const float*>);
-static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkData(0)), float*>);
-static_assert(std::is_same_v<decltype(std::declval<const Grid&>().GetChunkData(0)), const float*>);
+static_assert(std::is_same_v<decltype(std::declval<Grid&>().FindChunkData(ChunkCoord{})), std::span<float>>);
+static_assert(std::is_same_v<decltype(std::declval<const Grid&>().FindChunkData(ChunkCoord{})), std::span<const float>>);
+static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkData(0)), std::span<float>>);
+static_assert(std::is_same_v<decltype(std::declval<const Grid&>().GetChunkData(0)), std::span<const float>>);
 
 // Views are read-only, and a missing chunk is std::nullopt
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkView(0)), ChunkView<float>>);
