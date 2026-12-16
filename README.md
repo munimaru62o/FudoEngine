@@ -8,7 +8,7 @@ or rain wears down the terrain until a river changes its course.
 The name is the Japanese word *fūdo* (風土), the climate and land of a place, written with the characters for wind and earth.
 
 > **Status: early development.** This is a personal project for learning and for working out the design.
-> Terrain and surface water work in the core so far. The water is not available in the Unreal plugin yet.
+> Terrain and surface water work so far, in the core and in the Unreal plugin.
 > The API changes without notice, and there are no releases.
 
 ## What it is
@@ -26,15 +26,14 @@ The only drawing Fudo has itself is a set of debug views.
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment
 - Water that flows on the surface, and follows the terrain as it is dug or built up
-- Unreal: a world subsystem usable from C++ and Blueprint, and a debug view that shows the cells as cubes
+- Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes
 
 ## Planned
 
-1. Water in the Unreal plugin, with a debug view
-2. Capturing the shape of an Unreal scene, so the simulations work in ordinary levels
-3. Heat
-4. Wind and fire
-5. Rain and erosion
+1. Capturing the shape of an Unreal scene, so the simulations work in ordinary levels
+2. Heat
+3. Wind and fire
+4. Rain and erosion
 
 ## Layout
 

@@ -446,3 +446,29 @@ TEST_CASE("Chunks at the ends of the range of chunk coordinates have no neighbor
     Steps(water, 10);
     CHECK(water.GetDepth(ColumnCoord{ end, end }) == 1.0f);
 }
+
+TEST_CASE("The views of every chunk give the same values as reading column by column", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, RoughGround);
+    Add(water, ColumnCoord{ 0, 0 }, 10.0f);
+    Steps(water, 5);
+
+    int32_t wrongCount = 0;
+    double depthSum = 0.0;
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        const auto depths = water.GetDepthView(i);
+        const auto groundHeights = water.GetGroundHeightView(i);
+        REQUIRE(depths.GetCoord() == groundHeights.GetCoord());
+        for (int32_t index = 0; index < depths.GetCellCount(); ++index)
+        {
+            const ColumnCoord column = ChunkToCell(depths.GetSpace(), depths.GetCoord()) + IndexToLocal(depths.GetSpace(), index);
+            const bool isSame = depths.GetAt(index) == water.GetDepth(column) && groundHeights.GetAt(index) == *water.TryGetGroundHeight(column);
+            wrongCount += isSame ? 0 : 1;
+            depthSum += static_cast<double>(depths.GetAt(index));
+        }
+    }
+    CHECK(water.GetChunkCount() == static_cast<int32_t>(GetAreaChunks(ValidDesc.Space).size()));
+    CHECK(wrongCount == 0);
+    CHECK(depthSum > 0.0);
+}

@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "FudoDebugView.h"
 
 #include "fudo/core/ChunkView.h"
 #include "fudo/core/Coord.h"
@@ -12,11 +12,9 @@
 
 #include "FudoDebugTerrainView.generated.h"
 
-class UFudoWorldSubsystem;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
-class UStaticMesh;
 
 /**
  * @class AFudoDebugTerrainView
@@ -24,12 +22,9 @@ class UStaticMesh;
  *
  * Each chunk has one instanced static mesh component per material in it.
  * Update rebuilds only the chunks that changed since the last update, or every chunk when it missed too many changes.
- * Spawned by UFudoDebugTerrainSubsystem, not placed in levels: this module is left out of shipping builds.
- *
- * The cubes use the engine's basic cube and basic shape material, so a project needs no assets of its own for it.
  */
 UCLASS(NotPlaceable, Transient)
-class AFudoDebugTerrainView : public AActor
+class AFudoDebugTerrainView : public AFudoDebugView
 {
     GENERATED_BODY()
 
@@ -38,7 +33,7 @@ class AFudoDebugTerrainView : public AActor
 
   public:
     /** Rebuilds the chunks that changed in the terrain of subsystem since the last call. Does nothing if subsystem has no Fudo world. */
-    void Update(const UFudoWorldSubsystem& subsystem);
+    virtual void Update(const UFudoWorldSubsystem& subsystem) override;
 
   private:
     void RebuildAll(const UFudoWorldSubsystem& subsystem);
@@ -49,9 +44,6 @@ class AFudoDebugTerrainView : public AActor
     UMaterialInstanceDynamic* GetMaterialInstance(const UFudoWorldSubsystem& subsystem, int32 materialId);
 
   private:
-    UPROPERTY()
-    TObjectPtr<UStaticMesh> CubeMesh;
-
     UPROPERTY()
     TObjectPtr<UMaterialInterface> CubeMaterial;
 
