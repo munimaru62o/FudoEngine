@@ -158,6 +158,9 @@ class Water
     /** The depth of the water on a column (m). 0 if its chunk does not exist. */
     [[nodiscard]] float GetDepth(const core::ColumnCoord& column) const;
 
+    /** The height of the ground in a column (m), or nullptr if its chunk does not exist. */
+    [[nodiscard]] const float* TryGetGroundHeight(const core::ColumnCoord& column) const;
+
     /**
      * Whether a position is in the water: at or above the ground and below the water level.
      * False outside the chunks of the water, for any position (including NaN).

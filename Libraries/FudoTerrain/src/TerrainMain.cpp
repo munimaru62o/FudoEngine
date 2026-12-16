@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <variant>
 
@@ -75,6 +76,41 @@ void Terrain::ApplyCommands()
     ChangedChunkSet.clear();
 }
 
+std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const
+{
+    const core::GridSpace& space = Cells.GetSpace();
+    const core::ChunkCoord chunk = core::CellToChunk(space, core::CellCoord{ column.X, column.Y, 0 });
+    const auto layers = ChunkLayers.find(core::ColumnChunkCoord{ chunk.X, chunk.Y });
+    if (layers == ChunkLayers.end())
+    {
+        return std::nullopt;
+    }
+
+    const core::CellCoord local = core::CellToLocal(space, core::CellCoord{ column.X, column.Y, 0 });
+    for (const int32_t chunkZ : layers->second)
+    {
+        const core::ChunkCoord coord{ chunk.X, chunk.Y, chunkZ };
+        const std::span<const core::MaterialId> cells = Cells.FindChunkData(coord);
+        for (int32_t z = core::GetChunkSizeInCells(space) - 1; z >= 0; --z)
+        {
+            const core::MaterialId material = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.X, local.Y, z }))];
+            if (materials.Get(material).IsSolid)
+            {
+                // In double, since the cell above the highest one does not fit in int32_t
+                return (static_cast<double>(core::ChunkToCell(space, coord).Z) + z + 1.0) * space.CellSize;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::span<core::MaterialId> Terrain::CreateChunk(const core::ChunkCoord& chunk)
+{
+    std::vector<int32_t>& layers = ChunkLayers[core::ColumnChunkCoord{ chunk.X, chunk.Y }];
+    layers.insert(std::lower_bound(layers.begin(), layers.end(), chunk.Z, std::greater<>{}), chunk.Z);
+    return Cells.CreateChunk(chunk, core::EmptyMaterialId);
+}
+
 void Terrain::Apply(const SetMaterialCommand& command)
 {
     const core::GridSpace& space = Cells.GetSpace();
@@ -87,7 +123,7 @@ void Terrain::Apply(const SetMaterialCommand& command)
         {
             return;
         }
-        cells = Cells.CreateChunk(chunk, core::EmptyMaterialId);
+        cells = CreateChunk(chunk);
     }
 
     core::MaterialId& target = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellToLocal(space, command.Cell)))];
@@ -137,7 +173,7 @@ void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box,
         {
             return;
         }
-        cells = Cells.CreateChunk(chunk, core::EmptyMaterialId);
+        cells = CreateChunk(chunk);
     }
 
     const core::GridSpace& space = Cells.GetSpace();

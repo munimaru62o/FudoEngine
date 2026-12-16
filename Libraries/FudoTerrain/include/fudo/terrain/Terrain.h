@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -102,7 +104,7 @@ class Terrain
 
   public:
     // Move-only like the grids, with noexcept moves so a terrain can be stored in a Result.
-    // (Some standard libraries do not mark unordered_set's move noexcept, because it may allocate.
+    // (Some standard libraries do not mark the moves of unordered_map and unordered_set noexcept, because they may allocate.
     // The core is built without exceptions, so an allocation failure stops the program either way.)
     Terrain(const Terrain&) = delete;
     Terrain(Terrain&&) noexcept = default;
@@ -139,6 +141,17 @@ class Terrain
         const core::MaterialId* material = Cells.TryGet(cell);
         return material != nullptr ? *material : core::EmptyMaterialId;
     }
+
+    /**
+     * The height of the ground in a column of cells (m): the top of its highest solid cell (MaterialDef::IsSolid).
+     * std::nullopt if the column has no solid cell.
+     *
+     * The ground is the highest surface, so a tunnel or a cave under it makes no difference.
+     *
+     * @param column    The X and Y of the cells, in the terrain's own cell coordinates.
+     * @param materials Tells which materials are solid. Every material in the column must be registered in it.
+     */
+    [[nodiscard]] std::optional<double> FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const;
 
     /** The number of chunks that exist, for visiting every chunk with GetChunkView(i) (e.g. to rebuild everything). */
     [[nodiscard]] int32_t GetChunkCount() const { return Cells.GetChunkCount(); }
@@ -192,6 +205,9 @@ class Terrain
     void Apply(const SetMaterialCommand& command);
     void Apply(const FillBoxCommand& command);
 
+    /** Creates a chunk of EmptyMaterialId and returns its cells. The chunk must not exist. */
+    std::span<core::MaterialId> CreateChunk(const core::ChunkCoord& chunk);
+
     /** Sets the cells of a chunk that are inside a box. The chunk must overlap the box. */
     void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, core::MaterialId material);
 
@@ -200,6 +216,13 @@ class Terrain
 
   private:
     core::DenseChunkedGrid<core::MaterialId> Cells;
+
+    /**
+     * The Z of the chunks that exist at each (X, Y), from the highest to the lowest.
+     * The terrain has no height limit, so this tells where to look for the ground.
+     */
+    std::unordered_map<core::ColumnChunkCoord, std::vector<int32_t>, core::detail::ChunkCoordHash> ChunkLayers;
+
     core::ChangeTracker Changes;
     core::CommandQueue<EditCommand> Commands;
 

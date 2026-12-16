@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "fudo/sim/water/Water.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
@@ -22,5 +23,6 @@ static_assert(!std::is_copy_assignable_v<World>);
 
 // The host reads the modules but edits only through the world
 static_assert(std::is_same_v<decltype(std::declval<World&>().GetTerrain()), const terrain::Terrain*>);
+static_assert(std::is_same_v<decltype(std::declval<World&>().GetWater()), const sim::Water*>);
 } // namespace
 } // namespace fudo::world
