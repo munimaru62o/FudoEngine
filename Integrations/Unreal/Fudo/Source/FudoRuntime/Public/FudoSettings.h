@@ -51,6 +51,30 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     UPROPERTY(config, EditAnywhere, Category = "Terrain")
     int32 TerrainMaxTrackedChunks = 0;
 
+    // The water is only used in levels with an AFudoWaterArea
+
+    /**
+     * The edge of one column of water, in meters. A power of two, and not smaller than TerrainCellSize.
+     * The same size as the terrain cells is best: with larger columns, a ditch narrower than a column may carry no water.
+     */
+    UPROPERTY(config, EditAnywhere, Category = "Water", meta = (Units = "Meters"))
+    double WaterCellSize = 0.0;
+
+    /** A water chunk has 2^WaterChunkShift columns along X and Y (e.g. 4 for 16). The area of the water is made of whole chunks. */
+    UPROPERTY(config, EditAnywhere, Category = "Water")
+    int32 WaterChunkShift = 0;
+
+    /**
+     * The typical depth of the water in the game, in meters. It decides how fast waves travel (about 3 m/s for 1 m),
+     * whatever the real depth of the water is. Larger values need smaller steps (a larger StepsPerSecond) or larger columns.
+     */
+    UPROPERTY(config, EditAnywhere, Category = "Water", meta = (Units = "Meters"))
+    double WaterPipeDepth = 0.0;
+
+    /** How fast flows lose their speed, per second. 0 or more. Waves calm down sooner with larger values, and never with 0. */
+    UPROPERTY(config, EditAnywhere, Category = "Water")
+    double WaterFlowDamping = 0.0;
+
     /** How many fixed steps the world advances per second of game time. */
     UPROPERTY(config, EditAnywhere, Category = "Simulation")
     int32 StepsPerSecond = 0;

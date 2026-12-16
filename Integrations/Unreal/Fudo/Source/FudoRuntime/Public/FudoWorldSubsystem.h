@@ -12,6 +12,7 @@
 
 class UDataTable;
 class UFudoTerrain;
+class UFudoWater;
 struct FFudoMaterialRow;
 
 /** Broadcast after the steps of a frame, if the frame ran at least one. */
@@ -28,7 +29,8 @@ DECLARE_MULTICAST_DELEGATE(FOnFudoWorldStepped);
  * Each frame adds its time, and the world advances one step for every 1 / StepsPerSecond seconds,
  * so a frame may run no step or several (at most MaxStepsPerFrame).
  *
- * What belongs to one module of the Fudo world is in its own object (the terrain in UFudoTerrain).
+ * What belongs to one module of the Fudo world is in its own object (the terrain in UFudoTerrain, the water in UFudoWater).
+ * The world has water only if the level has an AFudoWaterArea.
  *
  * Usage:
  * @code
@@ -56,6 +58,10 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     /** The terrain, to edit and read its cells. Null if there is no Fudo world. */
     UFUNCTION(BlueprintPure, Category = "Fudo")
     UFudoTerrain* GetTerrain() const { return Terrain; }
+
+    /** The water, to add and read water. Null if there is no Fudo world, or the level has no AFudoWaterArea. */
+    UFUNCTION(BlueprintPure, Category = "Fudo")
+    UFudoWater* GetWater() const { return Water; }
 
     /**
      * The Fudo world, for reading it from C++ (e.g. the changed chunks to draw), or null if there is none.
@@ -91,6 +97,10 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
     /** Uses FudoWorld, so it is disconnected before FudoWorld is destroyed. Null if there is no Fudo world. */
     UPROPERTY()
     TObjectPtr<UFudoTerrain> Terrain;
+
+    /** Uses FudoWorld like Terrain does. Null if the Fudo world has no water. */
+    UPROPERTY()
+    TObjectPtr<UFudoWater> Water;
 
     /** The materials table the world was created from, kept loaded for FindMaterialRow. */
     UPROPERTY()

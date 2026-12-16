@@ -187,3 +187,46 @@ TEST_CASE("GetCellArea is the area of a column in square meters", "[core][column
     CHECK(GetCellArea(fudo::core::ColumnSpace{ 0.5, 0 }) == 0.25);
     CHECK(GetCellArea(fudo::core::ColumnSpace{ 4.0, 3 }) == 16.0);
 }
+
+TEST_CASE("WorldBoxToChunks gives the chunks that cover a box", "[core][column-space]")
+{
+    using fudo::core::ColumnChunkBox;
+    using fudo::core::ColumnChunkCoord;
+    using fudo::core::WorldPos;
+    const fudo::core::ColumnSpace space{ 0.5, 4 }; // Chunks of 8 m
+
+    SECTION("A box on the boundaries of chunks does not add chunks outside")
+    {
+        const fudo::core::Result<ColumnChunkBox> chunks = WorldBoxToChunks(space, WorldPos{ -16.0, 0.0, 5.0 }, WorldPos{ 8.0, 16.0, -5.0 });
+        REQUIRE(chunks.HasValue());
+        CHECK(chunks->Min == ColumnChunkCoord{ -2, 0 });
+        CHECK(chunks->Max == ColumnChunkCoord{ 0, 1 });
+    }
+    SECTION("A chunk that the box only touches a little is included")
+    {
+        const fudo::core::Result<ColumnChunkBox> chunks = WorldBoxToChunks(space, WorldPos{ -0.01, 7.99, 0.0 }, WorldPos{ 8.01, 8.0, 0.0 });
+        REQUIRE(chunks.HasValue());
+        CHECK(chunks->Min == ColumnChunkCoord{ -1, 0 });
+        CHECK(chunks->Max == ColumnChunkCoord{ 1, 0 });
+    }
+    SECTION("A box without width is in one chunk")
+    {
+        const fudo::core::Result<ColumnChunkBox> chunks = WorldBoxToChunks(space, WorldPos{ 8.0, -8.0, 0.0 }, WorldPos{ 8.0, -8.0, 0.0 });
+        REQUIRE(chunks.HasValue());
+        CHECK(chunks->Min == ColumnChunkCoord{ 1, -1 });
+        CHECK(chunks->Max == ColumnChunkCoord{ 1, -1 });
+    }
+    SECTION("min above max")
+    {
+        const fudo::core::Result<ColumnChunkBox> chunks = WorldBoxToChunks(space, WorldPos{ 0.0, 1.0, 0.0 }, WorldPos{ 1.0, 0.0, 0.0 });
+        REQUIRE(chunks.HasError());
+        CHECK(chunks.GetError().Code == fudo::core::ErrorCode::InvalidArgument);
+    }
+    SECTION("Outside the range of columns")
+    {
+        const double bad = GENERATE(1.0e300, 2.0e9, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN());
+        const fudo::core::Result<ColumnChunkBox> chunks = WorldBoxToChunks(space, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0, bad, 0.0 });
+        REQUIRE(chunks.HasError());
+        CHECK(chunks.GetError().Code == fudo::core::ErrorCode::OutOfRange);
+    }
+}

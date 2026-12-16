@@ -3,13 +3,16 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 
+#include "fudo/core/ChunkView.h"
 #include "fudo/core/ColumnSpace.h"
 #include "fudo/core/CommandQueue.h"
 #include "fudo/core/Coord.h"
 #include "fudo/core/DenseChunkedGrid.h"
 #include "fudo/core/Result.h"
+#include "fudo/sim/Api.h"
 #include "fudo/sim/water/WaterCommand.h"
 
 namespace fudo::sim
@@ -63,7 +66,7 @@ struct WaterDesc
  * It is at most about 0.7 * CellSize / sqrt(Gravity * PipeDepth) seconds, and shorter with strong damping.
  * With the gravity of the Earth, that is 0.22 s for a CellSize and a PipeDepth of 1 m.
  */
-[[nodiscard]] core::ValidationResult Validate(const WaterDesc& desc);
+[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WaterDesc& desc);
 
 /**
  * @class Water
@@ -156,16 +159,35 @@ class Water
     // --- Reading ---
 
     /** The depth of the water on a column (m). 0 if its chunk does not exist. */
-    [[nodiscard]] float GetDepth(const core::ColumnCoord& column) const;
+    [[nodiscard]] FUDO_SIM_API float GetDepth(const core::ColumnCoord& column) const;
 
     /** The height of the ground in a column (m), or nullptr if its chunk does not exist. */
-    [[nodiscard]] const float* TryGetGroundHeight(const core::ColumnCoord& column) const;
+    [[nodiscard]] FUDO_SIM_API const float* TryGetGroundHeight(const core::ColumnCoord& column) const;
 
     /**
      * Whether a position is in the water: at or above the ground and below the water level.
      * False outside the chunks of the water, for any position (including NaN).
      */
-    [[nodiscard]] bool IsUnderwater(const core::WorldPos& pos) const;
+    [[nodiscard]] FUDO_SIM_API bool IsUnderwater(const core::WorldPos& pos) const;
+
+    // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the water.
+    // The i-th view of the depths and of the ground heights are of the same chunk.
+
+    [[nodiscard]] int32_t GetChunkCount() const { return Depths.GetChunkCount(); }
+
+    /**
+     * The depths of the i-th chunk (m).
+     *
+     * @warning Valid only until the water is changed (CreateChunk, Step) or destroyed.
+     */
+    [[nodiscard]] core::ChunkView<float, core::ColumnSpace> GetDepthView(int32_t index) const { return Depths.GetChunkView(index); }
+
+    /**
+     * The ground heights of the i-th chunk (m).
+     *
+     * @warning Valid only until the water is changed (CreateChunk, SetGroundHeights) or destroyed.
+     */
+    [[nodiscard]] core::ChunkView<float, core::ColumnSpace> GetGroundHeightView(int32_t index) const { return GroundHeights.GetChunkView(index); }
 
   private:
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */

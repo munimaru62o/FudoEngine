@@ -30,16 +30,6 @@ struct ColumnBox
     ColumnCoord Max;
 };
 
-/**
- * @struct ColumnChunkBox
- * @brief A rectangle of chunks of columns from Min to Max, with both ends included.
- */
-struct ColumnChunkBox
-{
-    ColumnChunkCoord Min;
-    ColumnChunkCoord Max;
-};
-
 /** Whether the cells that a column covers have coordinates that fit in int32_t. */
 [[nodiscard]] inline bool IsColumnInCellRange(const ColumnSpace& columnSpace, const ColumnCoord& column, const GridSpace& gridSpace)
 {

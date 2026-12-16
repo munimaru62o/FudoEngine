@@ -44,6 +44,16 @@ struct ColumnSpace
     int32_t ChunkShift = 0;
 };
 
+/**
+ * @struct ColumnChunkBox
+ * @brief A rectangle of chunks of columns from Min to Max, with both ends included.
+ */
+struct ColumnChunkBox
+{
+    ColumnChunkCoord Min;
+    ColumnChunkCoord Max;
+};
+
 /** Checks the same rules as for a GridSpace with the same values. */
 [[nodiscard]] inline ValidationResult Validate(const ColumnSpace& space)
 {
@@ -55,6 +65,11 @@ struct ColumnSpace
 [[nodiscard]] inline int32_t GetChunkSizeInCells(const ColumnSpace& space)
 {
     return int32_t{ 1 } << space.ChunkShift;
+}
+
+[[nodiscard]] inline double GetChunkSizeInMeters(const ColumnSpace& space)
+{
+    return space.CellSize * static_cast<double>(GetChunkSizeInCells(space));
 }
 
 /** The number of columns in one chunk: (columns per side)^2. */
@@ -116,6 +131,45 @@ struct ColumnSpace
 [[nodiscard]] inline ColumnCoord ChunkToCell(const ColumnSpace& space, const ColumnChunkCoord& chunk)
 {
     return ColumnCoord{ detail::AxisChunkToCell(chunk.X, space.ChunkShift), detail::AxisChunkToCell(chunk.Y, space.ChunkShift) };
+}
+
+/**
+ * The chunks that cover a world box from min to max, e.g. to turn an area placed in an editor into chunks.
+ * Chunks are whole, so they usually reach past the box. A side of the box on the boundary between two chunks does not add the chunk outside.
+ * The heights are not used.
+ *
+ * Fails with ErrorCode::InvalidArgument if min is above max on X or Y,
+ * or with ErrorCode::OutOfRange if a chunk would be outside the range of column coordinates (including NaN and infinity), in every build.
+ */
+[[nodiscard]] inline Result<ColumnChunkBox> WorldBoxToChunks(const ColumnSpace& space, const WorldPos& min, const WorldPos& max)
+{
+    if (min.X > max.X || min.Y > max.Y)
+    {
+        return MakeError(ErrorCode::InvalidArgument, "the box has min above max on an axis");
+    }
+
+    const double chunkSize = GetChunkSizeInMeters(space);
+    const auto getFirst = [chunkSize](double minValue) { return detail::WorldAxisToCellUnchecked(minValue, chunkSize); };
+    const auto getLast = [chunkSize](double maxValue, double first) {
+        const double last = detail::WorldAxisToCellUnchecked(maxValue, chunkSize);
+        // A box that ends exactly at the start of a chunk does not reach into it, unless it has no width there
+        return last > first && last * chunkSize == maxValue ? last - 1.0 : last;
+    };
+    const double firstX = getFirst(min.X);
+    const double firstY = getFirst(min.Y);
+    const double lastX = getLast(max.X, firstX);
+    const double lastY = getLast(max.Y, firstY);
+    const auto isInRange = [&space](double chunk) {
+        return detail::IsInCellRange(chunk) && detail::IsAxisChunkInCellRange(static_cast<int32_t>(chunk), space.ChunkShift);
+    };
+    if (!isInRange(firstX) || !isInRange(firstY) || !isInRange(lastX) || !isInRange(lastY))
+    {
+        return MakeError(ErrorCode::OutOfRange, "the box is outside the range of column coordinates");
+    }
+    return ColumnChunkBox{
+        ColumnChunkCoord{ static_cast<int32_t>(firstX), static_cast<int32_t>(firstY) },
+        ColumnChunkCoord{ static_cast<int32_t>(lastX), static_cast<int32_t>(lastY) },
+    };
 }
 
 /**

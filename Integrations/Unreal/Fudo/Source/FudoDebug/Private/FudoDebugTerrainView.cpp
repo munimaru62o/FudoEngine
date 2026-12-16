@@ -4,7 +4,6 @@
 #include "FudoDebugTerrainView.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "FudoConversion.h"
 #include "FudoDebugLog.h"
 #include "FudoGridLibrary.h"
@@ -18,27 +17,16 @@
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
-namespace
-{
-/** The vector parameter of the engine's basic shape material that sets its color. */
-const FName ColorParameterName(TEXT("Color"));
-} // namespace
-
 AFudoDebugTerrainView::AFudoDebugTerrainView()
 {
-    PrimaryActorTick.bCanEverTick = false;
-    RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    CubeMesh = cube.Object;
     CubeMaterial = material.Object;
 }
 
 void AFudoDebugTerrainView::Update(const UFudoWorldSubsystem& subsystem)
 {
     const fudo::world::World* world = subsystem.GetFudoWorld();
-    if (world == nullptr || CubeMesh == nullptr || CubeMaterial == nullptr)
+    if (world == nullptr)
     {
         return;
     }
@@ -85,7 +73,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
     const fudo::core::GridSpace space = chunk.GetSpace();
     const FFudoGridSpace gridSpace(space);
     // The cube mesh is scaled from its own size to the cell size
-    const double scale = UFudoGridLibrary::GetCellSize(gridSpace) / CubeMesh->GetBoundingBox().GetSize().X;
+    const double scale = UFudoGridLibrary::GetCellSize(gridSpace) / GetCubeSize();
     const fudo::core::CellCoord firstCell = fudo::core::ChunkToCell(space, chunk.GetCoord());
 
     TMap<int32, TArray<FTransform>> cubes;
@@ -116,12 +104,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
         TObjectPtr<UInstancedStaticMeshComponent>& component = components.FindOrAdd(materialCubes.Key);
         if (component == nullptr)
         {
-            component = NewObject<UInstancedStaticMeshComponent>(this);
-            component->SetStaticMesh(CubeMesh);
-            component->SetMaterial(0, GetMaterialInstance(subsystem, materialCubes.Key));
-            component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            component->SetupAttachment(RootComponent);
-            component->RegisterComponent();
+            component = CreateCubes(GetMaterialInstance(subsystem, materialCubes.Key));
         }
         component->ClearInstances();
         component->AddInstances(materialCubes.Value, false, true);
