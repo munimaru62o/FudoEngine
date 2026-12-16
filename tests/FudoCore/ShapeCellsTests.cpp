@@ -286,6 +286,50 @@ TEST_CASE("TouchedCells covers every cell that a thin capsule goes through", "[c
     }
 }
 
+TEST_CASE("A slope too small to see in one cell still moves the far end of a long shape", "[core][shape-cells]")
+{
+    const auto covers = [](const auto& shape, const CellCoord& cell) {
+        return !CellsInShape(shape, ShapeCoverage::CellCenters, CellBox{ cell, cell }).empty();
+    };
+
+    SECTION("A thin capsule that only goes through the cell centers in its middle")
+    {
+        const CapsuleShape capsule{ WorldPos{ 0.0, 0.24975, 0.25 }, WorldPos{ 1.0e6, 0.25025, 0.25 }, 0.0001 };
+        CHECK(covers(capsule, CellCoord{ 1000000, 0, 0 }));
+        CHECK_FALSE(covers(capsule, CellCoord{ 100000, 0, 0 }));
+        CHECK_FALSE(covers(capsule, CellCoord{ 1900000, 0, 0 }));
+    }
+
+    SECTION("A convex shape whose top rises above the cell centers in its middle")
+    {
+        constexpr double Length = 1.0e6;
+        const std::vector<WorldPos> corners{
+            WorldPos{ 0.0, -1.0, 0.0 },
+            WorldPos{ Length, -1.0, 0.0 },
+            WorldPos{ 0.0, 0.2498, 0.0 },
+            WorldPos{ Length, 0.2502, 0.0 },
+            WorldPos{ 0.0, -1.0, 1.0 },
+            WorldPos{ Length, -1.0, 1.0 },
+            WorldPos{ 0.0, 0.2498, 1.0 },
+            WorldPos{ Length, 0.2502, 1.0 },
+        };
+        const ConvexShape shape{ corners, BoxTriangles };
+        CHECK_FALSE(covers(shape, CellCoord{ 900000, 0, 0 }));
+        CHECK(covers(shape, CellCoord{ 1100000, 0, 0 }));
+    }
+}
+
+TEST_CASE("The radius still counts in a capsule of any length", "[core][shape-cells]")
+{
+    const WorldPos start{ 0.0, 0.0, 0.25 };
+    const WorldPos end{ 6.0e8, 8.0e8, 0.25 };
+    // Its center is 0.05 m from the segment
+    const CellCoord cell{ 600000000, 800000000, 0 };
+    const CellBox area{ cell, cell };
+    CHECK(CellsInShape(CapsuleShape{ start, end, 0.1 }, ShapeCoverage::CellCenters, area) == std::vector<CellCoord>{ cell });
+    CHECK(CellsInShape(CapsuleShape{ start, end, 0.01 }, ShapeCoverage::CellCenters, area).empty());
+}
+
 TEST_CASE("Only the cells inside the area are given", "[core][shape-cells]")
 {
     const std::vector<WorldPos> corners = MakeCorners(WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0e11, 1.0e11, 1.0e11 }, 0.5, 0.5);

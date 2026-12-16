@@ -110,9 +110,8 @@ inline constexpr Interval EmptyInterval{ std::numeric_limits<double>::infinity()
 /** The x for which slope * x <= limit. */
 [[nodiscard]] inline Interval SolveAtMost(double slope, double limit)
 {
-    // A slope this small (of a unit vector) is only a rounding error, and dividing by it would give a meaningless position
-    constexpr double MinSlope = 1.0e-9;
-    if (std::abs(slope) < MinSlope)
+    // Only for exactly 0. Even a tiny slope matters at the far end of a long shape
+    if (slope == 0.0)
     {
         return limit >= 0.0 ? Interval{} : EmptyInterval;
     }
@@ -237,31 +236,32 @@ struct CapsuleRows
     /** The part in the cylinder between the planes through Start and End, which must not be the same. */
     [[nodiscard]] Interval GetSideRow(double y, double z) const
     {
-        // With x counted from Start, a point of the row is `along + Direction.X * x` along the axis,
-        // and its squared distance from the axis minus Radius^2 is a * x^2 + 2 * b * x + c
+        // Positions on the row are counted from Start, so a row position x is `along + Direction.X * x` along the axis
         const double dy = y - Start.Y;
         const double dz = z - Start.Z;
         const double along = Direction.Y * dy + Direction.Z * dz;
-        const double a = Direction.Y * Direction.Y + Direction.Z * Direction.Z;
-        const double b = -Direction.X * along;
-        const double c = dy * dy + dz * dz - along * along - Radius * Radius;
 
+        // How fast a point that moves along the row gets away from the axis. 0 if they are parallel
+        const double slope = std::sqrt(Direction.Y * Direction.Y + Direction.Z * Direction.Z);
         Interval cylinder;
-        // Below this, the axis is parallel to the row except for rounding errors
-        constexpr double MinSquaredSlope = 1.0e-18;
-        if (a < MinSquaredSlope)
+        if (slope == 0.0)
         {
-            cylinder = c <= 0.0 ? Interval{} : EmptyInterval;
+            cylinder = dy * dy + dz * dz <= Radius * Radius ? Interval{} : EmptyInterval;
         }
         else
         {
-            const double discriminant = b * b - a * c;
-            if (discriminant < 0.0)
+            // The row is in the cylinder for the same length on both sides of the point where it is closest to the axis.
+            // Solving a quadratic equation for the ends would be shorter,
+            // but its large squares cancel out in a long capsule, and the radius gets lost in their rounding errors
+            const double closestDistance = (dz * Direction.Y - dy * Direction.Z) / slope;
+            const double squaredHalfChord = Radius * Radius - closestDistance * closestDistance;
+            if (squaredHalfChord < 0.0)
             {
                 return EmptyInterval;
             }
-            const double root = std::sqrt(discriminant);
-            cylinder = Interval{ (-b - root) / a, (-b + root) / a };
+            const double closest = Direction.X * along / (slope * slope);
+            const double halfRow = std::sqrt(squaredHalfChord) / slope;
+            cylinder = Interval{ closest - halfRow, closest + halfRow };
         }
         const Interval betweenEnds = Intersect(SolveAtMost(-Direction.X, along), SolveAtMost(Direction.X, Length - along));
         const Interval side = Intersect(cylinder, betweenEnds);
