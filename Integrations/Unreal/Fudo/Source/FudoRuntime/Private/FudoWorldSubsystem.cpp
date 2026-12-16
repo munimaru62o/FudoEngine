@@ -154,12 +154,12 @@ void UFudoWorldSubsystem::Deinitialize()
     if (Terrain != nullptr)
     {
         // A Blueprint may still keep the terrain
-        Terrain->FudoWorld = nullptr;
+        Terrain->Disconnect();
         Terrain = nullptr;
     }
     if (Water != nullptr)
     {
-        Water->FudoWorld = nullptr;
+        Water->Disconnect();
         Water = nullptr;
     }
     FudoWorld.Reset();
@@ -302,11 +302,11 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     }
     FudoWorld.Emplace(MoveTemp(world).GetValue());
     Terrain = NewObject<UFudoTerrain>(this);
-    Terrain->FudoWorld = FudoWorld.GetPtrOrNull();
+    Terrain->Connect(*FudoWorld);
     if (FudoWorld->GetWater() != nullptr)
     {
         Water = NewObject<UFudoWater>(this);
-        Water->FudoWorld = FudoWorld.GetPtrOrNull();
+        Water->Connect(*FudoWorld);
     }
     MaterialsTable = table;
     table->ForeachRow<FFudoMaterialRow>(

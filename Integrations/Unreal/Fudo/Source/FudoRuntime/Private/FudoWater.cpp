@@ -53,3 +53,14 @@ bool UFudoWater::IsUnderwater(const FVector& Location) const
 {
     return FudoWorld != nullptr && FudoWorld->GetWater()->IsUnderwater(FudoConversion::ToFudo(Location));
 }
+
+void UFudoWater::Connect(fudo::world::World& world)
+{
+    check(world.GetWater() != nullptr);
+    FudoWorld = &world;
+}
+
+void UFudoWater::Disconnect()
+{
+    FudoWorld = nullptr;
+}

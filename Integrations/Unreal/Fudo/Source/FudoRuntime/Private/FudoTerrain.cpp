@@ -75,6 +75,17 @@ bool UFudoTerrain::Trace(const FVector& Start, const FVector& End, FIntVector& O
     return true;
 }
 
+void UFudoTerrain::Connect(fudo::world::World& world)
+{
+    check(world.GetTerrain() != nullptr);
+    FudoWorld = &world;
+}
+
+void UFudoTerrain::Disconnect()
+{
+    FudoWorld = nullptr;
+}
+
 bool UFudoTerrain::Enqueue(const TCHAR* functionName, const fudo::terrain::EditCommand& command)
 {
     if (FudoWorld == nullptr)

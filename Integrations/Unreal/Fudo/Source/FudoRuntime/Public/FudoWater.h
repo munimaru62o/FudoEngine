@@ -31,7 +31,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
 {
     GENERATED_BODY()
 
-    // Sets FudoWorld when it creates the water, and clears it when the game world ends
+    // Calls Connect and Disconnect, which are private since nothing else may do so
     friend class UFudoWorldSubsystem;
 
   public:
@@ -55,6 +55,13 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Whether a location is in the water: at or above the ground and below the water level. False outside the area of the water. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     bool IsUnderwater(const FVector& Location) const;
+
+  private:
+    /** Makes the functions use world, which must have water and stay valid until Disconnect. */
+    void Connect(fudo::world::World& world);
+
+    /** Makes the functions do nothing from now on. Called before the world is destroyed. */
+    void Disconnect();
 
   private:
     /** The world of the subsystem that created this, or null after the game world ended. It always has water. */

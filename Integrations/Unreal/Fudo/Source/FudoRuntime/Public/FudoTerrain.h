@@ -35,7 +35,7 @@ class FUDORUNTIME_API UFudoTerrain : public UObject
 {
     GENERATED_BODY()
 
-    // Sets FudoWorld when it creates the terrain, and clears it when the game world ends
+    // Calls Connect and Disconnect, which are private since nothing else may do so
     friend class UFudoWorldSubsystem;
 
   public:
@@ -84,6 +84,12 @@ class FUDORUNTIME_API UFudoTerrain : public UObject
     bool Trace(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const;
 
   private:
+    /** Makes the functions use world, which must have a terrain and stay valid until Disconnect. */
+    void Connect(fudo::world::World& world);
+
+    /** Makes the functions do nothing from now on. Called before the world is destroyed. */
+    void Disconnect();
+
     /** Queues an edit. Returns false and logs why if it fails, with the name of the calling function. */
     bool Enqueue(const TCHAR* functionName, const fudo::terrain::EditCommand& command);
 
