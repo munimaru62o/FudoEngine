@@ -4,7 +4,9 @@
 #include "fudo/terrain/Terrain.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <variant>
 
 #include "fudo/core/CellBox.h"
@@ -77,8 +79,8 @@ void Terrain::Apply(const SetMaterialCommand& command)
 {
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord chunk = core::CellToChunk(space, command.Cell);
-    core::MaterialId* cells = Cells.FindChunkData(chunk);
-    if (cells == nullptr)
+    std::span<core::MaterialId> cells = Cells.FindChunkData(chunk);
+    if (cells.empty())
     {
         // A missing chunk is all EmptyMaterialId, so setting EmptyMaterialId changes nothing
         if (command.Material == core::EmptyMaterialId)
@@ -88,7 +90,7 @@ void Terrain::Apply(const SetMaterialCommand& command)
         cells = Cells.CreateChunk(chunk, core::EmptyMaterialId);
     }
 
-    core::MaterialId& target = cells[core::LocalToIndex(space, core::CellToLocal(space, command.Cell))];
+    core::MaterialId& target = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellToLocal(space, command.Cell)))];
     if (target == command.Material)
     {
         return;
@@ -127,8 +129,8 @@ void Terrain::Apply(const FillBoxCommand& command)
 
 void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, core::MaterialId material)
 {
-    core::MaterialId* cells = Cells.FindChunkData(chunk);
-    if (cells == nullptr)
+    std::span<core::MaterialId> cells = Cells.FindChunkData(chunk);
+    if (cells.empty())
     {
         // A missing chunk is all EmptyMaterialId, so digging it changes nothing
         if (material == core::EmptyMaterialId)
@@ -151,7 +153,7 @@ void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box,
         for (int32_t y = ys.First; y <= ys.Last; ++y)
         {
             // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
-            int32_t index = core::LocalToIndex(space, core::CellCoord{ xs.First, y, z });
+            std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ xs.First, y, z }));
             for (int32_t x = xs.First; x <= xs.Last; ++x, ++index)
             {
                 if (cells[index] != material)

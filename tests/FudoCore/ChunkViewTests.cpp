@@ -3,8 +3,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
+#include <span>
 
 #include "Fakes/AssertSpy.h"
 #include "Support/CoreStringMakers.h"
@@ -33,11 +36,11 @@ float CellValue(const CellCoord& cell)
 
 void FillChunk(DenseChunkedGrid<float>& grid, const ChunkCoord& chunk)
 {
-    float* data = grid.CreateChunk(chunk, 0.0f);
+    const std::span<float> data = grid.CreateChunk(chunk, 0.0f);
     const CellCoord origin = fudo::core::ChunkToCell(WaterSpace, chunk);
     for (int32_t i = 0; i < GetCellsPerChunk(grid.GetSpace()); ++i)
     {
-        data[i] = CellValue(origin + fudo::core::IndexToLocal(WaterSpace, i));
+        data[static_cast<std::size_t>(i)] = CellValue(origin + fudo::core::IndexToLocal(WaterSpace, i));
     }
 }
 } // namespace
@@ -52,7 +55,8 @@ TEST_CASE("A chunk view reads the cells of its chunk", "[core][chunk-view]")
     CHECK(view.GetCoord() == chunk);
     CHECK(view.GetSpace().ChunkShift == WaterSpace.ChunkShift);
     CHECK(view.GetCellCount() == GetCellsPerChunk(grid.GetSpace()));
-    CHECK(view.GetData() == grid.GetChunkData(0));
+    CHECK(view.GetData().data() == grid.GetChunkData(0).data());
+    CHECK(view.GetData().size() == grid.GetChunkData(0).size());
 
     // Every position inside the chunk gives the value of the matching cell of the grid
     const CellCoord origin = fudo::core::ChunkToCell(WaterSpace, chunk);
@@ -87,7 +91,7 @@ TEST_CASE("FindChunkView finds a chunk by its coordinate", "[core][chunk-view]")
     const std::optional<ChunkView<float>> view = grid.FindChunkView(second);
     REQUIRE(view.has_value());
     CHECK(view->GetCoord() == second);
-    CHECK(view->GetData() == grid.FindChunkData(second));
+    CHECK(view->GetData().data() == grid.FindChunkData(second).data());
 
     CHECK_FALSE(grid.FindChunkView(ChunkCoord{ 9, 9, 9 }).has_value());
 }
@@ -120,7 +124,7 @@ TEST_CASE("A chunk view stays valid when another chunk is removed", "[core][chun
     grid.RemoveChunk(removed);
 
     const CellCoord origin = fudo::core::ChunkToCell(WaterSpace, kept);
-    CHECK(view.GetData() == grid.FindChunkData(kept));
+    CHECK(view.GetData().data() == grid.FindChunkData(kept).data());
     CHECK(view.Get(CellCoord{ 0, 0, 0 }) == CellValue(origin));
     CHECK(grid.GetChunkView(0).GetCoord() == kept);
 }
@@ -139,12 +143,17 @@ TEST_CASE("A chunk view can be made over any array in the order of LocalToIndex"
 
 #if FUDO_ENABLE_ASSERTS
 
-TEST_CASE("A chunk view without values is caught by FUDO_ASSERT", "[core][chunk-view]")
+TEST_CASE("A chunk view without one value for each cell is caught by FUDO_ASSERT", "[core][chunk-view]")
 {
     const fudo::test::ScopedAssertSpy spy;
-    const ChunkView<float> view(WaterSpace, ChunkCoord{ 0, 0, 0 }, nullptr);
+    const ChunkView<float> empty(WaterSpace, ChunkCoord{ 0, 0, 0 }, {});
     CHECK(spy.GetFailureCount() == 1);
-    CHECK(view.GetData() == nullptr);
+    CHECK(empty.GetData().empty());
+
+    const float tooFew[3] = {};
+    const ChunkView<float> partial(WaterSpace, ChunkCoord{ 0, 0, 0 }, tooFew);
+    CHECK(spy.GetFailureCount() == 2);
+    CHECK(partial.GetData().size() == std::size(tooFew));
 }
 
 TEST_CASE("An index outside the chunk is caught by FUDO_ASSERT", "[core][chunk-view]")
@@ -152,7 +161,7 @@ TEST_CASE("An index outside the chunk is caught by FUDO_ASSERT", "[core][chunk-v
     // The values around the view, so a read past either end stays inside this array
     float cells[3] = {};
     constexpr GridSpace OneCellChunks{ 1.0, 0 };
-    const ChunkView<float> view(OneCellChunks, ChunkCoord{ 0, 0, 0 }, &cells[1]);
+    const ChunkView<float> view(OneCellChunks, ChunkCoord{ 0, 0, 0 }, std::span<const float>(&cells[1], 1));
 
     const fudo::test::ScopedAssertSpy spy;
     [[maybe_unused]] const float& below = view.GetAt(-1);

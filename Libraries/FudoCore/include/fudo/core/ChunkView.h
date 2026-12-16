@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "fudo/core/Assert.h"
 #include "fudo/core/Coord.h"
@@ -42,13 +44,13 @@ class ChunkView
     using ChunkCoordType = typename SpaceType::ChunkCoordType;
 
   public:
-    /** @param cells The chunk's GetCellsPerChunk(space) values, in the order of LocalToIndex. Must not be null. */
-    ChunkView(const SpaceType& space, const ChunkCoordType& coord, const T* cells)
+    /** @param cells The chunk's values, in the order of LocalToIndex. There must be GetCellsPerChunk(space) of them. */
+    ChunkView(const SpaceType& space, const ChunkCoordType& coord, std::span<const T> cells)
         : Space(space)
         , Coord(coord)
         , Cells(cells)
     {
-        FUDO_ASSERT_MSG(cells != nullptr, "a ChunkView needs the chunk's values");
+        FUDO_ASSERT_MSG(cells.size() == static_cast<std::size_t>(GetCellsPerChunk(space)), "a ChunkView needs one value for each cell of the chunk");
     }
 
   public:
@@ -59,11 +61,10 @@ class ChunkView
 
     [[nodiscard]] ChunkCoordType GetCoord() const { return Coord; }
 
-    /** The number of values that GetData() points to. */
     [[nodiscard]] int32_t GetCellCount() const { return GetCellsPerChunk(Space); }
 
-    /** All values of the chunk (GetCellCount() values, in the order of LocalToIndex), e.g. to copy or upload them at once. */
-    [[nodiscard]] const T* GetData() const { return Cells; }
+    /** All values of the chunk (in the order of LocalToIndex), e.g. to copy or upload them at once. */
+    [[nodiscard]] std::span<const T> GetData() const { return Cells; }
 
     /**
      * The value of a cell, from its position inside the chunk (as CellToLocal returns it).
@@ -71,7 +72,7 @@ class ChunkView
      *
      * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT in LocalToIndex.
      */
-    [[nodiscard]] const T& Get(const CellCoordType& local) const { return Cells[LocalToIndex(Space, local)]; }
+    [[nodiscard]] const T& Get(const CellCoordType& local) const { return GetAt(LocalToIndex(Space, local)); }
 
     /**
      * The value at an index of the chunk's array (in the order of LocalToIndex), e.g. to visit every cell in order.
@@ -82,7 +83,9 @@ class ChunkView
     [[nodiscard]] const T& GetAt(int32_t index) const
     {
         FUDO_ASSERT_MSG(index >= 0 && index < GetCellCount(), "the index is outside the chunk");
-        return Cells[index];
+        // Through data(), since a standard library may check the index of a span itself and stop the program,
+        // even when the host's assert handler continues
+        return Cells.data()[index];
     }
 
   private:
@@ -90,6 +93,6 @@ class ChunkView
     SpaceType Space;
 
     ChunkCoordType Coord;
-    const T* Cells;
+    std::span<const T> Cells;
 };
 } // namespace fudo::core

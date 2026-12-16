@@ -63,12 +63,7 @@ class ChunkReader
         {
             return {};
         }
-        const float* values = grid.FindChunkData(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-        if (values == nullptr)
-        {
-            return {};
-        }
-        return std::span<const float>(values, static_cast<std::size_t>(core::GetCellsPerChunk(grid.GetSpace())));
+        return grid.FindChunkData(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
     }
 
     [[nodiscard]] std::size_t ToIndex(int32_t x, int32_t y) const
@@ -110,11 +105,11 @@ detail::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader&
 
 /** Calls fn(index, x, y) for every column of a chunk, in the order of LocalToIndex. */
 template <class Fn>
-    requires std::invocable<Fn&, int32_t, int32_t, int32_t>
+    requires std::invocable<Fn&, std::size_t, int32_t, int32_t>
 void ForEachColumn(const core::ColumnSpace& space, Fn&& fn)
 {
     const int32_t size = core::GetChunkSizeInCells(space);
-    int32_t index = 0;
+    std::size_t index = 0;
     for (int32_t y = 0; y < size; ++y)
     {
         for (int32_t x = 0; x < size; ++x, ++index)
@@ -173,19 +168,19 @@ Water::Water(const WaterDesc& desc)
 {
 }
 
-core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count)
+core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
 {
     if (Grounds.HasChunk(chunk))
     {
         return core::MakeError(core::ErrorCode::AlreadyExists, "the water chunk already exists");
     }
-    if (const core::ValidationResult valid = ValidateGroundHeights(groundHeights, count); valid.HasError())
+    if (const core::ValidationResult valid = ValidateGroundHeights(groundHeights); valid.HasError())
     {
         return valid;
     }
 
     // In every grid, so that the i-th chunk stays the same one in all of them
-    std::copy_n(groundHeights, count, Grounds.CreateChunk(chunk, 0.0f));
+    std::copy(groundHeights.begin(), groundHeights.end(), Grounds.CreateChunk(chunk, 0.0f).begin());
     Depths.CreateChunk(chunk, 0.0f);
     FlowsX.CreateChunk(chunk, 0.0f);
     FlowsY.CreateChunk(chunk, 0.0f);
@@ -193,30 +188,30 @@ core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, c
     return core::MakeSuccess();
 }
 
-core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count)
+core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
 {
-    float* grounds = Grounds.FindChunkData(chunk);
-    if (grounds == nullptr)
+    const std::span<float> grounds = Grounds.FindChunkData(chunk);
+    if (grounds.empty())
     {
         return core::MakeError(core::ErrorCode::OutOfRange, "the water chunk does not exist");
     }
-    if (const core::ValidationResult valid = ValidateGroundHeights(groundHeights, count); valid.HasError())
+    if (const core::ValidationResult valid = ValidateGroundHeights(groundHeights); valid.HasError())
     {
         return valid;
     }
-    std::copy_n(groundHeights, count, grounds);
+    std::copy(groundHeights.begin(), groundHeights.end(), grounds.begin());
     return core::MakeSuccess();
 }
 
-core::ValidationResult Water::ValidateGroundHeights(const float* groundHeights, int32_t count) const
+core::ValidationResult Water::ValidateGroundHeights(std::span<const float> groundHeights) const
 {
-    if (groundHeights == nullptr || count != core::GetCellsPerChunk(Desc.Space))
+    if (groundHeights.size() != static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space)))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "a water chunk needs one ground height for each of its columns");
     }
     // False for NaN too
     const auto isInRange = [](float height) { return std::abs(height) <= MaxGroundHeight; };
-    if (!std::all_of(groundHeights, groundHeights + count, isInRange))
+    if (!std::all_of(groundHeights.begin(), groundHeights.end(), isInRange))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxGroundHeight");
     }
@@ -272,9 +267,9 @@ void Water::UpdateFlows()
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
         const ChunkReader grounds(Grounds, chunk);
         const ChunkReader depths(Depths, chunk);
-        float* flowsX = FlowsX.GetChunkData(i);
-        float* flowsY = FlowsY.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](int32_t index, int32_t x, int32_t y) {
+        const std::span<float> flowsX = FlowsX.GetChunkData(i);
+        const std::span<float> flowsY = FlowsY.GetChunkData(i);
+        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
             const float ground = grounds.Get(x, y);
             const float depth = depths.Get(x, y);
             // At the edge of the water there is no next column, and the flow stays 0
@@ -300,9 +295,9 @@ void Water::UpdateOutflowScales()
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
         const ChunkReader flowsX(FlowsX, chunk);
         const ChunkReader flowsY(FlowsY, chunk);
-        const float* depths = Depths.GetChunkData(i);
-        float* scales = OutflowScales.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](int32_t index, int32_t x, int32_t y) {
+        const std::span<const float> depths = Depths.GetChunkData(i);
+        const std::span<float> scales = OutflowScales.GetChunkData(i);
+        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
             const float outflow = detail::GetOutflow(GetColumnFlows(flowsX, flowsY, x, y));
             scales[index] = detail::GetOutflowScale(depths[index], outflow, settings);
         });
@@ -314,9 +309,9 @@ void Water::LimitFlows()
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const ChunkReader scales(OutflowScales, Depths.GetChunkCoord(i));
-        float* flowsX = FlowsX.GetChunkData(i);
-        float* flowsY = FlowsY.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](int32_t index, int32_t x, int32_t y) {
+        const std::span<float> flowsX = FlowsX.GetChunkData(i);
+        const std::span<float> flowsY = FlowsY.GetChunkData(i);
+        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
             const float scale = scales.Get(x, y);
             if (const float* nextScale = scales.TryGetNextX(x, y); nextScale != nullptr)
             {
@@ -338,8 +333,8 @@ void Water::MoveWater()
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
         const ChunkReader flowsX(FlowsX, chunk);
         const ChunkReader flowsY(FlowsY, chunk);
-        float* depths = Depths.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](int32_t index, int32_t x, int32_t y) {
+        const std::span<float> depths = Depths.GetChunkData(i);
+        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
             depths[index] = detail::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, x, y), settings);
         });
     }

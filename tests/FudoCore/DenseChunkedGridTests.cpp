@@ -4,7 +4,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -80,7 +83,7 @@ TEST_CASE("A new grid has no chunks", "[core][dense-chunked-grid]")
     CHECK(GetCellsPerChunk(grid.GetSpace()) == 512);
     CHECK(grid.GetChunkCount() == 0);
     CHECK_FALSE(grid.HasChunk(ChunkCoord{ 0, 0, 0 }));
-    CHECK(grid.FindChunkData(ChunkCoord{ 0, 0, 0 }) == nullptr);
+    CHECK(grid.FindChunkData(ChunkCoord{ 0, 0, 0 }).empty());
     CHECK(grid.TryGet(CellCoord{ 0, 0, 0 }) == nullptr);
 }
 
@@ -88,16 +91,12 @@ TEST_CASE("CreateChunk fills every cell with the initial value", "[core][dense-c
 {
     DenseChunkedGrid<float> grid(WaterSpace);
 
-    float* data = grid.CreateChunk(ChunkCoord{ -1, 2, 0 }, 0.25f);
-    REQUIRE(data != nullptr);
+    const std::span<float> data = grid.CreateChunk(ChunkCoord{ -1, 2, 0 }, 0.25f);
+    REQUIRE(data.size() == static_cast<std::size_t>(GetCellsPerChunk(grid.GetSpace())));
     CHECK(grid.GetChunkCount() == 1);
     CHECK(grid.HasChunk(ChunkCoord{ -1, 2, 0 }));
-    CHECK(grid.FindChunkData(ChunkCoord{ -1, 2, 0 }) == data);
-
-    for (int32_t i = 0; i < GetCellsPerChunk(grid.GetSpace()); ++i)
-    {
-        REQUIRE(data[i] == 0.25f);
-    }
+    CHECK(grid.FindChunkData(ChunkCoord{ -1, 2, 0 }).data() == data.data());
+    CHECK(std::all_of(data.begin(), data.end(), [](float value) { return value == 0.25f; }));
 }
 
 TEST_CASE("Set and Get work across chunk boundaries and negative coordinates", "[core][dense-chunked-grid]")
@@ -147,15 +146,15 @@ TEST_CASE("Set and Get work across chunk boundaries and negative coordinates", "
 TEST_CASE("A cell's value is in its chunk's array at LocalToIndex", "[core][dense-chunked-grid]")
 {
     DenseChunkedGrid<float> grid(WaterSpace);
-    const float* data = grid.CreateChunk(ChunkCoord{ -1, 0, 1 }, 0.0f);
+    const std::span<const float> data = grid.CreateChunk(ChunkCoord{ -1, 0, 1 }, 0.0f);
 
     const CellCoord cell{ -3, 5, 14 }; // local (5, 5, 6) in chunk (-1, 0, 1)
     REQUIRE(fudo::core::CellToChunk(WaterSpace, cell) == ChunkCoord{ -1, 0, 1 });
     grid.Set(cell, 7.0f);
 
-    const int32_t index = fudo::core::LocalToIndex(WaterSpace, fudo::core::CellToLocal(WaterSpace, cell));
+    const auto index = static_cast<std::size_t>(fudo::core::LocalToIndex(WaterSpace, fudo::core::CellToLocal(WaterSpace, cell)));
     CHECK(data[index] == 7.0f);
-    CHECK(grid.TryGet(cell) == data + index);
+    CHECK(grid.TryGet(cell) == &data[index]);
 }
 
 TEST_CASE("TryGet returns nullptr for a cell in a chunk that does not exist", "[core][dense-chunked-grid]")
@@ -180,7 +179,7 @@ TEST_CASE("Chunks are visited in creation order", "[core][dense-chunked-grid]")
     CHECK(ChunkOrder(grid) == created);
     for (int32_t i = 0; i < grid.GetChunkCount(); ++i)
     {
-        CHECK(grid.GetChunkData(i) == grid.FindChunkData(grid.GetChunkCoord(i)));
+        CHECK(grid.GetChunkData(i).data() == grid.FindChunkData(grid.GetChunkCoord(i)).data());
     }
 }
 
@@ -193,8 +192,8 @@ TEST_CASE("RemoveChunk moves the last chunk into its place and keeps the other a
     const ChunkCoord d{ 3, 0, 0 };
     (void)grid.CreateChunk(a, 1.0f);
     (void)grid.CreateChunk(b, 2.0f);
-    const float* cData = grid.CreateChunk(c, 3.0f);
-    const float* dData = grid.CreateChunk(d, 4.0f);
+    const std::span<const float> cData = grid.CreateChunk(c, 3.0f);
+    const std::span<const float> dData = grid.CreateChunk(d, 4.0f);
 
     grid.RemoveChunk(b);
     CHECK_FALSE(grid.HasChunk(b));
@@ -202,8 +201,8 @@ TEST_CASE("RemoveChunk moves the last chunk into its place and keeps the other a
     CHECK(ChunkOrder(grid) == std::vector<ChunkCoord>{ a, d, c });
 
     // The arrays themselves did not move
-    CHECK(grid.FindChunkData(c) == cData);
-    CHECK(grid.FindChunkData(d) == dData);
+    CHECK(grid.FindChunkData(c).data() == cData.data());
+    CHECK(grid.FindChunkData(d).data() == dData.data());
     CHECK(dData[0] == 4.0f);
 
     // Removing the last chunk
@@ -242,11 +241,11 @@ TEST_CASE("A grid can be moved, but not copied", "[core][dense-chunked-grid]")
     STATIC_CHECK_FALSE(std::is_copy_assignable_v<DenseChunkedGrid<float>>);
 
     DenseChunkedGrid<float> source(WaterSpace);
-    const float* data = source.CreateChunk(ChunkCoord{ 1, 2, 3 }, 9.0f);
+    const std::span<const float> data = source.CreateChunk(ChunkCoord{ 1, 2, 3 }, 9.0f);
 
     const DenseChunkedGrid<float> moved(std::move(source));
     CHECK(moved.GetChunkCount() == 1);
-    CHECK(moved.FindChunkData(ChunkCoord{ 1, 2, 3 }) == data);
+    CHECK(moved.FindChunkData(ChunkCoord{ 1, 2, 3 }).data() == data.data());
     CHECK(moved.Get(CellCoord{ 8, 16, 24 }) == 9.0f);
 }
 
@@ -274,13 +273,13 @@ TEST_CASE("Material ids can be stored", "[core][dense-chunked-grid]")
 TEST_CASE("Misusing chunks is caught by FUDO_ASSERT and changes nothing", "[core][dense-chunked-grid]")
 {
     DenseChunkedGrid<float> grid(WaterSpace);
-    const float* data = grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 1.0f);
+    const std::span<const float> data = grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 1.0f);
 
     const fudo::test::ScopedAssertSpy spy;
 
     SECTION("Creating a chunk twice returns the existing chunk")
     {
-        CHECK(grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 2.0f) == data);
+        CHECK(grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 2.0f).data() == data.data());
         CHECK(spy.GetFailureCount() == 1);
         CHECK(data[0] == 1.0f);
         CHECK(grid.GetChunkCount() == 1);

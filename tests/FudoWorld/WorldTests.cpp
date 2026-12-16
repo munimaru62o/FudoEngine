@@ -4,7 +4,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
-#include <iterator>
 #include <string>
 #include <utility>
 
@@ -43,7 +42,6 @@ constexpr MaterialDef Materials[] = {
     { Stone, "Stone", true },
     { Sand, "Sand", true },
 };
-constexpr int32_t MaterialCount = static_cast<int32_t>(std::size(Materials));
 
 constexpr TerrainDesc ValidTerrain{ GridSpace{ 0.5, 2 }, 16 };
 
@@ -52,7 +50,6 @@ WorldDesc MakeDesc(const TerrainDesc* terrain)
     WorldDesc desc;
     desc.EmptyMaterial = Air;
     desc.Materials = Materials;
-    desc.MaterialCount = MaterialCount;
     desc.Terrain = terrain;
     return desc;
 }
@@ -97,16 +94,6 @@ TEST_CASE("Create fails for an invalid desc", "[world]")
 {
     WorldDesc desc = MakeDesc(&ValidTerrain);
 
-    SECTION("A negative MaterialCount")
-    {
-        desc.MaterialCount = -1;
-    }
-
-    SECTION("A null Materials with a positive MaterialCount")
-    {
-        desc.Materials = nullptr;
-    }
-
     SECTION("An empty material whose Id is not EmptyMaterialId")
     {
         desc.EmptyMaterial = MaterialDef{ Stone, "Stone", true };
@@ -140,7 +127,6 @@ TEST_CASE("Create fails for a material that is registered twice", "[world]")
     };
     WorldDesc desc = MakeDesc(&ValidTerrain);
     desc.Materials = duplicated;
-    desc.MaterialCount = static_cast<int32_t>(std::size(duplicated));
 
     const fudo::core::Result<World> world = World::Create(desc);
     REQUIRE(world.HasError());
@@ -150,8 +136,7 @@ TEST_CASE("Create fails for a material that is registered twice", "[world]")
 TEST_CASE("A world needs no materials other than the empty one", "[world]")
 {
     WorldDesc desc = MakeDesc(&ValidTerrain);
-    desc.Materials = nullptr;
-    desc.MaterialCount = 0;
+    desc.Materials = {};
     CHECK(World::Create(desc).HasValue());
 }
 

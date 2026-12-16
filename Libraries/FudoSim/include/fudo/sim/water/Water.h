@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <cstdint>
+#include <span>
 
 #include "fudo/core/ColumnSpace.h"
 #include "fudo/core/CommandQueue.h"
@@ -85,7 +85,7 @@ struct WaterDesc
  * if (water.HasError()) { ... }
  *
  * const std::vector<float> ground(GetCellsPerChunk(desc.Space), 0.0f);
- * water->CreateChunk(ColumnChunkCoord{ 0, 0 }, ground.data(), static_cast<int32_t>(ground.size()));
+ * water->CreateChunk(ColumnChunkCoord{ 0, 0 }, ground);
  *
  * water->Enqueue(AddWaterCommand{ pos, 2.0f });
  * water->Step();
@@ -127,19 +127,18 @@ class Water
      * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::InvalidArgument for wrong heights.
      *
      * @param groundHeights The height of the ground in each column (m), in the order of LocalToIndex. They are copied.
-     *                      Each must be within MaxGroundHeight.
-     * @param count         The number of heights. Must be GetCellsPerChunk(GetSpace()).
+     *                      There must be GetCellsPerChunk(GetSpace()) of them, each within MaxGroundHeight.
      */
-    [[nodiscard]] core::ValidationResult CreateChunk(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count);
+    [[nodiscard]] core::ValidationResult CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights);
 
     /**
      * Changes the ground of a chunk, e.g. after digging.
      * Each column keeps the depth of its water, so the water level moves with the ground.
      *
      * Fails with ErrorCode::OutOfRange if the chunk does not exist, or ErrorCode::InvalidArgument for wrong heights.
-     * The parameters are the same as for CreateChunk.
+     * The heights are the same as for CreateChunk.
      */
-    [[nodiscard]] core::ValidationResult SetGroundHeights(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count);
+    [[nodiscard]] core::ValidationResult SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights);
 
     // --- Changing the water ---
 
@@ -167,7 +166,7 @@ class Water
 
   private:
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
-    [[nodiscard]] core::ValidationResult ValidateGroundHeights(const float* groundHeights, int32_t count) const;
+    [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;
 
     // The parts of a Step, in order. Each visits every column,
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.

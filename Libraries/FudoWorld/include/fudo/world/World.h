@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include <cstdint>
 #include <memory>
+#include <span>
 
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
@@ -19,7 +19,7 @@ namespace fudo::world
  * @brief The settings of a world.
  *
  * The host converts them from its own data (e.g. UE settings and DataTables).
- * The arrays and descs it points to only have to be valid during World::Create.
+ * The materials and descs it points to only have to be valid during World::Create.
  */
 struct WorldDesc
 {
@@ -29,10 +29,8 @@ struct WorldDesc
      */
     core::MaterialDef EmptyMaterial;
 
-    /** The other materials (MaterialCount of them). */
-    const core::MaterialDef* Materials = nullptr;
-
-    int32_t MaterialCount = 0;
+    /** The other materials. */
+    std::span<const core::MaterialDef> Materials;
 
     /** The terrain, or nullptr for a world without terrain. */
     const terrain::TerrainDesc* Terrain = nullptr;
@@ -79,9 +77,7 @@ class World
   public:
     /**
      * Registers the materials and creates the modules that desc asks for.
-     * Fails with the first error found: ErrorCode::InvalidArgument for a negative MaterialCount
-     * or a null Materials with a positive MaterialCount, or the error of MaterialRegistry::Create / Register
-     * or of a module's Create.
+     * Fails with the first error found: the error of MaterialRegistry::Create / Register or of a module's Create.
      */
     [[nodiscard]] FUDO_WORLD_API static core::Result<World> Create(const WorldDesc& desc);
 

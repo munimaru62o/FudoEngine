@@ -42,23 +42,14 @@ core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials,
 
 core::Result<World> World::Create(const WorldDesc& desc)
 {
-    if (desc.MaterialCount < 0)
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::MaterialCount must not be negative");
-    }
-    if (desc.MaterialCount > 0 && desc.Materials == nullptr)
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::Materials must not be null when MaterialCount is positive");
-    }
-
     core::Result<core::MaterialRegistry> materials = core::MaterialRegistry::Create(desc.EmptyMaterial);
     if (materials.HasError())
     {
         return core::Unexpected{ materials.GetError() };
     }
-    for (int32_t i = 0; i < desc.MaterialCount; ++i)
+    for (const core::MaterialDef& material : desc.Materials)
     {
-        if (const core::ValidationResult registered = materials->Register(desc.Materials[i]); registered.HasError())
+        if (const core::ValidationResult registered = materials->Register(material); registered.HasError())
         {
             return core::Unexpected{ registered.GetError() };
         }
