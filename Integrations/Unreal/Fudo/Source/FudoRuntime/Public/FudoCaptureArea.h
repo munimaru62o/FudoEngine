@@ -18,7 +18,10 @@
  *   Every cell that a shape reaches into is filled, so thin walls have no holes.
  *
  * They are captured only if they are not movable and their collision blocks WorldDynamic.
- * Static meshes without simple collision, or set to use their complex collision as simple, are skipped with a warning in the log.
+ * Collision shapes that are turned off in their mesh are left out.
+ * These are skipped with a warning in the log:
+ * - Landscapes that are tilted (rotated around X or Y)
+ * - Static meshes without simple collision, or set to use their complex collision as simple
  *
  * The terrain is a copy of the level at that time: digging it does not change the level, and moving a mesh later does not change the terrain.
  * If areas with different materials overlap, either material can end up in the cells they share.

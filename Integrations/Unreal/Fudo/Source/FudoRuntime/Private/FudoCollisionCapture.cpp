@@ -10,6 +10,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -31,6 +32,20 @@ bool IsFixedAndBlocking(const UPrimitiveComponent& component)
         && component.GetMobility() != EComponentMobility::Movable
         && component.GetCollisionEnabled() != ECollisionEnabled::NoCollision
         && component.GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block;
+}
+
+/** Whether a collision shape of a component is on. Each shape has a setting of its own, besides the one of the component. */
+bool IsShapeEnabled(const UPrimitiveComponent& component, const FKShapeElem& shape)
+{
+    return CollisionEnabledIntersection(component.GetCollisionEnabled(), shape.GetCollisionEnabled()) != ECollisionEnabled::NoCollision;
+}
+
+/** Whether a transform keeps vertical lines vertical, so it only turns around the Z axis. */
+bool IsUpright(const FTransform& transform)
+{
+    // About 5 cm over 500 m
+    constexpr double Tolerance = 1.0e-4;
+    return transform.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector, Tolerance);
 }
 
 /** The box in the world (cm) that the cells fill, from the lowest corner of the first one to the highest corner of the last one. */
@@ -56,6 +71,8 @@ fudo::core::CapsuleShape MakeCapsule(const FVector& center, const FVector& axis,
 /**
  * The height of a landscape component (cm) at a location seen from above, or unset where it has no ground:
  * outside the component, or in a hole.
+ *
+ * @param toWorld Must be upright (IsUpright).
  */
 TOptional<double> FindLandscapeHeight(
     const Chaos::FHeightField& heightField, const FTransform& toWorld, double collisionScale, double worldX, double worldY)
@@ -119,7 +136,7 @@ class FCollisionCapture
         {
             if (component.Bounds.GetBox().Intersect(AreaBounds))
             {
-                WarnOnce(component, TEXT("it has no simple collision, or uses its complex collision as simple"));
+                WarnOnce(component.GetStaticMesh(), component, TEXT("it has no simple collision, or uses its complex collision as simple"));
             }
             return false;
         }
@@ -149,6 +166,11 @@ class FCollisionCapture
         // Seen from above only: ground above the area fills it to the top
         if (!bounds.IntersectXY(AreaBounds))
         {
+            return false;
+        }
+        if (!IsUpright(component.GetComponentTransform()))
+        {
+            WarnOnce(component.GetOwner(), component, TEXT("the landscape is tilted. Only a rotation around the Z axis is supported"));
             return false;
         }
         if (!component.HeightfieldRef.IsValid() || !component.HeightfieldRef->HeightfieldGeometry.IsValid())
@@ -204,63 +226,80 @@ class FCollisionCapture
     /**
      * Captures the simple collision of a mesh at one place.
      *
-     * @param component The component of the mesh, for the log.
+     * @param component The component of the mesh, for its settings and for the log.
      */
     bool CaptureShapes(const UStaticMeshComponent& component, const FKAggregateGeom& shapes, const FTransform& toWorld)
     {
         bool isCaptured = false;
+        isCaptured |= CaptureEnabledElements(component, shapes.BoxElems, toWorld);
+        isCaptured |= CaptureEnabledElements(component, shapes.ConvexElems, toWorld);
+        isCaptured |= CaptureEnabledElements(component, shapes.SphereElems, toWorld);
+        isCaptured |= CaptureEnabledElements(component, shapes.SphylElems, toWorld);
+        return isCaptured;
+    }
 
-        // --- Boxes ---
-        for (const FKBoxElem& box : shapes.BoxElems)
+    /** Captures the shapes of one kind, with the CaptureElement for it. */
+    template <class Element>
+    bool CaptureEnabledElements(const UStaticMeshComponent& component, const TArray<Element>& elements, const FTransform& toWorld)
+    {
+        bool isCaptured = false;
+        for (const Element& element : elements)
         {
-            constexpr int32 CornerCount = 8;
-            // Formatted by hand, with two triangles of a side next to each other
-            // clang-format off
-            static constexpr int32 Triangles[] = {
-                0, 2, 6,  0, 6, 4, // -X
-                1, 3, 7,  1, 7, 5, // +X
-                0, 1, 5,  0, 5, 4, // -Y
-                2, 3, 7,  2, 7, 6, // +Y
-                0, 1, 3,  0, 3, 2, // -Z
-                4, 5, 7,  4, 7, 6, // +Z
-            };
-            // clang-format on
-            TArray<FVector, TInlineAllocator<CornerCount>> corners;
-            for (int32 i = 0; i < CornerCount; ++i)
+            if (IsShapeEnabled(component, element))
             {
-                // Bit 0 of a corner's index is its side along X, bit 1 along Y and bit 2 along Z
-                const FVector side((i & 1) != 0 ? 0.5 : -0.5, (i & 2) != 0 ? 0.5 : -0.5, (i & 4) != 0 ? 0.5 : -0.5);
-                corners.Add(side * FVector(box.X, box.Y, box.Z));
+                isCaptured |= CaptureElement(component, element, toWorld);
             }
-            isCaptured |= CaptureConvex(component, corners, Triangles, box.GetTransform(), toWorld);
-        }
-
-        // --- Convex shapes ---
-        for (const FKConvexElem& convex : shapes.ConvexElems)
-        {
-            // UE normally has the indices ready
-            const TArray<int32> missingTriangles = convex.IndexData.IsEmpty() ? convex.GetChaosConvexIndices() : TArray<int32>();
-            const TArray<int32>& triangles = convex.IndexData.IsEmpty() ? missingTriangles : convex.IndexData;
-            isCaptured |= CaptureConvex(component, convex.VertexData, triangles, convex.GetTransform(), toWorld);
-        }
-
-        // --- Spheres and capsules ---
-        // They stay round with any scale, so UE decides their size
-        const FVector scale = toWorld.GetScale3D();
-        for (const FKSphereElem& sphere : shapes.SphereElems)
-        {
-            const FKSphereElem scaled = sphere.GetFinalScaled(scale, FTransform::Identity);
-            const FVector center = toWorld.TransformPositionNoScale(scaled.Center);
-            isCaptured |= CaptureShape(component, MakeCapsule(center, FVector::UpVector, 0.0, scaled.Radius));
-        }
-        for (const FKSphylElem& capsule : shapes.SphylElems)
-        {
-            const FKSphylElem scaled = capsule.GetFinalScaled(scale, FTransform::Identity);
-            const FVector center = toWorld.TransformPositionNoScale(scaled.Center);
-            const FVector axis = toWorld.TransformVectorNoScale(scaled.Rotation.RotateVector(FVector::UpVector));
-            isCaptured |= CaptureShape(component, MakeCapsule(center, axis, scaled.Length, scaled.Radius));
         }
         return isCaptured;
+    }
+
+    bool CaptureElement(const UStaticMeshComponent& component, const FKBoxElem& box, const FTransform& toWorld)
+    {
+        constexpr int32 CornerCount = 8;
+        // Formatted by hand, with two triangles of a side next to each other
+        // clang-format off
+        static constexpr int32 Triangles[] = {
+            0, 2, 6,  0, 6, 4, // -X
+            1, 3, 7,  1, 7, 5, // +X
+            0, 1, 5,  0, 5, 4, // -Y
+            2, 3, 7,  2, 7, 6, // +Y
+            0, 1, 3,  0, 3, 2, // -Z
+            4, 5, 7,  4, 7, 6, // +Z
+        };
+        // clang-format on
+        TArray<FVector, TInlineAllocator<CornerCount>> corners;
+        for (int32 i = 0; i < CornerCount; ++i)
+        {
+            // Bit 0 of a corner's index is its side along X, bit 1 along Y and bit 2 along Z
+            const FVector side((i & 1) != 0 ? 0.5 : -0.5, (i & 2) != 0 ? 0.5 : -0.5, (i & 4) != 0 ? 0.5 : -0.5);
+            corners.Add(side * FVector(box.X, box.Y, box.Z));
+        }
+        return CaptureConvex(component, corners, Triangles, box.GetTransform(), toWorld);
+    }
+
+    bool CaptureElement(const UStaticMeshComponent& component, const FKConvexElem& convex, const FTransform& toWorld)
+    {
+        // UE normally has the indices ready
+        const TArray<int32> missingTriangles = convex.IndexData.IsEmpty() ? convex.GetChaosConvexIndices() : TArray<int32>();
+        const TArray<int32>& triangles = convex.IndexData.IsEmpty() ? missingTriangles : convex.IndexData;
+        return CaptureConvex(component, convex.VertexData, triangles, convex.GetTransform(), toWorld);
+    }
+
+    // Spheres and capsules stay round with any scale, so UE decides their size (GetFinalScaled)
+
+    bool CaptureElement(const UStaticMeshComponent& component, const FKSphereElem& sphere, const FTransform& toWorld)
+    {
+        const FKSphereElem scaled = sphere.GetFinalScaled(toWorld.GetScale3D(), FTransform::Identity);
+        const FVector center = toWorld.TransformPositionNoScale(scaled.Center);
+        return CaptureShape(component, MakeCapsule(center, FVector::UpVector, 0.0, scaled.Radius));
+    }
+
+    bool CaptureElement(const UStaticMeshComponent& component, const FKSphylElem& capsule, const FTransform& toWorld)
+    {
+        const FKSphylElem scaled = capsule.GetFinalScaled(toWorld.GetScale3D(), FTransform::Identity);
+        const FVector center = toWorld.TransformPositionNoScale(scaled.Center);
+        const FVector axis = toWorld.TransformVectorNoScale(scaled.Rotation.RotateVector(FVector::UpVector));
+        return CaptureShape(component, MakeCapsule(center, axis, scaled.Length, scaled.Radius));
     }
 
     /** Moves the vertices of a convex shape to the world, then captures it. */
@@ -303,22 +342,25 @@ class FCollisionCapture
             fudo::core::ForEachCellRowInShape(Space, shape, fudo::core::ShapeCoverage::TouchedCells, Area, addRow);
         if (result.HasError())
         {
-            WarnOnce(component, UTF8_TO_TCHAR(result.GetError().Message));
+            WarnOnce(component.GetStaticMesh(), component, UTF8_TO_TCHAR(result.GetError().Message));
         }
         return isCaptured;
     }
 
-    /** Logs that a mesh, or a part of it, is not captured. Only the first time for each mesh, since a level can use one many times. */
-    void WarnOnce(const UStaticMeshComponent& component, const TCHAR* reason)
+    /**
+     * Logs that a component, or a part of it, is not captured.
+     *
+     * @param source What has to be changed to fix it (e.g. the mesh). Only its first warning is logged, since many components can share it.
+     */
+    void WarnOnce(const UObject* source, const UPrimitiveComponent& component, const TCHAR* reason)
     {
-        const UStaticMesh* mesh = component.GetStaticMesh();
         bool isAlreadyWarned = false;
-        WarnedMeshes.Add(mesh, &isAlreadyWarned);
+        WarnedSources.Add(source, &isAlreadyWarned);
         UE_CLOG(!isAlreadyWarned,
             LogFudo,
             Warning,
             TEXT("%s (%s) is not captured completely: %s"),
-            *GetPathNameSafe(mesh),
+            *GetPathNameSafe(source),
             *component.GetPathName(),
             reason);
     }
@@ -332,8 +374,8 @@ class FCollisionCapture
 
     TFunctionRef<void(const fudo::core::CellBox&)> AddCells;
 
-    /** The meshes that WarnOnce already logged. */
-    TSet<const UStaticMesh*> WarnedMeshes;
+    /** What WarnOnce already logged. */
+    TSet<const UObject*> WarnedSources;
 };
 } // namespace
 
