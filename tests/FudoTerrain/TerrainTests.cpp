@@ -16,6 +16,7 @@
 #include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
+#include "fudo/core/ShapeCells.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 
@@ -540,4 +541,31 @@ TEST_CASE("Trace finds the first filled cell and the cell before it", "[terrain]
         CHECK_FALSE(terrain.Trace(getCenter(-3, 0), WorldPos{ 1.0e300, 0.25, 0.25 }).has_value());
         CHECK_FALSE(terrain.Trace(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 }, getCenter(12, 0)).has_value());
     }
+}
+
+TEST_CASE("The terrain can be filled with the cells of a shape", "[terrain]")
+{
+    // A beam above flat ground
+    constexpr fudo::core::CapsuleShape Beam{ WorldPos{ -3.0, 0.0, 3.0 }, WorldPos{ 3.0, 0.0, 3.0 }, 0.5 };
+    constexpr CellBox Area{ CellCoord{ -4, -4, 0 }, CellCoord{ 3, 3, 15 } };
+    const std::vector<double> groundHeights(64, 1.0);
+    Terrain terrain = MakeTerrain();
+    const auto fill = [&terrain](const CellBox& cells) { Enqueue(terrain, FillBoxCommand{ cells, Stone }); };
+
+    REQUIRE(ForEachCellColumnInGround(TerrainSpace, Area, groundHeights, fill).IsSuccess());
+    REQUIRE(ForEachCellRowInShape(TerrainSpace, Beam, fudo::core::ShapeCoverage::CellCenters, Area, fill).IsSuccess());
+    terrain.ApplyCommands();
+
+    // The space between the ground and the beam stays empty
+    for (const int32_t x : { -4, -1, 0, 3 })
+    {
+        CHECK(terrain.GetMaterial(CellCoord{ x, 0, 1 }) == Stone);
+        CHECK(terrain.GetMaterial(CellCoord{ x, 0, 2 }) == EmptyMaterialId);
+        CHECK(terrain.GetMaterial(CellCoord{ x, 0, 4 }) == EmptyMaterialId);
+        CHECK(terrain.GetMaterial(CellCoord{ x, 0, 5 }) == Stone);
+        CHECK(terrain.GetMaterial(CellCoord{ x, 0, 6 }) == Stone);
+        CHECK(terrain.GetMaterial(CellCoord{ x, 0, 7 }) == EmptyMaterialId);
+    }
+    CHECK(terrain.FindGroundHeight(ColumnCoord{ 0, 0 }, MakeMaterials()) == 3.5);
+    CHECK(terrain.FindGroundHeight(ColumnCoord{ 0, 3 }, MakeMaterials()) == 1.0);
 }
