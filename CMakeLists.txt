@@ -18,6 +18,7 @@ include(FudoTargets)
 
 # Libraries (dependencies always point downward: Core <- Sim / Terrain <- World)
 add_subdirectory(Libraries/FudoCore)
+add_subdirectory(Libraries/FudoSim)
 add_subdirectory(Libraries/FudoTerrain)
 add_subdirectory(Libraries/FudoWorld)
 

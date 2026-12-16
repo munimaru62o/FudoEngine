@@ -1,0 +1,206 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include <cstdint>
+
+#include "fudo/core/ColumnSpace.h"
+#include "fudo/core/CommandQueue.h"
+#include "fudo/core/Coord.h"
+#include "fudo/core/DenseChunkedGrid.h"
+#include "fudo/core/Result.h"
+#include "fudo/sim/water/WaterCommand.h"
+
+namespace fudo::sim
+{
+// The limits of the input. They are far beyond any real use, and far below the largest float,
+// so nothing overflows in the calculation, not even in a difference or a product of the values.
+
+/** The ground heights are from -MaxGroundHeight to MaxGroundHeight (m). */
+inline constexpr float MaxGroundHeight = 1.0e6f;
+
+/** The most water that one AddWaterCommand can add, as a depth on its column (m). */
+inline constexpr float MaxAddedDepth = 1.0e6f;
+
+/**
+ * @struct WaterDesc
+ * @brief The settings of the surface water.
+ *
+ * The values come from external data (UE settings, test code, ...).
+ *
+ * @note The defaults are intentionally invalid, so a WaterDesc whose values were never set fails Validate().
+ */
+struct WaterDesc
+{
+    core::ColumnSpace Space;
+
+    /** The time that one Step advances (s). More than 0. */
+    double StepSeconds = 0.0;
+
+    /**
+     * The depth of the pipes that join neighboring columns (m). More than 0.
+     * Waves travel at sqrt(Gravity * PipeDepth) m/s (Gravity is the acceleration of gravity), whatever the real depth of the water is,
+     * so use the typical depth of the water in the game. Larger values need a shorter step (see Validate).
+     */
+    double PipeDepth = 0.0;
+
+    /**
+     * How fast flows lose their speed (1/s). 0 or more.
+     * A flow that nothing drives falls to exp(-FlowDamping) of its speed in one second.
+     *
+     * @note With 0, waves never settle.
+     */
+    double FlowDamping = 0.0;
+};
+
+/**
+ * Fails with ErrorCode::InvalidArgument if a value breaks its rule, if StepSeconds is too long for the other values,
+ * or if the values are so large or small that the calculation could overflow.
+ *
+ * With too long a step the water overshoots the level it moves toward, by more at each step, and never calms down.
+ * The limit depends only on the settings and not on the state of the water, so water that passes here stays stable.
+ * It is at most about 0.7 * CellSize / sqrt(Gravity * PipeDepth) seconds, and shorter with strong damping.
+ * With the gravity of the Earth, that is 0.22 s for a CellSize and a PipeDepth of 1 m.
+ */
+[[nodiscard]] core::ValidationResult Validate(const WaterDesc& desc);
+
+/**
+ * @class Water
+ * @brief The water on the surface: how deep it is on each column of the ground, and how it flows.
+ *
+ * It uses the virtual pipe method. Neighboring columns are joined by a pipe,
+ * the difference of their water levels speeds up the flow in the pipe, and the flow is kept for the next step,
+ * so the water has momentum.
+ *
+ * - Water exists only in the chunks made with CreateChunk. Nothing flows out of them, as if there were a wall around them.
+ * - Each column has one ground height and one body of water on it,
+ *   so there is no water under a ceiling (tunnels, caves) and none in the air (waterfalls).
+ * - The water does not know the terrain. Whoever owns both gives it the ground heights.
+ * - Water is added with Enqueue, and the next Step applies it.
+ *
+ * Usage:
+ * @code
+ * Result<Water> water = Water::Create(desc);
+ * if (water.HasError()) { ... }
+ *
+ * const std::vector<float> ground(GetCellsPerChunk(desc.Space), 0.0f);
+ * water->CreateChunk(ColumnChunkCoord{ 0, 0 }, ground.data(), static_cast<int32_t>(ground.size()));
+ *
+ * water->Enqueue(AddWaterCommand{ pos, 2.0f });
+ * water->Step();
+ * const float depth = water->GetDepth(column);
+ * @endcode
+ *
+ * @note The depths are float, so the total amount of water drifts by rounding errors (but by nothing else) as the water moves.
+ */
+class Water
+{
+  private:
+    using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
+
+  public:
+    /** Fails if desc fails Validate. */
+    [[nodiscard]] static core::Result<Water> Create(const WaterDesc& desc);
+
+  public:
+    // Move-only like the grids, with noexcept moves so the water can be stored in a Result
+    Water(const Water&) = delete;
+    Water(Water&&) noexcept = default;
+    ~Water() = default;
+
+  private:
+    explicit Water(const WaterDesc& desc);
+
+  public:
+    Water& operator=(const Water&) = delete;
+    Water& operator=(Water&&) noexcept = default;
+
+  public:
+    [[nodiscard]] const core::ColumnSpace& GetSpace() const { return Desc.Space; }
+
+    // --- The ground ---
+
+    /**
+     * Adds a chunk without water. From the next Step, water flows between it and the chunks next to it.
+     *
+     * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::InvalidArgument for wrong heights.
+     *
+     * @param groundHeights The height of the ground in each column (m), in the order of LocalToIndex. They are copied.
+     *                      Each must be within MaxGroundHeight.
+     * @param count         The number of heights. Must be GetCellsPerChunk(GetSpace()).
+     */
+    [[nodiscard]] core::ValidationResult CreateChunk(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count);
+
+    /**
+     * Changes the ground of a chunk, e.g. after digging.
+     * Each column keeps the depth of its water, so the water level moves with the ground.
+     *
+     * Fails with ErrorCode::OutOfRange if the chunk does not exist, or ErrorCode::InvalidArgument for wrong heights.
+     * The parameters are the same as for CreateChunk.
+     */
+    [[nodiscard]] core::ValidationResult SetGroundHeights(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count);
+
+    // --- Changing the water ---
+
+    /**
+     * Queues water to add. It changes nothing until the next Step.
+     *
+     * Fails (and queues nothing) with ErrorCode::OutOfRange if the position is not in a chunk of the water,
+     * or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedDepth on the column.
+     */
+    [[nodiscard]] core::ValidationResult Enqueue(const AddWaterCommand& command);
+
+    /** Applies the queued commands, then advances the water by StepSeconds. */
+    void Step();
+
+    // --- Reading ---
+
+    /** The depth of the water on a column (m). 0 if its chunk does not exist. */
+    [[nodiscard]] float GetDepth(const core::ColumnCoord& column) const;
+
+    /**
+     * Whether a position is in the water: at or above the ground and below the water level.
+     * False outside the chunks of the water, for any position (including NaN).
+     */
+    [[nodiscard]] bool IsUnderwater(const core::WorldPos& pos) const;
+
+  private:
+    /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
+    [[nodiscard]] core::ValidationResult ValidateGroundHeights(const float* groundHeights, int32_t count) const;
+
+    // The parts of a Step, in order. Each visits every column,
+    // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
+
+    void ApplyCommands();
+    void UpdateFlows();
+    void UpdateOutflowScales();
+    void LimitFlows();
+    void MoveWater();
+
+  private:
+    WaterDesc Desc;
+    core::CommandQueue<AddWaterCommand> Commands;
+
+    // One value per column in each grid.
+    // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.
+
+    /** The height of the ground (m). */
+    FloatGrid Grounds;
+
+    /** The depth of the water (m). Never below 0. */
+    FloatGrid Depths;
+
+    /**
+     * The flow from the column to the next one along +X (m^3/s). Negative if the water flows the other way.
+     * The flow on the column's other side belongs to the column before it, so each side between two columns has one flow.
+     */
+    FloatGrid FlowsX;
+
+    /** The same along +Y. */
+    FloatGrid FlowsY;
+
+    /** The part of the flows out of the column that its water is enough for (0 to 1). Only used during a Step. */
+    FloatGrid OutflowScales;
+};
+} // namespace fudo::sim

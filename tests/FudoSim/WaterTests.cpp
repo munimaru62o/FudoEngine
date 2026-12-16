@@ -1,0 +1,453 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <utility>
+#include <vector>
+
+#include "Support/CoreStringMakers.h"
+#include "fudo/core/ColumnSpace.h"
+#include "fudo/core/Coord.h"
+#include "fudo/core/Result.h"
+#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterCommand.h"
+#include "water/WaterFlow.h"
+
+using Catch::Approx;
+using fudo::core::ColumnChunkCoord;
+using fudo::core::ColumnCoord;
+using fudo::core::ColumnSpace;
+using fudo::core::ErrorCode;
+using fudo::core::Result;
+using fudo::core::WorldPos;
+using fudo::sim::AddWaterCommand;
+using fudo::sim::MaxAddedDepth;
+using fudo::sim::MaxGroundHeight;
+using fudo::sim::Water;
+using fudo::sim::WaterDesc;
+
+namespace
+{
+constexpr double StepSeconds = 1.0 / 30.0;
+
+/** 1 m columns, 4 per chunk side. */
+constexpr WaterDesc ValidDesc{ ColumnSpace{ 1.0, 2 }, StepSeconds, 1.0, 0.5 };
+
+/** The test area: columns from -8 to 7 on each axis. It has the same columns for every ChunkShift up to 3. */
+constexpr int32_t AreaFirst = -8;
+constexpr int32_t AreaLast = 7;
+
+/** The rounding errors of float depths, as a part of the total. */
+constexpr double VolumeTolerance = 1e-4;
+
+Water MakeWater(const WaterDesc& desc)
+{
+    Result<Water> water = Water::Create(desc);
+    REQUIRE(water.HasValue());
+    return std::move(*water);
+}
+
+/** The ground heights of a chunk, from groundAt(column). */
+template <class Fn>
+std::vector<float> MakeGround(const ColumnSpace& space, const ColumnChunkCoord& chunk, Fn&& groundAt)
+{
+    std::vector<float> heights;
+    for (int32_t i = 0; i < GetCellsPerChunk(space); ++i)
+    {
+        heights.push_back(groundAt(ChunkToCell(space, chunk) + IndexToLocal(space, i)));
+    }
+    return heights;
+}
+
+int32_t GetCount(const std::vector<float>& heights)
+{
+    return static_cast<int32_t>(heights.size());
+}
+
+/** The chunks of the test area. */
+std::vector<ColumnChunkCoord> GetAreaChunks(const ColumnSpace& space)
+{
+    const ColumnChunkCoord first = CellToChunk(space, ColumnCoord{ AreaFirst, AreaFirst });
+    const ColumnChunkCoord last = CellToChunk(space, ColumnCoord{ AreaLast, AreaLast });
+    std::vector<ColumnChunkCoord> chunks;
+    for (int32_t y = first.Y; y <= last.Y; ++y)
+    {
+        for (int32_t x = first.X; x <= last.X; ++x)
+        {
+            chunks.push_back(ColumnChunkCoord{ x, y });
+        }
+    }
+    return chunks;
+}
+
+/** Water over the test area, with the ground from groundAt(column). */
+template <class Fn>
+Water MakeArea(const WaterDesc& desc, Fn&& groundAt, bool reverseChunks = false)
+{
+    Water water = MakeWater(desc);
+    std::vector<ColumnChunkCoord> chunks = GetAreaChunks(desc.Space);
+    if (reverseChunks)
+    {
+        std::reverse(chunks.begin(), chunks.end());
+    }
+    for (const ColumnChunkCoord& chunk : chunks)
+    {
+        const std::vector<float> ground = MakeGround(desc.Space, chunk, groundAt);
+        REQUIRE(water.CreateChunk(chunk, ground.data(), GetCount(ground)).IsSuccess());
+    }
+    return water;
+}
+
+float FlatGround(const ColumnCoord&)
+{
+    return 0.0f;
+}
+
+/** A slope down along X with a pit and a wall, so water speeds up, falls in, and is stopped. */
+float RoughGround(const ColumnCoord& column)
+{
+    if (column.X == 5)
+    {
+        return 20.0f;
+    }
+    if (column.X >= 1 && column.X <= 2 && column.Y >= -2 && column.Y <= 1)
+    {
+        return -2.0f;
+    }
+    return static_cast<float>(-column.X) * 0.25f;
+}
+
+void Add(Water& water, const ColumnCoord& column, float volume)
+{
+    const double size = water.GetSpace().CellSize;
+    const WorldPos center{ (column.X + 0.5) * size, (column.Y + 0.5) * size, 0.0 };
+    REQUIRE(water.Enqueue(AddWaterCommand{ center, volume }).IsSuccess());
+}
+
+void Steps(Water& water, int32_t count)
+{
+    for (int32_t i = 0; i < count; ++i)
+    {
+        water.Step();
+    }
+}
+
+/** The depth of every column of the test area, always in the same order. */
+std::vector<float> GetDepths(const Water& water)
+{
+    std::vector<float> depths;
+    for (int32_t y = AreaFirst; y <= AreaLast; ++y)
+    {
+        for (int32_t x = AreaFirst; x <= AreaLast; ++x)
+        {
+            depths.push_back(water.GetDepth(ColumnCoord{ x, y }));
+        }
+    }
+    return depths;
+}
+
+double GetTotalDepth(const Water& water)
+{
+    double total = 0.0;
+    for (const float depth : GetDepths(water))
+    {
+        total += depth;
+    }
+    return total;
+}
+} // namespace
+
+TEST_CASE("Water is created only from valid settings", "[sim][water]")
+{
+    CHECK(Water::Create(ValidDesc).HasValue());
+
+    const double bad = GENERATE(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity());
+    CAPTURE(bad);
+    WaterDesc space = ValidDesc;
+    space.Space.CellSize = bad;
+    WaterDesc step = ValidDesc;
+    step.StepSeconds = bad;
+    WaterDesc pipe = ValidDesc;
+    pipe.PipeDepth = bad;
+    WaterDesc damping = ValidDesc;
+    damping.FlowDamping = bad;
+    CHECK(Validate(space).HasError());
+    CHECK(Validate(step).HasError());
+    CHECK(Validate(pipe).HasError());
+    CHECK(Validate(damping).HasError() == (bad != 0.0)); // Only no damping at all is allowed
+    CHECK(Validate(WaterDesc{}).HasError());
+}
+
+TEST_CASE("A step that is too long for the settings is rejected", "[sim][water]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.StepSeconds = 0.25;
+    const auto result = Water::Create(desc);
+    REQUIRE(result.HasError());
+    CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
+
+    desc.Space.CellSize = 2.0; // Larger columns allow a longer step
+    CHECK(Water::Create(desc).HasValue());
+}
+
+TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
+{
+    // Each passes the check of the step, where a very large value and a very small one cancel out
+    const WaterDesc desc = GENERATE(WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e40, 1e-82, 0.0 }, // DepthPerFlow is too large
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e-41, 1e80, 0.0 },                             // FlowPerLevel is too large, and DepthPerFlow too small
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 });                            // FlowPerLevel is too small, so water would never flow
+    CAPTURE(desc.StepSeconds, desc.PipeDepth);
+    REQUIRE(fudo::sim::detail::IsFlowStable(desc));
+
+    const auto result = Water::Create(desc);
+    REQUIRE(result.HasError());
+    CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][water]")
+{
+    const double damping = GENERATE(0.0, 2.0, 100.0);
+    CAPTURE(damping);
+    WaterDesc desc = ValidDesc;
+    desc.FlowDamping = damping;
+    // The longest step that passes, found by halving the range
+    double valid = 0.001;
+    double invalid = 1.0;
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        const double middle = (valid + invalid) / 2.0;
+        desc.StepSeconds = middle;
+        (Validate(desc).IsSuccess() ? valid : invalid) = middle;
+    }
+    desc.StepSeconds = valid;
+
+    // Small waves of the shortest length, like a chessboard, which grow first
+    Water water = MakeArea(desc, FlatGround);
+    constexpr float WaveHeight = 0.01f;
+    for (int32_t y = AreaFirst; y <= AreaLast; ++y)
+    {
+        for (int32_t x = AreaFirst; x <= AreaLast; ++x)
+        {
+            Add(water, ColumnCoord{ x, y }, ((x + y) % 2 == 0) ? 1.0f + WaveHeight : 1.0f - WaveHeight);
+        }
+    }
+    // Near the limit, waves of different lengths add up to about 40 times WaveHeight from top to bottom, and stay there.
+    // With a step over the limit, they grow until the water splits into dry and deep columns, over 200 times WaveHeight.
+    constexpr float MaxRange = 80.0f * WaveHeight;
+    for (int32_t i = 0; i < 2000; ++i)
+    {
+        water.Step();
+        const std::vector<float> depths = GetDepths(water);
+        const auto [lowest, highest] = std::minmax_element(depths.begin(), depths.end());
+        REQUIRE(*highest - *lowest < MaxRange);
+    }
+}
+
+TEST_CASE("Water spreads until its level is flat", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    Add(water, ColumnCoord{ -5, 3 }, 256.0f);
+    Steps(water, 3000);
+
+    for (const float depth : GetDepths(water))
+    {
+        CHECK(depth == Approx(1.0f).margin(0.001)); // 256 m^3 over 16 x 16 columns of 1 m^2
+    }
+}
+
+TEST_CASE("The amount of water does not change and no depth is below 0", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, RoughGround);
+    Add(water, ColumnCoord{ -7, -7 }, 100.0f);
+    Add(water, ColumnCoord{ 0, 6 }, 50.0f);
+    for (int32_t i = 0; i < 1500; ++i)
+    {
+        water.Step();
+        const std::vector<float> depths = GetDepths(water);
+        // Checked together, since one check per column and step would be slow
+        REQUIRE(std::all_of(depths.begin(), depths.end(), [](float depth) { return std::isfinite(depth) && depth >= 0.0f; }));
+    }
+    CHECK(GetTotalDepth(water) == Approx(150.0).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("Water flows down into a pit and stops at a higher ground", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, RoughGround);
+    Add(water, ColumnCoord{ -7, 0 }, 10.0f);
+    Steps(water, 3000);
+
+    CHECK(water.GetDepth(ColumnCoord{ 1, 0 }) > 0.1f);
+    for (int32_t y = AreaFirst; y <= AreaLast; ++y)
+    {
+        for (int32_t x = 5; x <= AreaLast; ++x)
+        {
+            CAPTURE(x, y);
+            CHECK(water.GetDepth(ColumnCoord{ x, y }) == 0.0f); // On the wall and behind it
+        }
+    }
+}
+
+TEST_CASE("Water flows over a ground lower than its level", "[sim][water]")
+{
+    const auto lowWall = [](const ColumnCoord& column) { return column.X == 0 ? 1.0f : 0.0f; };
+    Water water = MakeArea(ValidDesc, lowWall);
+    Add(water, ColumnCoord{ -4, 0 }, 512.0f);
+    Steps(water, 3000);
+    CHECK(water.GetDepth(ColumnCoord{ 4, 0 }) > 1.0f);
+    CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == Approx(water.GetDepth(ColumnCoord{ 4, 0 }) - 1.0f).margin(0.001));
+}
+
+TEST_CASE("The result does not depend on how the area is divided into chunks", "[sim][water]")
+{
+    const auto run = [](int32_t chunkShift, bool reverseChunks) {
+        WaterDesc desc = ValidDesc;
+        desc.Space.ChunkShift = chunkShift;
+        Water water = MakeArea(desc, RoughGround, reverseChunks);
+        Add(water, ColumnCoord{ -1, -1 }, 40.0f);
+        Add(water, ColumnCoord{ 4, 7 }, 10.0f);
+        Steps(water, 300);
+        return GetDepths(water);
+    };
+    // Exactly the same, also for the order the chunks were created in
+    const std::vector<float> expected = run(3, false);
+    CHECK(run(3, false) == expected);
+    CHECK(run(3, true) == expected);
+    CHECK(run(0, false) == expected);
+    CHECK(run(1, true) == expected);
+    CHECK(run(2, false) == expected);
+}
+
+TEST_CASE("Water flows into a chunk that is added later", "[sim][water]")
+{
+    Water water = MakeWater(ValidDesc);
+    const std::vector<float> ground(static_cast<std::size_t>(GetCellsPerChunk(ValidDesc.Space)), 0.0f);
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, ground.data(), GetCount(ground)).IsSuccess());
+    Add(water, ColumnCoord{ 0, 0 }, 16.0f);
+    Steps(water, 1000);
+    CHECK(water.GetDepth(ColumnCoord{ -1, 0 }) == 0.0f);
+
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ -1, 0 }, ground.data(), GetCount(ground)).IsSuccess());
+    Steps(water, 2000);
+    CHECK(water.GetDepth(ColumnCoord{ -1, 0 }) == Approx(0.5f).margin(0.001));
+    CHECK(water.GetDepth(ColumnCoord{ 3, 3 }) == Approx(0.5f).margin(0.001));
+}
+
+TEST_CASE("Water flows into ground that is dug out", "[sim][water]")
+{
+    const ColumnSpace space = ValidDesc.Space;
+    const auto wall = [](const ColumnCoord& column) { return column.X >= 0 && column.X < 4 ? 5.0f : 0.0f; };
+    Water water = MakeArea(ValidDesc, wall);
+    Add(water, ColumnCoord{ -4, 0 }, 128.0f);
+    Steps(water, 2000);
+    REQUIRE(water.GetDepth(ColumnCoord{ 5, 1 }) == 0.0f);
+
+    // Open the wall in one chunk
+    const ColumnChunkCoord dug{ 0, 0 };
+    const std::vector<float> ground = MakeGround(space, dug, FlatGround);
+    REQUIRE(water.SetGroundHeights(dug, ground.data(), GetCount(ground)).IsSuccess());
+    Steps(water, 2000);
+    CHECK(water.GetDepth(ColumnCoord{ 5, 1 }) > 0.1f);
+    CHECK(GetTotalDepth(water) == Approx(128.0).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("Added water appears at the next step", "[sim][water]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space = ColumnSpace{ 2.0, 0 }; // One column of 4 m^2, so nothing can flow away
+    Water water = MakeWater(desc);
+    const float ground = 10.0f;
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, &ground, 1).IsSuccess());
+
+    REQUIRE(water.Enqueue(AddWaterCommand{ WorldPos{ 0.5, 1.5, -100.0 }, 2.0f }).IsSuccess());
+    CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
+    water.Step();
+    CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == 0.5f);
+    water.Step();
+    CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == 0.5f);
+
+    CHECK(water.IsUnderwater(WorldPos{ 1.0, 1.0, 10.0 }));
+    CHECK(water.IsUnderwater(WorldPos{ 1.0, 1.0, 10.4 }));
+    CHECK_FALSE(water.IsUnderwater(WorldPos{ 1.0, 1.0, 10.5 }));
+    CHECK_FALSE(water.IsUnderwater(WorldPos{ 1.0, 1.0, 9.9 }));  // In the ground
+    CHECK_FALSE(water.IsUnderwater(WorldPos{ 3.0, 1.0, 10.1 })); // Outside the chunks
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK_FALSE(water.IsUnderwater(WorldPos{ nan, 1.0, 10.1 }));
+    CHECK_FALSE(water.IsUnderwater(WorldPos{ 1.0, 1.0, nan }));
+}
+
+TEST_CASE("Wrong input is rejected and changes nothing", "[sim][water]")
+{
+    Water water = MakeWater(ValidDesc);
+    const ColumnChunkCoord chunk{ 0, 0 };
+    std::vector<float> ground(static_cast<std::size_t>(GetCellsPerChunk(ValidDesc.Space)), 0.0f);
+    const int32_t count = GetCount(ground);
+
+    CHECK(water.SetGroundHeights(chunk, ground.data(), count).GetError().Code == ErrorCode::OutOfRange);
+    CHECK(water.CreateChunk(chunk, ground.data(), count - 1).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.CreateChunk(chunk, nullptr, count).GetError().Code == ErrorCode::InvalidArgument);
+    REQUIRE(water.CreateChunk(chunk, ground.data(), count).IsSuccess());
+    CHECK(water.CreateChunk(chunk, ground.data(), count).GetError().Code == ErrorCode::AlreadyExists);
+
+    const float tooHigh = std::nextafter(MaxGroundHeight, std::numeric_limits<float>::infinity());
+    const float badHeight = GENERATE_COPY(
+        tooHigh, -tooHigh, std::numeric_limits<float>::max(), std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN());
+    CAPTURE(badHeight);
+    ground.back() = badHeight;
+    CHECK(water.CreateChunk(ColumnChunkCoord{ 1, 0 }, ground.data(), count).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.SetGroundHeights(chunk, ground.data(), count).GetError().Code == ErrorCode::InvalidArgument);
+
+    const WorldPos inside{ 0.5, 0.5, 0.0 };
+    const float tooMuch = std::nextafter(MaxAddedDepth, std::numeric_limits<float>::infinity()); // On a column of 1 m^2
+    const float badVolume = GENERATE_COPY(
+        0.0f, -1.0f, tooMuch, std::numeric_limits<float>::max(), std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN());
+    CAPTURE(badVolume);
+    CHECK(water.Enqueue(AddWaterCommand{ inside, badVolume }).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.Enqueue(AddWaterCommand{ WorldPos{ -0.5, 0.5, 0.0 }, 1.0f }).GetError().Code == ErrorCode::OutOfRange);
+    CHECK(water.Enqueue(AddWaterCommand{ WorldPos{ 1e300, 0.5, 0.0 }, 1.0f }).GetError().Code == ErrorCode::OutOfRange);
+    water.Step();
+    CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
+}
+
+TEST_CASE("The largest input that is allowed does not overflow", "[sim][water]")
+{
+    // Usual settings, and settings whose factors are close to the ends of their range
+    const WaterDesc desc = GENERATE(ValidDesc, WaterDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0 });
+    CAPTURE(desc.Space.CellSize);
+    const auto cliffs = [](const ColumnCoord& column) { return (column.X + column.Y) % 2 == 0 ? MaxGroundHeight : -MaxGroundHeight; };
+    Water water = MakeArea(desc, cliffs);
+
+    // Several times on one column before a step, and only there, so that dry columns are next to the cliffs too
+    const float largestVolume = static_cast<float>(MaxAddedDepth * desc.Space.CellSize * desc.Space.CellSize);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        Add(water, ColumnCoord{ 0, 0 }, largestVolume);
+    }
+    for (int32_t i = 0; i < 200; ++i)
+    {
+        water.Step();
+        const std::vector<float> depths = GetDepths(water);
+        REQUIRE(std::all_of(depths.begin(), depths.end(), [](float depth) { return std::isfinite(depth) && depth >= 0.0f; }));
+    }
+    CHECK(GetTotalDepth(water) == Approx(10.0 * MaxAddedDepth).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("Chunks at the ends of the range of chunk coordinates have no neighbor past them", "[sim][water]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    Water water = MakeWater(desc);
+    const float ground = 0.0f;
+    const int32_t end = GENERATE(std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max());
+    REQUIRE(water.CreateChunk(ColumnChunkCoord{ end, end }, &ground, 1).IsSuccess());
+    Add(water, ColumnCoord{ end, end }, 1.0f);
+    Steps(water, 10);
+    CHECK(water.GetDepth(ColumnCoord{ end, end }) == 1.0f);
+}
