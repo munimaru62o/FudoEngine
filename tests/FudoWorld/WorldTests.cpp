@@ -145,14 +145,14 @@ TEST_CASE("A terrain edit is applied at the next Step", "[world]")
     World world = MakeWorld(&ValidTerrain);
     const CellCoord cell{ 1, 2, 3 };
 
-    CHECK(world.EnqueueTerrainEdit(SetMaterialCommand{ cell, Stone }).IsSuccess());
+    CHECK(world.Enqueue(SetMaterialCommand{ cell, Stone }).IsSuccess());
     CHECK(world.GetTerrain()->GetMaterial(cell) == EmptyMaterialId);
 
     world.Step();
     CHECK(world.GetTerrain()->GetMaterial(cell) == Stone);
 
     // Digging is setting the empty material, which is always registered
-    CHECK(world.EnqueueTerrainEdit(SetMaterialCommand{ cell, EmptyMaterialId }).IsSuccess());
+    CHECK(world.Enqueue(SetMaterialCommand{ cell, EmptyMaterialId }).IsSuccess());
     world.Step();
     CHECK(world.GetTerrain()->GetMaterial(cell) == EmptyMaterialId);
 }
@@ -162,7 +162,7 @@ TEST_CASE("A terrain edit with an unregistered material is rejected and not queu
     World world = MakeWorld(&ValidTerrain);
     const CellCoord cell{ 1, 2, 3 };
 
-    const fudo::core::ValidationResult result = world.EnqueueTerrainEdit(SetMaterialCommand{ cell, Unregistered });
+    const fudo::core::ValidationResult result = world.Enqueue(SetMaterialCommand{ cell, Unregistered });
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 
@@ -174,7 +174,7 @@ TEST_CASE("A terrain edit with an unregistered material is rejected and not queu
 TEST_CASE("A terrain edit fails in a world without terrain", "[world]")
 {
     World world = MakeWorld(nullptr);
-    const fudo::core::ValidationResult result = world.EnqueueTerrainEdit(SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Stone });
+    const fudo::core::ValidationResult result = world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Stone });
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 
@@ -195,7 +195,7 @@ TEST_CASE("The terrain keeps its address when the world is moved to a world with
 
     // The pointer taken before the moves still reads the terrain
     const CellCoord cell{ 1, 2, 3 };
-    CHECK(assigned.EnqueueTerrainEdit(SetMaterialCommand{ cell, Sand }).IsSuccess());
+    CHECK(assigned.Enqueue(SetMaterialCommand{ cell, Sand }).IsSuccess());
     assigned.Step();
     CHECK(terrain->GetMaterial(cell) == Sand);
 }
@@ -215,7 +215,7 @@ TEST_CASE("Move assignment passes the source's terrain to a destination that had
 
     // The pointer to the source's terrain is still valid, and now depends on the destination
     const CellCoord cell{ 1, 2, 3 };
-    CHECK(destination.EnqueueTerrainEdit(SetMaterialCommand{ cell, Stone }).IsSuccess());
+    CHECK(destination.Enqueue(SetMaterialCommand{ cell, Stone }).IsSuccess());
     destination.Step();
     CHECK(sourceTerrain->GetMaterial(cell) == Stone);
 }
@@ -225,7 +225,7 @@ TEST_CASE("A box fill is applied at the next Step", "[world]")
     World world = MakeWorld(&ValidTerrain);
     const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 1 } };
 
-    CHECK(world.EnqueueTerrainEdit(FillBoxCommand{ box, Stone }).IsSuccess());
+    CHECK(world.Enqueue(FillBoxCommand{ box, Stone }).IsSuccess());
     CHECK(world.GetTerrain()->GetMaterial(box.Max) == EmptyMaterialId);
 
     world.Step();
@@ -240,14 +240,14 @@ TEST_CASE("A box fill with an unregistered material or an empty box is rejected 
 
     SECTION("An unregistered material")
     {
-        const fudo::core::ValidationResult result = world.EnqueueTerrainEdit(FillBoxCommand{ box, Unregistered });
+        const fudo::core::ValidationResult result = world.Enqueue(FillBoxCommand{ box, Unregistered });
         REQUIRE(result.HasError());
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     }
     SECTION("Min above Max on an axis")
     {
         const CellBox empty{ CellCoord{ 0, 0, 2 }, CellCoord{ 1, 1, 1 } };
-        const fudo::core::ValidationResult result = world.EnqueueTerrainEdit(FillBoxCommand{ empty, Stone });
+        const fudo::core::ValidationResult result = world.Enqueue(FillBoxCommand{ empty, Stone });
         REQUIRE(result.HasError());
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     }

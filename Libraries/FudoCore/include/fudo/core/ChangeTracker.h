@@ -204,7 +204,7 @@ class ChangeTracker
         }
 
         ++Revision;
-        Latest.insert_or_assign(chunk, Revision);
+        LatestRevisions.insert_or_assign(chunk, Revision);
         Log.push_back(ChunkChange{ chunk, kind, Revision });
 
         // See CompactThresholdFactor for why compaction waits until the log is this long
@@ -217,8 +217,8 @@ class ChangeTracker
     /** True if this is the chunk's latest change (older changes of the same chunk are skipped when reading). */
     [[nodiscard]] bool IsLatest(const ChunkChange& change) const
     {
-        const auto it = Latest.find(change.Coord);
-        return it != Latest.end() && it->second == change.Revision;
+        const auto it = LatestRevisions.find(change.Coord);
+        return it != LatestRevisions.end() && it->second == change.Revision;
     }
 
     void Compact()
@@ -234,7 +234,7 @@ class ChangeTracker
             const std::size_t discardCount = Log.size() - maxTracked;
             for (std::size_t i = 0; i < discardCount; ++i)
             {
-                Latest.erase(Log[i].Coord);
+                LatestRevisions.erase(Log[i].Coord);
             }
             DiscardedRevision = Log[discardCount - 1].Revision;
             Log.erase(Log.begin(), Log.begin() + static_cast<std::ptrdiff_t>(discardCount));
@@ -258,6 +258,6 @@ class ChangeTracker
     std::vector<ChunkChange> Log;
 
     /** Each chunk's latest revision in Log. */
-    std::unordered_map<ChunkCoord, uint64_t, detail::ChunkCoordHash> Latest;
+    std::unordered_map<ChunkCoord, uint64_t, detail::ChunkCoordHash> LatestRevisions;
 };
 } // namespace fudo::core

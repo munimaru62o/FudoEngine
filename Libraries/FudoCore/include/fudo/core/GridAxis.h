@@ -55,6 +55,12 @@ namespace detail
     return static_cast<int32_t>(cell);
 }
 
+/** Whether every cell of a chunk fits in int32_t. */
+[[nodiscard]] inline bool IsAxisChunkInCellRange(int32_t chunk, int32_t chunkShift)
+{
+    return chunk >= (INT32_MIN >> chunkShift) && chunk <= (INT32_MAX >> chunkShift);
+}
+
 /**
  * The first cell of a chunk.
  *
@@ -62,7 +68,7 @@ namespace detail
  */
 [[nodiscard]] inline int32_t AxisChunkToCell(int32_t chunk, int32_t chunkShift)
 {
-    FUDO_ASSERT_MSG(chunk >= (INT32_MIN >> chunkShift) && chunk <= (INT32_MAX >> chunkShift), "the chunk is outside the range of cell coordinates");
+    FUDO_ASSERT_MSG(IsAxisChunkInCellRange(chunk, chunkShift), "the chunk is outside the range of cell coordinates");
     return chunk * (int32_t{ 1 } << chunkShift);
 }
 

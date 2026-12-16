@@ -11,11 +11,28 @@
 #include <variant>
 
 #include "fudo/core/CellBox.h"
+#include "fudo/core/CellTraversal.h"
 
 namespace fudo::terrain
 {
 namespace
 {
+// A new kind of EditCommand needs an overload of CheckEdit, or Enqueue fails to compile
+
+core::ValidationResult CheckEdit(const SetMaterialCommand&)
+{
+    return core::MakeSuccess();
+}
+
+core::ValidationResult CheckEdit(const FillBoxCommand& command)
+{
+    if (core::IsEmpty(command.Box))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the box of the edit has Min above Max on an axis");
+    }
+    return core::MakeSuccess();
+}
+
 /**
  * @struct LocalRange
  * @brief The cells of one axis of a chunk that are inside a box, in the chunk's local coordinates (both ends included).
@@ -64,6 +81,16 @@ Terrain::Terrain(const TerrainDesc& desc)
 {
 }
 
+core::ValidationResult Terrain::Enqueue(const EditCommand& command)
+{
+    if (const core::ValidationResult valid = std::visit([](const auto& edit) { return CheckEdit(edit); }, command); valid.HasError())
+    {
+        return valid;
+    }
+    Commands.Push(command);
+    return core::MakeSuccess();
+}
+
 void Terrain::ApplyCommands()
 {
     Commands.ConsumeAll([this](const EditCommand& command) { std::visit([this](const auto& edit) { Apply(edit); }, command); });
@@ -80,14 +107,14 @@ std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column,
 {
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord chunk = core::CellToChunk(space, core::CellCoord{ column.X, column.Y, 0 });
-    const auto layers = ChunkLayers.find(core::ColumnChunkCoord{ chunk.X, chunk.Y });
-    if (layers == ChunkLayers.end())
+    const auto chunkZs = ChunkZsByColumn.find(core::ColumnChunkCoord{ chunk.X, chunk.Y });
+    if (chunkZs == ChunkZsByColumn.end())
     {
         return std::nullopt;
     }
 
     const core::CellCoord local = core::CellToLocal(space, core::CellCoord{ column.X, column.Y, 0 });
-    for (const int32_t chunkZ : layers->second)
+    for (const int32_t chunkZ : chunkZs->second)
     {
         const core::ChunkCoord coord{ chunk.X, chunk.Y, chunkZ };
         const std::span<const core::MaterialId> cells = Cells.FindChunkData(coord);
@@ -104,10 +131,26 @@ std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column,
     return std::nullopt;
 }
 
+std::optional<TerrainHit> Terrain::Trace(const core::WorldPos& from, const core::WorldPos& to) const
+{
+    std::optional<TerrainHit> hit;
+    std::optional<core::CellCoord> cellBefore;
+    const core::ValidationResult traversed = core::ForEachCellOnSegment(Cells.GetSpace(), from, to, [&](const core::CellCoord& cell) {
+        if (GetMaterial(cell) != core::EmptyMaterialId)
+        {
+            hit = TerrainHit{ cell, cellBefore.value_or(cell) };
+            return false;
+        }
+        cellBefore = cell;
+        return true;
+    });
+    return traversed.HasError() ? std::nullopt : hit;
+}
+
 std::span<core::MaterialId> Terrain::CreateChunk(const core::ChunkCoord& chunk)
 {
-    std::vector<int32_t>& layers = ChunkLayers[core::ColumnChunkCoord{ chunk.X, chunk.Y }];
-    layers.insert(std::lower_bound(layers.begin(), layers.end(), chunk.Z, std::greater<>{}), chunk.Z);
+    std::vector<int32_t>& chunkZs = ChunkZsByColumn[core::ColumnChunkCoord{ chunk.X, chunk.Y }];
+    chunkZs.insert(std::lower_bound(chunkZs.begin(), chunkZs.end(), chunk.Z, std::greater<>{}), chunk.Z);
     return Cells.CreateChunk(chunk, core::EmptyMaterialId);
 }
 
@@ -137,11 +180,7 @@ void Terrain::Apply(const SetMaterialCommand& command)
 
 void Terrain::Apply(const FillBoxCommand& command)
 {
-    if (core::IsEmpty(command.Box))
-    {
-        return;
-    }
-
+    FUDO_ASSERT_MSG(!core::IsEmpty(command.Box), "Enqueue rejects empty boxes");
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord firstChunk = core::CellToChunk(space, command.Box.Min);
     const core::ChunkCoord lastChunk = core::CellToChunk(space, command.Box.Max);

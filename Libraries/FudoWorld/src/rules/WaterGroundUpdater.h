@@ -67,10 +67,10 @@ class WaterGroundUpdater
 
   private:
     /** Notes the water chunks of the area over a terrain chunk. */
-    void NoteTerrainChunk(const core::ChunkCoord& chunk);
+    void NoteWaterChunksOver(const core::ChunkCoord& terrainChunk);
 
     /** Notes every water chunk of the area. */
-    void NoteEverything();
+    void NoteAllWaterChunks();
 
     /** Notes a water chunk whose ground has to be calculated again, once per chunk. */
     void NoteWaterChunk(const core::ColumnChunkCoord& chunk);
@@ -83,9 +83,6 @@ class WaterGroundUpdater
     core::GridSpace TerrainSpace;
     core::ColumnSpace WaterSpace;
     WaterAreaDesc Area;
-
-    /** A water column is 2^ColumnShift terrain cells wide. */
-    int32_t ColumnShift;
 
     /** The revision of the terrain at the last Update. */
     uint64_t LastSeenRevision = 0;

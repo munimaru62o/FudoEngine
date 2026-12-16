@@ -90,7 +90,7 @@ World MakeWorld(const WorldDesc& desc)
 
 void Fill(World& world, const CellCoord& min, const CellCoord& max, MaterialId material)
 {
-    REQUIRE(world.EnqueueTerrainEdit(FillBoxCommand{ CellBox{ min, max }, material }).IsSuccess());
+    REQUIRE(world.Enqueue(FillBoxCommand{ CellBox{ min, max }, material }).IsSuccess());
 }
 
 void Dig(World& world, const CellCoord& min, const CellCoord& max)
@@ -101,7 +101,7 @@ void Dig(World& world, const CellCoord& min, const CellCoord& max)
 void AddWater(World& world, const ColumnCoord& column, float volume)
 {
     const WorldPos pos{ (column.X + 0.5) * CellSize, (column.Y + 0.5) * CellSize, 0.0 };
-    REQUIRE(world.EnqueueAddWater(AddWaterCommand{ pos, volume }).IsSuccess());
+    REQUIRE(world.Enqueue(AddWaterCommand{ pos, volume }).IsSuccess());
 }
 
 /** Adds the volume spread evenly over the columns on the left of X = 0, so it does not splash over a wall there. */
@@ -154,7 +154,7 @@ TEST_CASE("A world has water only if its desc asks for it", "[world][water]")
         World world = MakeWorld(MakeDesc(&TerrainSettings, nullptr));
         CHECK(world.GetWater() == nullptr);
 
-        const fudo::core::ValidationResult result = world.EnqueueAddWater(AddWaterCommand{ WorldPos{}, 1.0f });
+        const fudo::core::ValidationResult result = world.Enqueue(AddWaterCommand{ WorldPos{}, 1.0f });
         REQUIRE(result.HasError());
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
         world.Step();
@@ -177,7 +177,7 @@ TEST_CASE("A world has water only if its desc asks for it", "[world][water]")
 TEST_CASE("Water cannot be added outside the area", "[world][water]")
 {
     World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
-    const fudo::core::ValidationResult result = world.EnqueueAddWater(AddWaterCommand{ WorldPos{ 100.0, 0.0, 0.0 }, 1.0f });
+    const fudo::core::ValidationResult result = world.Enqueue(AddWaterCommand{ WorldPos{ 100.0, 0.0, 0.0 }, 1.0f });
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::OutOfRange);
 }
@@ -235,7 +235,7 @@ TEST_CASE("The area can reach the last cells of the terrain", "[world][water]")
     const WaterAreaDesc area{ ColumnChunkCoord{ chunk, chunk }, ColumnChunkCoord{ chunk, chunk }, FloorHeight };
     World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings, area));
 
-    REQUIRE(world.EnqueueTerrainEdit(SetMaterialCommand{ CellCoord{ cell, cell, 0 }, Stone }).IsSuccess());
+    REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ cell, cell, 0 }, Stone }).IsSuccess());
     world.Step();
     CHECK(GetGround(world, ColumnCoord{ cell, cell }) == CellHeight);
 }
@@ -245,7 +245,7 @@ TEST_CASE("The ground of the water is the top of the highest solid cell", "[worl
     World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
     const ColumnCoord column{ -3, 2 };
     const auto setCell = [&](int32_t z, MaterialId material) {
-        REQUIRE(world.EnqueueTerrainEdit(SetMaterialCommand{ CellCoord{ column.X, column.Y, z }, material }).IsSuccess());
+        REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ column.X, column.Y, z }, material }).IsSuccess());
         world.Step();
     };
 
@@ -280,7 +280,7 @@ TEST_CASE("The ground of the water is the top of the highest solid cell", "[worl
 TEST_CASE("Terrain above the limit of the water is ground at the limit", "[world][water]")
 {
     World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
-    REQUIRE(world.EnqueueTerrainEdit(SetMaterialCommand{ CellCoord{ 0, 0, std::numeric_limits<int32_t>::max() }, Stone }).IsSuccess());
+    REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, std::numeric_limits<int32_t>::max() }, Stone }).IsSuccess());
     world.Step();
     CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == fudo::sim::MaxGroundHeight);
 }

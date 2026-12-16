@@ -188,7 +188,7 @@ class Water
     // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.
 
     /** The height of the ground (m). */
-    FloatGrid Grounds;
+    FloatGrid GroundHeights;
 
     /** The depth of the water (m). Never below 0. */
     FloatGrid Depths;

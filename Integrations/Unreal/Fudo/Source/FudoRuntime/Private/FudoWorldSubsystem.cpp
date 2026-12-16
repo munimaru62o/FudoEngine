@@ -12,27 +12,14 @@
 #include "FudoLog.h"
 #include "FudoMaterialRow.h"
 #include "FudoSettings.h"
+#include "FudoTerrain.h"
 
-#include "fudo/core/CellBox.h"
-#include "fudo/core/CellTraversal.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
-#include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 
 namespace
 {
-/** Logs a failure of the core, with what was being done. */
-void LogFudoError(const TCHAR* action, const fudo::core::Error& error)
-{
-    UE_LOG(LogFudo,
-        Error,
-        TEXT("%s: %s (%s)"),
-        action,
-        error.Message != nullptr ? UTF8_TO_TCHAR(error.Message) : TEXT(""),
-        UTF8_TO_TCHAR(fudo::core::ToString(error.Code)));
-}
-
 /**
  * The materials of a DataTable, converted for the core.
  * Each MaterialDef's Name points into Names, so the two are kept together until the world is created.
@@ -111,6 +98,12 @@ void UFudoWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UFudoWorldSubsystem::Deinitialize()
 {
     OnStepped.Clear();
+    if (Terrain != nullptr)
+    {
+        // A Blueprint may still keep the terrain
+        Terrain->FudoWorld = nullptr;
+        Terrain = nullptr;
+    }
     FudoWorld.Reset();
     MaterialRowNames.Reset();
     MaterialsTable = nullptr;
@@ -148,119 +141,6 @@ TStatId UFudoWorldSubsystem::GetStatId() const
     RETURN_QUICK_DECLARE_CYCLE_STAT(UFudoWorldSubsystem, STATGROUP_Tickables);
 }
 
-bool UFudoWorldSubsystem::EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId)
-{
-    if (!FudoWorld.IsSet())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: there is no Fudo world"));
-        return false;
-    }
-    const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
-    if (!material.IsSet())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
-        return false;
-    }
-
-    const fudo::terrain::SetMaterialCommand command{ FudoConversion::ToFudoCell(Cell), *material };
-    if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
-    {
-        LogFudoError(TEXT("EnqueueSetMaterial"), result.GetError());
-        return false;
-    }
-    return true;
-}
-
-bool UFudoWorldSubsystem::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId)
-{
-    if (!FudoWorld.IsSet())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: there is no Fudo world"));
-        return false;
-    }
-    const fudo::core::CellBox box{ FudoConversion::ToFudoCell(Min), FudoConversion::ToFudoCell(Max) };
-    if (fudo::core::IsEmpty(box))
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: Min %s is above Max %s on an axis"), *Min.ToString(), *Max.ToString());
-        return false;
-    }
-    if (fudo::core::HasMoreCellsThan(box, MaxFillCells))
-    {
-        UE_LOG(LogFudo,
-            Warning,
-            TEXT("EnqueueFillBox: the box of %lld x %lld x %lld cells has more than %lld cells"),
-            int64{ Max.X } - Min.X + 1,
-            int64{ Max.Y } - Min.Y + 1,
-            int64{ Max.Z } - Min.Z + 1,
-            MaxFillCells);
-        return false;
-    }
-    const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
-    if (!material.IsSet())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
-        return false;
-    }
-
-    const fudo::terrain::FillBoxCommand command{ box, *material };
-    if (const fudo::core::ValidationResult result = FudoWorld->EnqueueTerrainEdit(command); result.HasError())
-    {
-        LogFudoError(TEXT("EnqueueFillBox"), result.GetError());
-        return false;
-    }
-    return true;
-}
-
-int32 UFudoWorldSubsystem::GetMaterial(const FIntVector& Cell) const
-{
-    if (!FudoWorld.IsSet())
-    {
-        return fudo::core::EmptyMaterialId;
-    }
-    return FudoWorld->GetTerrain()->GetMaterial(FudoConversion::ToFudoCell(Cell));
-}
-
-FFudoGridSpace UFudoWorldSubsystem::GetTerrainSpace() const
-{
-    if (!FudoWorld.IsSet())
-    {
-        return FFudoGridSpace();
-    }
-    return FFudoGridSpace(FudoWorld->GetTerrain()->GetSpace());
-}
-
-bool UFudoWorldSubsystem::TraceTerrain(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const
-{
-    OutHitCell = FIntVector::ZeroValue;
-    OutCellBefore = FIntVector::ZeroValue;
-    if (!FudoWorld.IsSet())
-    {
-        return false;
-    }
-    const fudo::terrain::Terrain& terrain = *FudoWorld->GetTerrain();
-
-    // The core only gives the cells on the segment. What counts as a hit is decided here
-    TOptional<fudo::core::CellCoord> hit;
-    TOptional<fudo::core::CellCoord> before;
-    const fudo::core::ValidationResult result = fudo::core::ForEachCellOnSegment(
-        terrain.GetSpace(), FudoConversion::ToFudo(Start), FudoConversion::ToFudo(End), [&terrain, &hit, &before](const fudo::core::CellCoord& cell) {
-        if (terrain.GetMaterial(cell) != fudo::core::EmptyMaterialId)
-        {
-            hit = cell;
-            return false;
-        }
-        before = cell;
-        return true;
-    });
-    if (result.HasError() || !hit.IsSet())
-    {
-        return false;
-    }
-    OutHitCell = FudoConversion::FromFudoCell(*hit);
-    OutCellBefore = FudoConversion::FromFudoCell(before.IsSet() ? *before : *hit);
-    return true;
-}
-
 const FFudoMaterialRow* UFudoWorldSubsystem::FindMaterialRow(int32 MaterialId) const
 {
     const FName* name = MaterialRowNames.Find(MaterialId);
@@ -286,12 +166,12 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         return;
     }
 
-    if (settings->Materials.IsNull())
+    if (settings->MaterialsTable.IsNull())
     {
         UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
         return;
     }
-    UDataTable* table = settings->Materials.LoadSynchronous();
+    UDataTable* table = settings->MaterialsTable.LoadSynchronous();
     if (table == nullptr)
     {
         // The usual cause in a packaged build: the cook only follows references from assets, not from settings
@@ -299,7 +179,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
             Error,
             TEXT("Could not load the materials table %s. In a packaged build, add its folder to Project Settings > Packaging > "
                  "Additional Asset Directories to Cook"),
-            *settings->Materials.ToString());
+            *settings->MaterialsTable.ToString());
         return;
     }
     FConvertedMaterials materials;
@@ -308,15 +188,15 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         return;
     }
 
-    fudo::terrain::TerrainDesc terrain;
-    terrain.Space.CellSize = settings->TerrainCellSize;
-    terrain.Space.ChunkShift = settings->TerrainChunkShift;
-    terrain.MaxTrackedChunks = settings->TerrainMaxTrackedChunks;
+    fudo::terrain::TerrainDesc terrainDesc;
+    terrainDesc.Space.CellSize = settings->TerrainCellSize;
+    terrainDesc.Space.ChunkShift = settings->TerrainChunkShift;
+    terrainDesc.MaxTrackedChunks = settings->TerrainMaxTrackedChunks;
 
     fudo::world::WorldDesc desc;
     desc.EmptyMaterial = materials.EmptyMaterial;
     desc.Materials = materials.Materials;
-    desc.Terrain = &terrain;
+    desc.Terrain = &terrainDesc;
 
     fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(desc);
     if (world.HasError())
@@ -325,6 +205,8 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         return;
     }
     FudoWorld.Emplace(MoveTemp(world).GetValue());
+    Terrain = NewObject<UFudoTerrain>(this);
+    Terrain->FudoWorld = FudoWorld.GetPtrOrNull();
     MaterialsTable = table;
     table->ForeachRow<FFudoMaterialRow>(
         TEXT("CreateFudoWorld"), [this](const FName& name, const FFudoMaterialRow& row) { MaterialRowNames.Add(row.Id, name); });
@@ -335,6 +217,6 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         Log,
         TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d steps per second"),
         static_cast<int32>(desc.Materials.size()) + 1,
-        terrain.Space.CellSize,
+        terrainDesc.Space.CellSize,
         settings->StepsPerSecond);
 }

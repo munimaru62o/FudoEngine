@@ -4,56 +4,15 @@
 #include "WaterGroundUpdater.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <optional>
 
 #include "fudo/core/Assert.h"
 #include "fudo/core/ChangeTracker.h"
-#include "fudo/core/GridAxis.h"
+#include "fudo/core/GridOverlap.h"
 
 namespace fudo::world::rules
 {
-namespace
-{
-/**
- * @struct AxisRange
- * @brief The first and last cells (or chunks) on one axis, with both ends included. Empty if First is above Last.
- */
-struct AxisRange
-{
-    int64_t First = 0;
-    int64_t Last = 0;
-};
-
-/** The cells covered by a block (e.g. a chunk) that is 2^shift cells wide. */
-AxisRange GetCellsOfBlock(int32_t block, int32_t shift)
-{
-    const int64_t size = int64_t{ 1 } << shift;
-    const int64_t first = block * size;
-    return AxisRange{ first, first + size - 1 };
-}
-
-/** The blocks of 2^shift cells that contain any of the cells. */
-AxisRange GetBlocksOfCells(const AxisRange& cells, int32_t shift)
-{
-    // The right shift rounds toward negative infinity
-    return AxisRange{ cells.First >> shift, cells.Last >> shift };
-}
-
-AxisRange Intersect(const AxisRange& a, const AxisRange& b)
-{
-    return AxisRange{ std::max(a.First, b.First), std::min(a.Last, b.Last) };
-}
-
-/** Whether the terrain cells in the water columns from first to last are inside the range of cell coordinates. */
-bool AreTerrainCellsInRange(int32_t firstColumn, int32_t lastColumn, double cellsPerColumn)
-{
-    // False for NaN and infinity too, which cellsPerColumn can give for extreme cell sizes
-    return core::detail::IsInCellRange(firstColumn * cellsPerColumn) && core::detail::IsInCellRange((lastColumn + 1.0) * cellsPerColumn - 1.0);
-}
-} // namespace
-
 core::Result<WaterGroundUpdater> WaterGroundUpdater::Create(
     const core::GridSpace& terrainSpace, const core::ColumnSpace& waterSpace, const WaterAreaDesc& area)
 {
@@ -62,11 +21,10 @@ core::Result<WaterGroundUpdater> WaterGroundUpdater::Create(
         return core::MakeError(core::ErrorCode::InvalidArgument, "the columns of the water must not be smaller than the cells of the terrain");
     }
 
-    const double cellsPerColumn = waterSpace.CellSize / terrainSpace.CellSize;
     const int32_t lastLocal = core::GetChunkSizeInCells(waterSpace) - 1;
     const core::ColumnCoord firstColumn = core::ChunkToCell(waterSpace, area.MinChunk);
     const core::ColumnCoord lastColumn = core::ChunkToCell(waterSpace, area.MaxChunk) + core::ColumnCoord{ lastLocal, lastLocal };
-    if (!AreTerrainCellsInRange(firstColumn.X, lastColumn.X, cellsPerColumn) || !AreTerrainCellsInRange(firstColumn.Y, lastColumn.Y, cellsPerColumn))
+    if (!core::IsColumnInCellRange(waterSpace, firstColumn, terrainSpace) || !core::IsColumnInCellRange(waterSpace, lastColumn, terrainSpace))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the WaterAreaDesc reaches outside the range of the terrain's cell coordinates");
     }
@@ -77,7 +35,6 @@ WaterGroundUpdater::WaterGroundUpdater(const core::GridSpace& terrainSpace, cons
     : TerrainSpace(terrainSpace)
     , WaterSpace(waterSpace)
     , Area(area)
-    , ColumnShift(std::ilogb(waterSpace.CellSize / terrainSpace.CellSize)) // Exact, since both sizes are powers of two
     , GroundHeights(static_cast<std::size_t>(core::GetCellsPerChunk(waterSpace)))
 {
 }
@@ -88,10 +45,10 @@ void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const cor
     ChangedWaterChunkSet.clear();
 
     const core::ChangeReadResult result =
-        terrainModule.ForEachChangedChunk(LastSeenRevision, [this](const terrain::TerrainChunkChange& change) { NoteTerrainChunk(change.Coord); });
+        terrainModule.ForEachChangedChunk(LastSeenRevision, [this](const terrain::TerrainChunkChange& change) { NoteWaterChunksOver(change.Coord); });
     if (result.NeedsFullRebuild)
     {
-        NoteEverything();
+        NoteAllWaterChunks();
     }
     LastSeenRevision = result.Revision;
 
@@ -103,23 +60,22 @@ void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const cor
     }
 }
 
-void WaterGroundUpdater::NoteTerrainChunk(const core::ChunkCoord& chunk)
+void WaterGroundUpdater::NoteWaterChunksOver(const core::ChunkCoord& terrainChunk)
 {
-    const int32_t waterChunkShift = ColumnShift + WaterSpace.ChunkShift;
-    const AxisRange waterX = Intersect(
-        GetBlocksOfCells(GetCellsOfBlock(chunk.X, TerrainSpace.ChunkShift), waterChunkShift), AxisRange{ Area.MinChunk.X, Area.MaxChunk.X });
-    const AxisRange waterY = Intersect(
-        GetBlocksOfCells(GetCellsOfBlock(chunk.Y, TerrainSpace.ChunkShift), waterChunkShift), AxisRange{ Area.MinChunk.Y, Area.MaxChunk.Y });
-    for (int64_t y = waterY.First; y <= waterY.Last; ++y)
+    const core::ColumnChunkBox waterChunks = core::GetColumnChunksOver(TerrainSpace, terrainChunk, WaterSpace);
+    // int64_t, since the last chunk can be the largest int32_t
+    const int64_t lastX = std::min(waterChunks.Max.X, Area.MaxChunk.X);
+    const int64_t lastY = std::min(waterChunks.Max.Y, Area.MaxChunk.Y);
+    for (int64_t y = std::max(waterChunks.Min.Y, Area.MinChunk.Y); y <= lastY; ++y)
     {
-        for (int64_t x = waterX.First; x <= waterX.Last; ++x)
+        for (int64_t x = std::max(waterChunks.Min.X, Area.MinChunk.X); x <= lastX; ++x)
         {
             NoteWaterChunk(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
         }
     }
 }
 
-void WaterGroundUpdater::NoteEverything()
+void WaterGroundUpdater::NoteAllWaterChunks()
 {
     for (int64_t y = Area.MinChunk.Y; y <= Area.MaxChunk.Y; ++y)
     {
@@ -141,26 +97,24 @@ void WaterGroundUpdater::NoteWaterChunk(const core::ColumnChunkCoord& chunk)
 void WaterGroundUpdater::CalculateGroundHeights(
     const core::ColumnChunkCoord& waterChunk, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials)
 {
-    std::fill(GroundHeights.begin(), GroundHeights.end(), Area.FloorHeight);
-
-    // Create checked that the cells of the area fit in int32_t, so the casts below are safe
-    const AxisRange cellsX = GetCellsOfBlock(waterChunk.X, ColumnShift + WaterSpace.ChunkShift);
-    const AxisRange cellsY = GetCellsOfBlock(waterChunk.Y, ColumnShift + WaterSpace.ChunkShift);
-    for (int64_t y = cellsY.First; y <= cellsY.Last; ++y)
+    const core::ColumnCoord firstColumn = core::ChunkToCell(WaterSpace, waterChunk);
+    for (std::size_t i = 0; i < GroundHeights.size(); ++i)
     {
-        for (int64_t x = cellsX.First; x <= cellsX.Last; ++x)
+        const core::ColumnCoord column = firstColumn + core::IndexToLocal(WaterSpace, static_cast<int32_t>(i));
+        // Create checked that the cells of the area fit in int32_t
+        const core::ColumnBox cells = core::GetCellsInColumn(WaterSpace, column, TerrainSpace);
+        double highest = static_cast<double>(Area.FloorHeight);
+        // int64_t, since the last cell can be the largest int32_t
+        for (int64_t y = cells.Min.Y; y <= cells.Max.Y; ++y)
         {
-            const std::optional<double> ground =
-                terrainModule.FindGroundHeight(core::ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) }, materials);
-            if (!ground.has_value())
+            for (int64_t x = cells.Min.X; x <= cells.Max.X; ++x)
             {
-                continue;
+                const core::ColumnCoord cellColumn{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
+                highest = std::max(highest, terrainModule.FindGroundHeight(cellColumn, materials).value_or(highest));
             }
-            const core::ColumnCoord waterColumn{ static_cast<int32_t>(x >> ColumnShift), static_cast<int32_t>(y >> ColumnShift) };
-            float& height = GroundHeights[static_cast<std::size_t>(core::LocalToIndex(WaterSpace, core::CellToLocal(WaterSpace, waterColumn)))];
-            // The terrain can be higher than the water accepts
-            height = std::max(height, static_cast<float>(std::min(*ground, static_cast<double>(sim::MaxGroundHeight))));
         }
+        // The terrain can be higher than the water accepts
+        GroundHeights[i] = static_cast<float>(std::min(highest, static_cast<double>(sim::MaxGroundHeight)));
     }
 }
 } // namespace fudo::world::rules

@@ -64,6 +64,12 @@ struct ColumnSpace
     return size * size;
 }
 
+/** The area of one column seen from above (m^2), e.g. to convert between a volume and a depth. */
+[[nodiscard]] inline double GetCellArea(const ColumnSpace& space)
+{
+    return space.CellSize * space.CellSize;
+}
+
 /**
  * The column that contains a world position (floor). The height of the position is not used.
  *
@@ -96,7 +102,17 @@ struct ColumnSpace
     return ColumnChunkCoord{ detail::AxisCellToChunk(column.X, space.ChunkShift), detail::AxisCellToChunk(column.Y, space.ChunkShift) };
 }
 
-/** The column at a chunk's min corner. */
+/** Whether every column of a chunk has coordinates that fit in int32_t, e.g. to check a chunk from settings. */
+[[nodiscard]] inline bool IsChunkInCellRange(const ColumnSpace& space, const ColumnChunkCoord& chunk)
+{
+    return detail::IsAxisChunkInCellRange(chunk.X, space.ChunkShift) && detail::IsAxisChunkInCellRange(chunk.Y, space.ChunkShift);
+}
+
+/**
+ * The column at a chunk's min corner.
+ *
+ * @warning A chunk that fails IsChunkInCellRange is a bug and is caught by FUDO_ASSERT.
+ */
 [[nodiscard]] inline ColumnCoord ChunkToCell(const ColumnSpace& space, const ColumnChunkCoord& chunk)
 {
     return ColumnCoord{ detail::AxisChunkToCell(chunk.X, space.ChunkShift), detail::AxisChunkToCell(chunk.Y, space.ChunkShift) };

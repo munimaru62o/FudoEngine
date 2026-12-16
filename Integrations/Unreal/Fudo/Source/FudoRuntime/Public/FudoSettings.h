@@ -34,7 +34,7 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
      *          add the table's folder to Project Settings > Packaging > Additional Asset Directories to Cook.
      */
     UPROPERTY(config, EditAnywhere, Category = "Materials", meta = (RequiredAssetDataTags = "RowStructure=/Script/FudoRuntime.FudoMaterialRow"))
-    TSoftObjectPtr<UDataTable> Materials;
+    TSoftObjectPtr<UDataTable> MaterialsTable;
 
     /** The edge of one terrain cell, in meters. A power of two (e.g. 0.5). */
     UPROPERTY(config, EditAnywhere, Category = "Terrain", meta = (Units = "Meters"))

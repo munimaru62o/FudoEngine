@@ -28,7 +28,7 @@ struct SetMaterialCommand
  * @brief Sets the material of every cell in a box (both ends included).
  *
  * Like SetMaterialCommand, filling with EmptyMaterialId digs the box.
- * An empty box (Min above Max on an axis) changes nothing. World::EnqueueTerrainEdit rejects it.
+ * An empty box (Min above Max on an axis) is rejected when the command is queued.
  *
  * @note The command itself is small, but applying it writes every cell of the box
  *       and creates the chunks the box covers (except when digging),
@@ -42,7 +42,7 @@ struct FillBoxCommand
 
 /**
  * Every kind of edit command of the terrain.
- * They are queued with Terrain::Enqueue (or World::EnqueueTerrainEdit) and applied at the next step boundary.
+ * They are queued with Terrain::Enqueue (or World::Enqueue) and applied at the next step boundary.
  * Commands are plain data (what to change). Terrain decides how to apply them.
  *
  * @note A new kind is added as another alternative,

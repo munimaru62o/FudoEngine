@@ -94,7 +94,7 @@ struct WorldDesc
  * - Modules are optional. A module whose desc is not given is not created (e.g. a world without terrain).
  * - The modules do not know each other. The world passes the changes of one to another if it has both
  *   (e.g. the shape of the terrain to the water, so water flows into a hole that was dug).
- * - Edits go through the world (EnqueueTerrainEdit, EnqueueAddWater), so they are checked in one place
+ * - Edits go through the world (Enqueue), so they are checked in one place
  *   (e.g. that a material is registered) before they are queued.
  *   The modules are given out read-only (GetTerrain and GetWater return const pointers).
  * - Each module is kept at a fixed address, so a pointer to a module stays valid when the world is moved
@@ -103,7 +103,7 @@ struct WorldDesc
  * Usage:
  * @code
  * fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(desc);
- * if (world->EnqueueTerrainEdit(fudo::terrain::SetMaterialCommand{ cell, stoneId }).HasError()) { ... }
+ * if (world->Enqueue(fudo::terrain::SetMaterialCommand{ cell, stoneId }).HasError()) { ... }
  * world->Step();   // Once per fixed time step
  *
  * const fudo::core::ChangeReadResult result =
@@ -159,17 +159,17 @@ class World
     /**
      * Queues a terrain edit for the next Step.
      * Fails with ErrorCode::InvalidArgument if the world has no terrain,
-     * if the edit uses a material that is not registered,
-     * or if it fills an empty box (Min above Max on an axis). Nothing is queued then.
+     * if the edit uses a material that is not registered, or with the error of terrain::Terrain::Enqueue.
+     * Nothing is queued then.
      */
-    [[nodiscard]] FUDO_WORLD_API core::ValidationResult EnqueueTerrainEdit(const terrain::EditCommand& command);
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const terrain::EditCommand& command);
 
     /**
      * Queues water to add at the next Step, after the terrain edits of that step.
      * Fails with ErrorCode::InvalidArgument if the world has no water, or with the error of sim::Water::Enqueue
      * (e.g. ErrorCode::OutOfRange for a position outside the area of the water). Nothing is queued then.
      */
-    [[nodiscard]] FUDO_WORLD_API core::ValidationResult EnqueueAddWater(const sim::AddWaterCommand& command);
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::AddWaterCommand& command);
 
     // --- Reading ---
 

@@ -10,20 +10,20 @@ namespace
 // MSVC defines _CPPUNWIND with /EHsc and _CPPRTTI with /GR.
 // Clang / GCC define __cpp_exceptions and __cpp_rtti.
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
-constexpr bool kExceptionsEnabled = true;
+constexpr bool ExceptionsEnabled = true;
 #else
-constexpr bool kExceptionsEnabled = false;
+constexpr bool ExceptionsEnabled = false;
 #endif
 
 #if defined(__cpp_rtti) || defined(_CPPRTTI)
-constexpr bool kRttiEnabled = true;
+constexpr bool RttiEnabled = true;
 #else
-constexpr bool kRttiEnabled = false;
+constexpr bool RttiEnabled = false;
 #endif
 } // namespace
 
 BuildConfig GetBuildConfig()
 {
-    return BuildConfig{ kExceptionsEnabled, kRttiEnabled };
+    return BuildConfig{ ExceptionsEnabled, RttiEnabled };
 }
 } // namespace fudo::core
