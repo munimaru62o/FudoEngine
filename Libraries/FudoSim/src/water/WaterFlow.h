@@ -23,6 +23,12 @@ inline constexpr double MinFlowFactor = 1.0e-12;
 inline constexpr double MaxFlowFactor = 1.0e12;
 
 /**
+ * The part of the limit of the step that IsFlowStable allows.
+ * The rest is room for the rounding errors of the float calculation, which are far smaller.
+ */
+inline constexpr double StabilityMargin = 0.99;
+
+/**
  * @struct FlowSettings
  * @brief The factors of one step, calculated once from a WaterDesc.
  */
@@ -84,13 +90,13 @@ struct FlowSettings
  * The wave that grows first is the shortest one, where every column is the opposite of its neighbors (like a chessboard).
  * One step changes its height x to x' = (1 + kept - s) * x - kept * xBefore, with s = 8 * courant^2.
  * The factor 8 is the 4 neighbors times 2, since a neighbor is as far below the average as the column is above it.
- * It does not grow while s < 2 * (1 + kept).
+ * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4. StabilityMargin is applied to that.
  */
 [[nodiscard]] inline bool IsFlowStable(const WaterDesc& desc)
 {
     // How many columns a wave crosses in one step
     const double courant = std::sqrt(Gravity * desc.PipeDepth) * desc.StepSeconds / desc.Space.CellSize;
-    return courant * courant < (1.0 + GetFlowKept(desc)) / 4.0;
+    return courant * courant < StabilityMargin * (1.0 + GetFlowKept(desc)) / 4.0;
 }
 
 /** How much higher the water level of column A is than that of column B (m). */

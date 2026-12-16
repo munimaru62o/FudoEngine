@@ -78,12 +78,14 @@ TEST_CASE("The flows on the sides change the depth, never below 0", "[sim][water
 
 TEST_CASE("The limit of the step gets shorter with damping", "[sim][water-flow]")
 {
-    // With a 1 m column, courant = StepSeconds * sqrt(Gravity * PipeDepth), and the limit is sqrt((1 + kept) / 4)
+    // With a 1 m column, courant = StepSeconds * sqrt(Gravity * PipeDepth), and the limit is sqrt((1 + kept) / 4).
+    // A little less is allowed, because of StabilityMargin.
     const auto isStable = [](double courant, double damping) {
         const double stepSeconds = courant / std::sqrt(fudo::sim::detail::Gravity);
         return fudo::sim::detail::IsFlowStable(WaterDesc{ ColumnSpace{ 1.0, 2 }, stepSeconds, 1.0, damping });
     };
     CHECK(isStable(0.70, 0.0));
+    CHECK_FALSE(isStable(std::sqrt(0.5) * 0.999, 0.0)); // Below the limit, but inside the margin
     CHECK_FALSE(isStable(0.71, 0.0));
 
     constexpr double StrongDamping = 1000.0; // Almost nothing is kept, so the limit is 0.5

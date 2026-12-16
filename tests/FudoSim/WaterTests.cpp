@@ -218,7 +218,7 @@ TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][wate
     CAPTURE(damping);
     WaterDesc desc = ValidDesc;
     desc.FlowDamping = damping;
-    // Just below the limit, found by halving the range
+    // The longest step that passes, found by halving the range
     double valid = 0.001;
     double invalid = 1.0;
     for (int32_t i = 0; i < 40; ++i)
@@ -227,7 +227,7 @@ TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][wate
         desc.StepSeconds = middle;
         (Validate(desc).IsSuccess() ? valid : invalid) = middle;
     }
-    desc.StepSeconds = valid * 0.99;
+    desc.StepSeconds = valid;
 
     // Small waves of the shortest length, like a chessboard, which grow first
     Water water = MakeArea(desc, FlatGround);
@@ -239,11 +239,16 @@ TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][wate
             Add(water, ColumnCoord{ x, y }, ((x + y) % 2 == 0) ? 1.0f + WaveHeight : 1.0f - WaveHeight);
         }
     }
-    Steps(water, 2000);
-    const std::vector<float> depths = GetDepths(water);
-    const auto [lowest, highest] = std::minmax_element(depths.begin(), depths.end());
-    // Waves may add up for a moment near the limit, but a growing one would be far higher after this many steps
-    CHECK(*highest - *lowest < 20.0f * WaveHeight);
+    // Near the limit, waves of different lengths add up to about 40 times WaveHeight from top to bottom, and stay there.
+    // With a step over the limit, they grow until the water splits into dry and deep columns, over 200 times WaveHeight.
+    constexpr float MaxRange = 80.0f * WaveHeight;
+    for (int32_t i = 0; i < 2000; ++i)
+    {
+        water.Step();
+        const std::vector<float> depths = GetDepths(water);
+        const auto [lowest, highest] = std::minmax_element(depths.begin(), depths.end());
+        REQUIRE(*highest - *lowest < MaxRange);
+    }
 }
 
 TEST_CASE("Water spreads until its level is flat", "[sim][water]")
