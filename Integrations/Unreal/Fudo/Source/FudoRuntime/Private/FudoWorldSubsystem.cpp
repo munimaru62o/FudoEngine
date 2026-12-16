@@ -37,6 +37,27 @@ struct FConvertedMaterials
     std::vector<std::string> Names;
 };
 
+/** Loads the materials table of the project settings. Logs why and returns null if it cannot be loaded. */
+UDataTable* LoadMaterialsTable(const UFudoSettings& settings)
+{
+    if (settings.MaterialsTable.IsNull())
+    {
+        UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
+        return nullptr;
+    }
+    UDataTable* table = settings.MaterialsTable.LoadSynchronous();
+    if (table == nullptr)
+    {
+        // The usual cause in a packaged build: the cook only follows references from assets, not from settings
+        UE_LOG(LogFudo,
+            Error,
+            TEXT("Could not load the materials table %s. In a packaged build, add its folder to Project Settings > Packaging > "
+                 "Additional Asset Directories to Cook"),
+            *settings.MaterialsTable.ToString());
+    }
+    return table;
+}
+
 /** Converts the rows of a materials table. Logs why and returns false if a row cannot be converted. */
 bool ConvertMaterials(const UDataTable& table, FConvertedMaterials& out)
 {
@@ -140,6 +161,66 @@ bool ConvertWaterArea(const AFudoWaterArea& area, const fudo::core::ColumnSpace&
     out.FloorHeight = static_cast<float>(FudoConversion::ToFudoLength(box.Min.Z));
     return true;
 }
+
+/** Makes the desc of the terrain from the project settings. World::Create checks the values. */
+fudo::terrain::TerrainDesc MakeTerrainDesc(const UFudoSettings& settings)
+{
+    fudo::terrain::TerrainDesc desc;
+    desc.Space.CellSize = settings.TerrainCellSize;
+    desc.Space.ChunkShift = settings.TerrainChunkShift;
+    desc.MaxTrackedChunks = settings.TerrainMaxTrackedChunks;
+    return desc;
+}
+
+/** The water of a level, for fudo::world::WorldDesc. */
+struct FWaterDescs
+{
+    fudo::sim::WaterDesc Water;
+    fudo::world::WaterAreaDesc Area;
+};
+
+/**
+ * Makes the descs of the water from the project settings and the water area placed in the level.
+ * Logs why and returns false if they cannot be used.
+ *
+ * @param out Left unset if the level has no water area, which is not a failure.
+ */
+bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWaterDescs>& out)
+{
+    const AFudoWaterArea* area = nullptr;
+    for (TActorIterator<AFudoWaterArea> it(level); it; ++it)
+    {
+        if (area != nullptr)
+        {
+            UE_LOG(LogFudo, Error, TEXT("The level has more than one water area (%s and %s)"), *area->GetName(), *it->GetName());
+            return false;
+        }
+        area = *it;
+    }
+    if (area == nullptr)
+    {
+        return true;
+    }
+
+    FWaterDescs descs;
+    descs.Water.Space.CellSize = settings.WaterCellSize;
+    descs.Water.Space.ChunkShift = settings.WaterChunkShift;
+    descs.Water.StepSeconds = 1.0 / settings.StepsPerSecond;
+    descs.Water.PipeDepth = settings.WaterPipeDepth;
+    descs.Water.FlowDamping = settings.WaterFlowDamping;
+    // World::Create checks this too, but the area can only be converted with a valid size of the columns
+    if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Water); valid.HasError())
+    {
+        LogFudoError(TEXT("The water settings in Project Settings > Plugins > Fudo are not valid"), valid.GetError());
+        return false;
+    }
+    if (!ConvertWaterArea(*area, descs.Water.Space, descs.Area))
+    {
+        return false;
+    }
+    out = descs;
+    return true;
+}
 } // namespace
 
 void UFudoWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
@@ -217,90 +298,62 @@ bool UFudoWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType)
 
 void UFudoWorldSubsystem::CreateFudoWorld()
 {
-    const UFudoSettings* settings = GetDefault<UFudoSettings>();
-    if (settings->StepsPerSecond <= 0 || settings->MaxStepsPerFrame <= 0)
+    // --- Settings ---
+    const UFudoSettings& settings = *GetDefault<UFudoSettings>();
+    if (settings.StepsPerSecond <= 0 || settings.MaxStepsPerFrame <= 0)
     {
         UE_LOG(LogFudo, Error, TEXT("Set StepsPerSecond and MaxStepsPerFrame above 0 in Project Settings > Plugins > Fudo"));
         return;
     }
+    StepSeconds = 1.0f / static_cast<float>(settings.StepsPerSecond);
+    MaxStepsPerFrame = settings.MaxStepsPerFrame;
+    PendingSeconds = 0.0f;
 
-    if (settings->MaterialsTable.IsNull())
-    {
-        UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
-        return;
-    }
-    UDataTable* table = settings->MaterialsTable.LoadSynchronous();
-    if (table == nullptr)
-    {
-        // The usual cause in a packaged build: the cook only follows references from assets, not from settings
-        UE_LOG(LogFudo,
-            Error,
-            TEXT("Could not load the materials table %s. In a packaged build, add its folder to Project Settings > Packaging > "
-                 "Additional Asset Directories to Cook"),
-            *settings->MaterialsTable.ToString());
-        return;
-    }
+    // --- Materials ---
+    UDataTable* table = LoadMaterialsTable(settings);
     FConvertedMaterials materials;
-    if (!ConvertMaterials(*table, materials))
+    if (table == nullptr || !ConvertMaterials(*table, materials))
     {
         return;
     }
+    MaterialsTable = table;
+    table->ForeachRow<FFudoMaterialRow>(
+        TEXT("CreateFudoWorld"), [this](const FName& name, const FFudoMaterialRow& row) { MaterialRowNames.Add(row.Id, name); });
 
-    fudo::terrain::TerrainDesc terrainDesc;
-    terrainDesc.Space.CellSize = settings->TerrainCellSize;
-    terrainDesc.Space.ChunkShift = settings->TerrainChunkShift;
-    terrainDesc.MaxTrackedChunks = settings->TerrainMaxTrackedChunks;
+    // --- Terrain ---
+    const fudo::terrain::TerrainDesc terrainDesc = MakeTerrainDesc(settings);
 
-    fudo::world::WorldDesc desc;
-    desc.EmptyMaterial = materials.EmptyMaterial;
-    desc.Materials = materials.Materials;
-    desc.Terrain = &terrainDesc;
-
-    fudo::sim::WaterDesc waterDesc;
-    const AFudoWaterArea* waterArea = nullptr;
-    for (TActorIterator<AFudoWaterArea> it(GetWorld()); it; ++it)
+    // --- Water ---
+    TOptional<FWaterDescs> waterDescs;
+    if (!MakeWaterDescs(settings, GetWorld(), waterDescs))
     {
-        if (waterArea != nullptr)
-        {
-            UE_LOG(LogFudo, Error, TEXT("The level has more than one water area (%s and %s)"), *waterArea->GetName(), *it->GetName());
-            return;
-        }
-        waterArea = *it;
+        return;
     }
-    if (waterArea != nullptr)
+    // Easy to miss in the table, and the water then lies out of sight inside the terrain
+    UE_CLOG(waterDescs.IsSet() && std::ranges::none_of(materials.Materials, &fudo::core::MaterialDef::IsSolid),
+        LogFudo,
+        Warning,
+        TEXT("No material in %s is solid (bIsSolid), so the water falls through the terrain to the bottom of its area"),
+        *table->GetPathName());
+
+    // --- World ---
+    fudo::world::WorldDesc worldDesc;
+    worldDesc.EmptyMaterial = materials.EmptyMaterial;
+    worldDesc.Materials = materials.Materials;
+    worldDesc.Terrain = &terrainDesc;
+    if (waterDescs.IsSet())
     {
-        waterDesc.Space.CellSize = settings->WaterCellSize;
-        waterDesc.Space.ChunkShift = settings->WaterChunkShift;
-        waterDesc.StepSeconds = 1.0 / settings->StepsPerSecond;
-        waterDesc.PipeDepth = settings->WaterPipeDepth;
-        waterDesc.FlowDamping = settings->WaterFlowDamping;
-        // World::Create checks this too, but the area can only be converted with a valid size of the columns
-        if (const fudo::core::ValidationResult valid = fudo::sim::Validate(waterDesc); valid.HasError())
-        {
-            LogFudoError(TEXT("The water settings in Project Settings > Plugins > Fudo are not valid"), valid.GetError());
-            return;
-        }
-        if (!ConvertWaterArea(*waterArea, waterDesc.Space, desc.WaterArea))
-        {
-            return;
-        }
-        desc.Water = &waterDesc;
-
-        // Easy to miss in the table, and the water then lies out of sight inside the terrain
-        UE_CLOG(std::ranges::none_of(desc.Materials, &fudo::core::MaterialDef::IsSolid),
-            LogFudo,
-            Warning,
-            TEXT("No material in %s is solid (bIsSolid), so the water falls through the terrain to the bottom of its area"),
-            *table->GetPathName());
+        worldDesc.Water = &waterDescs->Water;
+        worldDesc.WaterArea = waterDescs->Area;
     }
-
-    fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(desc);
+    fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(worldDesc);
     if (world.HasError())
     {
         LogFudoError(TEXT("Could not create the Fudo world"), world.GetError());
         return;
     }
     FudoWorld.Emplace(MoveTemp(world).GetValue());
+
     Terrain = NewObject<UFudoTerrain>(this);
     Terrain->Connect(*FudoWorld);
     if (FudoWorld->GetWater() != nullptr)
@@ -308,17 +361,12 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         Water = NewObject<UFudoWater>(this);
         Water->Connect(*FudoWorld);
     }
-    MaterialsTable = table;
-    table->ForeachRow<FFudoMaterialRow>(
-        TEXT("CreateFudoWorld"), [this](const FName& name, const FFudoMaterialRow& row) { MaterialRowNames.Add(row.Id, name); });
-    StepSeconds = 1.0f / static_cast<float>(settings->StepsPerSecond);
-    MaxStepsPerFrame = settings->MaxStepsPerFrame;
-    PendingSeconds = 0.0f;
+
     UE_LOG(LogFudo,
         Log,
         TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d water chunks, %d steps per second"),
-        static_cast<int32>(desc.Materials.size()) + 1,
+        static_cast<int32>(materials.Materials.size()) + 1,
         terrainDesc.Space.CellSize,
         FudoWorld->GetWater() != nullptr ? FudoWorld->GetWater()->GetChunkCount() : 0,
-        settings->StepsPerSecond);
+        settings.StepsPerSecond);
 }
