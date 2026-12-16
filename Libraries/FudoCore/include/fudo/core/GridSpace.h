@@ -189,8 +189,10 @@ struct CellRange
     detail::CellRange x;
     detail::CellRange y;
     detail::CellRange z;
-    if (!detail::WorldRangeToCells(min.X, max.X, space.CellSize, x) || !detail::WorldRangeToCells(min.Y, max.Y, space.CellSize, y)
-        || !detail::WorldRangeToCells(min.Z, max.Z, space.CellSize, z))
+    const bool isXInRange = detail::WorldRangeToCells(min.X, max.X, space.CellSize, x);
+    const bool isYInRange = detail::WorldRangeToCells(min.Y, max.Y, space.CellSize, y);
+    const bool isZInRange = detail::WorldRangeToCells(min.Z, max.Z, space.CellSize, z);
+    if (!isXInRange || !isYInRange || !isZInRange)
     {
         return MakeError(ErrorCode::OutOfRange, "the box is outside the range of cell coordinates");
     }

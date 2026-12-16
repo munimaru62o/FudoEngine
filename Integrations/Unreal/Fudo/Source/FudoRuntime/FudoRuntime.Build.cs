@@ -7,7 +7,14 @@ public class FudoRuntime : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// For the inline functions of the core's headers, see FudoEngine.Build.cs
+		FPSemantics = FPSemanticsMode.Precise;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "FudoEngine" });
+
+		// Only to read the collision of a level (FudoCollisionCapture.cpp)
+		PrivateDependencyModuleNames.AddRange(
+			new string[] { "Chaos", "Landscape", "PhysicsCore" });
 	}
 }

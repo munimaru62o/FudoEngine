@@ -70,10 +70,12 @@ AlignConsecutiveShortCaseStatements:
 # A braced list is formatted as a block instead: it breaks after "{" and may keep all its elements on the next line.
 # To put each element on its own line, end the list with a comma after the last element, which clang-format keeps.
 # Long conditions break before the operator, so each line starts with && or ||.
+# If one does not fit on a line, every part gets its own line (but a comparison such as `a != b` stays together).
 AlignAfterOpenBracket: DontAlign
 AlignOperands: DontAlign
 BinPackArguments: false
 BreakBeforeBinaryOperators: NonAssignment
+BreakBinaryOperations: RespectPrecedence
 
 # Templates, requires clauses and constructor initializers
 BreakTemplateDeclarations: Yes

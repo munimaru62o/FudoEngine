@@ -21,6 +21,12 @@ public class FudoEngine : ModuleRules
 		bEnableExceptions = false;
 		bUseRTTI = false;
 
+		// UE's default is /fp:fast in game builds, which lets the compiler assume that there is no NaN,
+		// and the core's checks that reject NaN positions then stop working.
+		// Precise is also what the editor and the tests of the core use, so a packaged game calculates the same way.
+		// Every module that includes the core's headers needs it too, since their inline functions are compiled there.
+		FPSemantics = FPSemanticsMode.Precise;
+
 		// Every .cpp file is compiled on its own, the same as the CMake build of the core,
 		// so a missing #include is not hidden by another file of the same unity file
 		bUseUnity = false;

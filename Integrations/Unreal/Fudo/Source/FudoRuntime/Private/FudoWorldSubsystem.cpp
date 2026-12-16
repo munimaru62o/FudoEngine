@@ -10,6 +10,9 @@
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "FudoArea.h"
+#include "FudoCaptureArea.h"
+#include "FudoCollisionCapture.h"
 #include "FudoConversion.h"
 #include "FudoLog.h"
 #include "FudoMaterialRow.h"
@@ -17,11 +20,15 @@
 #include "FudoTerrain.h"
 #include "FudoWater.h"
 #include "FudoWaterArea.h"
+#include "HAL/PlatformTime.h"
 
+#include "fudo/core/CellBox.h"
 #include "fudo/core/ColumnSpace.h"
+#include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
 #include "fudo/sim/water/Water.h"
+#include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 
 namespace
@@ -115,6 +122,20 @@ bool ConvertMaterials(const UDataTable& table, FConvertedMaterials& out)
     return true;
 }
 
+/** The box of an area placed in a level (cm). Logs a warning if it is rotated. */
+FBox GetUnrotatedBox(const AFudoArea& area)
+{
+    UE_CLOG(
+        !area.GetActorRotation().IsNearlyZero(), LogFudo, Warning, TEXT("%s: the box is rotated, but it is used as if it were not"), *area.GetName());
+    return area.GetBox();
+}
+
+/**
+ * The most cells a capture area may have (2^27, or 1 km x 1 km x 16 m with cells of 0.5 m).
+ * Every cell that is filled takes memory, so a box scaled by mistake could otherwise use it up.
+ */
+constexpr int64 MaxCaptureCells = int64{ 1 } << 27;
+
 /**
  * The most columns the area of the water may have (2^22, or 1 km x 1 km with columns of 0.5 m).
  * Every column takes memory and is calculated at each step, so a box scaled by mistake could otherwise stall the game.
@@ -128,11 +149,7 @@ constexpr int64 MaxWaterColumns = int64{ 1 } << 22;
  */
 bool ConvertWaterArea(const AFudoWaterArea& area, const fudo::core::ColumnSpace& waterSpace, fudo::world::WaterAreaDesc& out)
 {
-    if (!area.GetActorRotation().IsNearlyZero())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("%s: the box is rotated, but it is used as if it were not"), *area.GetName());
-    }
-    const FBox box = area.GetBox();
+    const FBox box = GetUnrotatedBox(area);
     const fudo::core::Result<fudo::core::ColumnChunkBox> chunks =
         fudo::core::WorldBoxToChunks(waterSpace, FudoConversion::ToFudo(box.Min), FudoConversion::ToFudo(box.Max));
     if (chunks.HasError())
@@ -369,4 +386,60 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         terrainDesc.Space.CellSize,
         FudoWorld->GetWater() != nullptr ? FudoWorld->GetWater()->GetChunkCount() : 0,
         settings.StepsPerSecond);
+
+    CaptureLevel();
+}
+
+void UFudoWorldSubsystem::CaptureLevel()
+{
+    const fudo::core::GridSpace space = FudoWorld->GetTerrain()->GetSpace();
+    for (TActorIterator<AFudoCaptureArea> it(GetWorld()); it; ++it)
+    {
+        const AFudoCaptureArea& area = **it;
+
+        // --- Material ---
+        const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(area.GetMaterialId());
+        if (!material.IsSet() || *material == fudo::core::EmptyMaterialId || FindMaterialRow(area.GetMaterialId()) == nullptr)
+        {
+            UE_LOG(LogFudo,
+                Error,
+                TEXT("%s: the material ID %d is the empty material or is not in the materials table"),
+                *area.GetName(),
+                area.GetMaterialId());
+            continue;
+        }
+
+        // --- Cells ---
+        const FBox box = GetUnrotatedBox(area);
+        const fudo::core::Result<fudo::core::CellBox> cells =
+            fudo::core::WorldBoxToCells(space, FudoConversion::ToFudo(box.Min), FudoConversion::ToFudo(box.Max));
+        if (cells.HasError())
+        {
+            LogFudoError(*area.GetName(), cells.GetError());
+            continue;
+        }
+        if (fudo::core::IsEmpty(*cells) || fudo::core::HasMoreCellsThan(*cells, MaxCaptureCells))
+        {
+            UE_LOG(LogFudo, Error, TEXT("%s: the box has no cell in it, or more than %lld cells"), *area.GetName(), MaxCaptureCells);
+            continue;
+        }
+
+        // --- Capture ---
+        const double startSeconds = FPlatformTime::Seconds();
+        int64 editCount = 0;
+        const auto fill = [this, &material, &editCount](const fudo::core::CellBox& filledCells) {
+            // Cannot fail, since the material is registered and the box is not empty
+            verify(!FudoWorld->Enqueue(fudo::terrain::FillBoxCommand{ filledCells, *material }).HasError());
+            ++editCount;
+        };
+        const int32 componentCount = FudoCollisionCapture::ForEachCellBox(*GetWorld(), space, *cells, fill);
+        UE_LOG(LogFudo,
+            Log,
+            TEXT("%s: captured %d components as %lld terrain edits in %.1f ms"),
+            *area.GetName(),
+            componentCount,
+            editCount,
+            (FPlatformTime::Seconds() - startSeconds) * 1000.0);
+        UE_CLOG(componentCount == 0, LogFudo, Warning, TEXT("%s: there is nothing to capture in the box"), *area.GetName());
+    }
 }

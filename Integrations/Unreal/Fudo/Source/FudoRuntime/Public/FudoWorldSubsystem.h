@@ -31,6 +31,8 @@ DECLARE_MULTICAST_DELEGATE(FOnFudoWorldStepped);
  *
  * What belongs to one module of the Fudo world is in its own object (the terrain in UFudoTerrain, the water in UFudoWater).
  * The world has water only if the level has an AFudoWaterArea.
+ * The terrain starts empty, except for what the AFudoCaptureAreas of the level capture. They are applied at the first step,
+ * before the edits that actors queue when they begin play.
  *
  * Usage:
  * @code
@@ -86,6 +88,9 @@ class FUDORUNTIME_API UFudoWorldSubsystem : public UTickableWorldSubsystem
   private:
     /** Builds the Fudo world from UFudoSettings. Logs the error and leaves FudoWorld unset if it fails. */
     void CreateFudoWorld();
+
+    /** Queues edits that turn the collision in the AFudoCaptureAreas of the level into terrain. Needs FudoWorld. */
+    void CaptureLevel();
 
   public:
     /** Broadcast after the steps of a frame (e.g. for a view to read the chunks that changed). Not broadcast in a frame without a step. */
