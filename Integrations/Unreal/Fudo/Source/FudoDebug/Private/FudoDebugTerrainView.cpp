@@ -22,11 +22,6 @@ namespace
 {
 /** The vector parameter of the engine's basic shape material that sets its color. */
 const FName ColorParameterName(TEXT("Color"));
-
-FIntVector ToChunkKey(const fudo::core::ChunkCoord& chunk)
-{
-    return FIntVector(chunk.X, chunk.Y, chunk.Z);
-}
 } // namespace
 
 AFudoDebugTerrainView::AFudoDebugTerrainView()
@@ -106,7 +101,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
         cubes.FindOrAdd(material).Emplace(FQuat::Identity, location, FVector(scale));
     }
 
-    TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& components = ChunkComponents.FindOrAdd(ToChunkKey(chunk.GetCoord()));
+    TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& components = ChunkComponents.FindOrAdd(FudoConversion::FromFudoChunk(chunk.GetCoord()));
     // The components of materials no longer in the chunk are removed
     for (auto it = components.CreateIterator(); it; ++it)
     {
@@ -133,14 +128,14 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
     }
     if (components.IsEmpty())
     {
-        ChunkComponents.Remove(ToChunkKey(chunk.GetCoord()));
+        ChunkComponents.Remove(FudoConversion::FromFudoChunk(chunk.GetCoord()));
     }
 }
 
 void AFudoDebugTerrainView::RemoveChunk(const fudo::core::ChunkCoord& chunk)
 {
     TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>> components;
-    if (!ChunkComponents.RemoveAndCopyValue(ToChunkKey(chunk), components))
+    if (!ChunkComponents.RemoveAndCopyValue(FudoConversion::FromFudoChunk(chunk), components))
     {
         return;
     }

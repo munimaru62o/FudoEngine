@@ -14,7 +14,7 @@
  * The axes point the same way in both (Z up, X forward, Y right), so only the unit changes:
  * UE uses centimeters and the core uses meters. Every conversion goes through here,
  * so no other code multiplies or divides by 100.
- * Cell coordinates are the same integers on both sides, only in different types.
+ * Cell and chunk coordinates are the same integers on both sides, only in different types.
  */
 namespace FudoConversion
 {
@@ -48,6 +48,11 @@ inline constexpr double CentimetersPerMeter = 100.0;
 [[nodiscard]] inline FIntVector FromFudoCell(const fudo::core::CellCoord& cell)
 {
     return FIntVector(cell.X, cell.Y, cell.Z);
+}
+
+[[nodiscard]] inline FIntVector FromFudoChunk(const fudo::core::ChunkCoord& chunk)
+{
+    return FIntVector(chunk.X, chunk.Y, chunk.Z);
 }
 
 /**

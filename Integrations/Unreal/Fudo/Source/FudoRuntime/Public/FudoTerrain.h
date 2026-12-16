@@ -1,0 +1,93 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "FudoGridSpace.h"
+#include "UObject/Object.h"
+
+#include "fudo/core/Material.h"
+#include "fudo/terrain/EditCommand.h"
+#include "fudo/world/World.h"
+
+#include "FudoTerrain.generated.h"
+
+/**
+ * @class UFudoTerrain
+ * @brief The terrain of a Fudo world: edits its cells and reads them.
+ *
+ * Get it with UFudoWorldSubsystem::GetTerrain.
+ * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
+ *
+ * Usage:
+ * @code
+ * UFudoTerrain* terrain = GetWorld()->GetSubsystem<UFudoWorldSubsystem>()->GetTerrain();
+ * FIntVector cell;
+ * if (terrain != nullptr && UFudoGridLibrary::LocationToCell(terrain->GetSpace(), hit.Location, cell))
+ * {
+ *     terrain->EnqueueSetMaterial(cell, stoneId);   // Applied at the next step
+ * }
+ * @endcode
+ */
+UCLASS(BlueprintType)
+class FUDORUNTIME_API UFudoTerrain : public UObject
+{
+    GENERATED_BODY()
+
+    // Sets FudoWorld when it creates the terrain, and clears it when the game world ends
+    friend class UFudoWorldSubsystem;
+
+  public:
+    /** The material ID of the empty material (e.g. air), which digging sets. */
+    static constexpr int32 EmptyMaterialId = fudo::core::EmptyMaterialId;
+
+    /**
+     * The most cells one EnqueueFillBox may fill (2^24, a box of 256 x 256 x 256).
+     * The edit is one small command, but applying it writes every cell and creates the chunks it covers,
+     * so a wrong range could otherwise stall the step or use up memory.
+     */
+    static constexpr int64 MaxFillCells = int64{ 1 } << 24;
+
+  public:
+    /**
+     * Queues an edit that sets the material of a cell. It is applied at the next step.
+     * Returns false and logs why if the material is not registered or the game world has ended (nothing is queued then).
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Terrain")
+    bool EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId);
+
+    /**
+     * Queues an edit that sets the material of every cell from Min to Max (both included). It is applied at the next step.
+     * Returns false and logs why if Min is above Max on an axis, the box has more than MaxFillCells cells,
+     * the material is not registered, or the game world has ended (nothing is queued then).
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Terrain")
+    bool EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId);
+
+    /** The material ID of a cell, as in the materials table. 0 (the empty material) if nothing was placed there. */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")
+    int32 GetMaterialId(const FIntVector& Cell) const;
+
+    /** The space of the cells, for the conversions of UFudoGridLibrary. */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")
+    FFudoGridSpace GetSpace() const;
+
+    /**
+     * The first filled cell (any material but the empty one) on the segment from Start to End (cm),
+     * e.g. to pick the cell the player looks at.
+     * OutCellBefore is the cell before it on the segment, which shares the face the segment entered through
+     * (e.g. where to place a material on the hit surface). If Start is inside a filled cell, both are that cell.
+     * Returns false if an end is outside the range of cell coordinates (including NaN), or no filled cell is on the segment.
+     */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")
+    bool Trace(const FVector& Start, const FVector& End, FIntVector& OutHitCell, FIntVector& OutCellBefore) const;
+
+  private:
+    /** Queues an edit. Returns false and logs why if it fails, with the name of the calling function. */
+    bool Enqueue(const TCHAR* functionName, const fudo::terrain::EditCommand& command);
+
+  private:
+    /** The world of the subsystem that created this, or null after the game world ended. It always has a terrain. */
+    fudo::world::World* FudoWorld = nullptr;
+};

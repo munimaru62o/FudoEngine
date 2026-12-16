@@ -170,3 +170,20 @@ TEST_CASE("A view of a chunk of columns reads the grid's values", "[core][column
     CHECK(view->GetAt(LocalToIndex(WaterSpace, local)) == 2.5f);
     CHECK_FALSE(grid.FindChunkView(ColumnChunkCoord{ 0, 2 }).has_value());
 }
+
+TEST_CASE("IsChunkInCellRange accepts exactly the chunks whose columns fit in int32_t", "[core][column-space]")
+{
+    constexpr int32_t Shift = 4;
+    const fudo::core::ColumnSpace space{ 1.0, Shift };
+    const int32_t first = std::numeric_limits<int32_t>::min() >> Shift;
+    const int32_t last = std::numeric_limits<int32_t>::max() >> Shift;
+    CHECK(IsChunkInCellRange(space, fudo::core::ColumnChunkCoord{ first, last }));
+    CHECK_FALSE(IsChunkInCellRange(space, fudo::core::ColumnChunkCoord{ first - 1, 0 }));
+    CHECK_FALSE(IsChunkInCellRange(space, fudo::core::ColumnChunkCoord{ 0, last + 1 }));
+}
+
+TEST_CASE("GetCellArea is the area of a column in square meters", "[core][column-space]")
+{
+    CHECK(GetCellArea(fudo::core::ColumnSpace{ 0.5, 0 }) == 0.25);
+    CHECK(GetCellArea(fudo::core::ColumnSpace{ 4.0, 3 }) == 16.0);
+}

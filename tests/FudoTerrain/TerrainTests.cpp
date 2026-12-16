@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -30,11 +31,14 @@ using fudo::core::GridSpace;
 using fudo::core::MaterialDef;
 using fudo::core::MaterialId;
 using fudo::core::MaterialRegistry;
+using fudo::core::WorldPos;
+using fudo::terrain::EditCommand;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
+using fudo::terrain::TerrainHit;
 
 namespace
 {
@@ -64,15 +68,20 @@ MaterialRegistry MakeMaterials()
     return std::move(*materials);
 }
 
+void Enqueue(Terrain& terrain, const EditCommand& command)
+{
+    REQUIRE(terrain.Enqueue(command).IsSuccess());
+}
+
 void SetAndApply(Terrain& terrain, const CellCoord& cell, MaterialId material)
 {
-    terrain.Enqueue(SetMaterialCommand{ cell, material });
+    Enqueue(terrain, SetMaterialCommand{ cell, material });
     terrain.ApplyCommands();
 }
 
 void FillAndApply(Terrain& terrain, const CellBox& box, MaterialId material)
 {
-    terrain.Enqueue(FillBoxCommand{ box, material });
+    Enqueue(terrain, FillBoxCommand{ box, material });
     terrain.ApplyCommands();
 }
 
@@ -161,7 +170,7 @@ TEST_CASE("A queued edit changes nothing until ApplyCommands", "[terrain]")
 {
     Terrain terrain = MakeTerrain();
     const CellCoord cell{ 1, 2, 3 };
-    terrain.Enqueue(SetMaterialCommand{ cell, Stone });
+    Enqueue(terrain, SetMaterialCommand{ cell, Stone });
     CHECK(terrain.GetMaterial(cell) == EmptyMaterialId);
     CHECK(terrain.GetChunkCount() == 0);
     CHECK(terrain.GetRevision() == 0);
@@ -217,8 +226,8 @@ TEST_CASE("Edits are applied in the order they were queued", "[terrain]")
 {
     Terrain terrain = MakeTerrain();
     const CellCoord cell{ 1, 2, 3 };
-    terrain.Enqueue(SetMaterialCommand{ cell, Stone });
-    terrain.Enqueue(SetMaterialCommand{ cell, Sand });
+    Enqueue(terrain, SetMaterialCommand{ cell, Stone });
+    Enqueue(terrain, SetMaterialCommand{ cell, Sand });
     terrain.ApplyCommands();
     CHECK(terrain.GetMaterial(cell) == Sand);
 
@@ -240,10 +249,10 @@ TEST_CASE("A reader gets each changed chunk once per ApplyCommands, in the order
     // Fill a whole row of the first chunk, then one cell of the second, then the first chunk again
     for (int32_t x = 0; x < chunkSize; ++x)
     {
-        terrain.Enqueue(SetMaterialCommand{ CellCoord{ firstOrigin.X + x, firstOrigin.Y, firstOrigin.Z }, Stone });
+        Enqueue(terrain, SetMaterialCommand{ CellCoord{ firstOrigin.X + x, firstOrigin.Y, firstOrigin.Z }, Stone });
     }
-    terrain.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Sand });
-    terrain.Enqueue(SetMaterialCommand{ firstOrigin, Sand });
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Sand });
+    Enqueue(terrain, SetMaterialCommand{ firstOrigin, Sand });
     terrain.ApplyCommands();
 
     reader.Read(terrain);
@@ -326,7 +335,7 @@ TEST_CASE("Edits queued while reading changes wait for the next ApplyCommands", 
     // Like a coupling rule that reacts to a terrain change with another edit
     const CellCoord above{ 0, 0, 1 };
     const ChangeReadResult result =
-        terrain.ForEachChangedChunk(0, [&](const TerrainChunkChange&) { terrain.Enqueue(SetMaterialCommand{ above, Sand }); });
+        terrain.ForEachChangedChunk(0, [&](const TerrainChunkChange&) { Enqueue(terrain, SetMaterialCommand{ above, Sand }); });
     CHECK_FALSE(result.NeedsFullRebuild);
     CHECK(terrain.GetMaterial(above) == EmptyMaterialId);
 
@@ -419,10 +428,14 @@ TEST_CASE("A box can reach the smallest and largest cell coordinates", "[terrain
     CHECK(terrain.GetChunkCount() == 2);
 }
 
-TEST_CASE("An empty box changes nothing", "[terrain]")
+TEST_CASE("An empty box is rejected and not queued", "[terrain]")
 {
     Terrain terrain = MakeTerrain();
-    FillAndApply(terrain, CellBox{ CellCoord{ 1, 0, 0 }, CellCoord{ 0, 0, 0 } }, Stone);
+    const fudo::core::ValidationResult result = terrain.Enqueue(FillBoxCommand{ CellBox{ CellCoord{ 1, 0, 0 }, CellCoord{ 0, 0, 0 } }, Stone });
+    REQUIRE(result.HasError());
+    CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
+
+    terrain.ApplyCommands();
     CHECK(terrain.GetChunkCount() == 0);
     CHECK(terrain.GetRevision() == 0);
 }
@@ -434,9 +447,9 @@ TEST_CASE("Box fills and cell edits are applied in the order they were queued", 
     const CellCoord before{ 1, 1, 0 };
     const CellCoord after{ 2, 2, 0 };
 
-    terrain.Enqueue(SetMaterialCommand{ before, Sand }); // Overwritten by the box
-    terrain.Enqueue(FillBoxCommand{ box, Stone });
-    terrain.Enqueue(SetMaterialCommand{ after, Sand }); // Overwrites the box
+    Enqueue(terrain, SetMaterialCommand{ before, Sand }); // Overwritten by the box
+    Enqueue(terrain, FillBoxCommand{ box, Stone });
+    Enqueue(terrain, SetMaterialCommand{ after, Sand }); // Overwrites the box
     terrain.ApplyCommands();
 
     CHECK(terrain.GetMaterial(before) == Stone);
@@ -489,4 +502,42 @@ TEST_CASE("The ground can be at the smallest and largest cell coordinates", "[te
     CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(First) + 1.0) * TerrainSpace.CellSize);
     SetAndApply(terrain, CellCoord{ First, Last, Last }, Stone);
     CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(Last) + 1.0) * TerrainSpace.CellSize);
+}
+
+TEST_CASE("Trace finds the first filled cell and the cell before it", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    SetAndApply(terrain, CellCoord{ 5, 0, 0 }, Stone);
+    SetAndApply(terrain, CellCoord{ 8, 0, 0 }, Sand);
+    const auto getCenter = [](int32_t x, int32_t y) { return fudo::core::CellToWorldCenter(TerrainSpace, CellCoord{ x, y, 0 }); };
+
+    SECTION("From the first side that the segment meets")
+    {
+        const std::optional<TerrainHit> forward = terrain.Trace(getCenter(-3, 0), getCenter(12, 0));
+        REQUIRE(forward.has_value());
+        CHECK(forward->Cell == CellCoord{ 5, 0, 0 });
+        CHECK(forward->CellBefore == CellCoord{ 4, 0, 0 });
+
+        const std::optional<TerrainHit> backward = terrain.Trace(getCenter(12, 0), getCenter(-3, 0));
+        REQUIRE(backward.has_value());
+        CHECK(backward->Cell == CellCoord{ 8, 0, 0 });
+        CHECK(backward->CellBefore == CellCoord{ 9, 0, 0 });
+    }
+    SECTION("A segment that starts inside a filled cell hits that cell")
+    {
+        const std::optional<TerrainHit> hit = terrain.Trace(getCenter(5, 0), getCenter(12, 0));
+        REQUIRE(hit.has_value());
+        CHECK(hit->Cell == CellCoord{ 5, 0, 0 });
+        CHECK(hit->CellBefore == hit->Cell);
+    }
+    SECTION("Nothing on the segment")
+    {
+        CHECK_FALSE(terrain.Trace(getCenter(-3, 0), getCenter(4, 0)).has_value());
+        CHECK_FALSE(terrain.Trace(getCenter(-3, 1), getCenter(12, 1)).has_value());
+    }
+    SECTION("An end outside the range of cell coordinates, even behind a filled cell")
+    {
+        CHECK_FALSE(terrain.Trace(getCenter(-3, 0), WorldPos{ 1.0e300, 0.25, 0.25 }).has_value());
+        CHECK_FALSE(terrain.Trace(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 }, getCenter(12, 0)).has_value());
+    }
 }

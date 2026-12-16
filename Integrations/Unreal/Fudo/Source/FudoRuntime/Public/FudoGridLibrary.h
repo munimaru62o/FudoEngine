@@ -14,11 +14,11 @@
  * @brief Conversions between locations (cm) and the cells of a grid.
  *
  * The functions only use their arguments, so they work for any grid.
- * What needs the contents of a grid (e.g. its materials) is in UFudoWorldSubsystem.
+ * What needs the contents of a grid (e.g. its materials) is in the object of that grid (e.g. UFudoTerrain).
  *
  * Usage:
  * @code
- * const FFudoGridSpace space = fudo->GetTerrainSpace();
+ * const FFudoGridSpace space = terrain->GetSpace();
  * FIntVector cell;
  * if (UFudoGridLibrary::LocationToCell(space, hit.Location, cell)) { ... }
  * @endcode
@@ -43,7 +43,7 @@ class FUDORUNTIME_API UFudoGridLibrary : public UBlueprintFunctionLibrary
 
     /**
      * The cells whose centers are inside a box (cm), from OutMin to OutMax (both included),
-     * e.g. for UFudoWorldSubsystem::EnqueueFillBox.
+     * e.g. for UFudoTerrain::EnqueueFillBox.
      * Returns false if Space is not set, the box is not valid or outside the range of cell coordinates (including NaN),
      * or no cell center is inside on some axis (e.g. a box thinner than a cell).
      */

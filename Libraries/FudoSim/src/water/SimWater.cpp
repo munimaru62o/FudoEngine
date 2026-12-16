@@ -160,7 +160,7 @@ core::Result<Water> Water::Create(const WaterDesc& desc)
 
 Water::Water(const WaterDesc& desc)
     : Desc(desc)
-    , Grounds(desc.Space)
+    , GroundHeights(desc.Space)
     , Depths(desc.Space)
     , FlowsX(desc.Space)
     , FlowsY(desc.Space)
@@ -170,7 +170,7 @@ Water::Water(const WaterDesc& desc)
 
 core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
 {
-    if (Grounds.HasChunk(chunk))
+    if (GroundHeights.HasChunk(chunk))
     {
         return core::MakeError(core::ErrorCode::AlreadyExists, "the water chunk already exists");
     }
@@ -180,7 +180,7 @@ core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, s
     }
 
     // In every grid, so that the i-th chunk stays the same one in all of them
-    std::copy(groundHeights.begin(), groundHeights.end(), Grounds.CreateChunk(chunk, 0.0f).begin());
+    std::copy(groundHeights.begin(), groundHeights.end(), GroundHeights.CreateChunk(chunk, 0.0f).begin());
     Depths.CreateChunk(chunk, 0.0f);
     FlowsX.CreateChunk(chunk, 0.0f);
     FlowsY.CreateChunk(chunk, 0.0f);
@@ -190,8 +190,8 @@ core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, s
 
 core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
 {
-    const std::span<float> grounds = Grounds.FindChunkData(chunk);
-    if (grounds.empty())
+    const std::span<float> storedHeights = GroundHeights.FindChunkData(chunk);
+    if (storedHeights.empty())
     {
         return core::MakeError(core::ErrorCode::OutOfRange, "the water chunk does not exist");
     }
@@ -199,7 +199,7 @@ core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chu
     {
         return valid;
     }
-    std::copy(groundHeights.begin(), groundHeights.end(), grounds.begin());
+    std::copy(groundHeights.begin(), groundHeights.end(), storedHeights.begin());
     return core::MakeSuccess();
 }
 
@@ -229,7 +229,7 @@ core::ValidationResult Water::Enqueue(const AddWaterCommand& command)
     {
         return core::MakeError(core::ErrorCode::OutOfRange, "there is no water chunk at the position");
     }
-    const double addedDepth = command.Volume / (Desc.Space.CellSize * Desc.Space.CellSize);
+    const double addedDepth = command.Volume / core::GetCellArea(Desc.Space);
     // Written so that NaN fails too
     if (!(command.Volume > 0.0f && addedDepth <= MaxAddedDepth))
     {
@@ -250,12 +250,12 @@ void Water::Step()
 
 void Water::ApplyCommands()
 {
-    const double area = Desc.Space.CellSize * Desc.Space.CellSize;
-    Commands.ConsumeAll([this, area](const AddWaterCommand& command) {
+    const double cellArea = core::GetCellArea(Desc.Space);
+    Commands.ConsumeAll([this, cellArea](const AddWaterCommand& command) {
         // Enqueue checked that the chunk exists, and chunks are never removed
         float* depth = Depths.TryGet(core::WorldToCell(Desc.Space, command.Position));
         FUDO_ASSERT_MSG(depth != nullptr, "the water chunk must exist");
-        *depth += static_cast<float>(command.Volume / area);
+        *depth += static_cast<float>(command.Volume / cellArea);
     });
 }
 
@@ -265,22 +265,22 @@ void Water::UpdateFlows()
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
-        const ChunkReader grounds(Grounds, chunk);
+        const ChunkReader groundHeights(GroundHeights, chunk);
         const ChunkReader depths(Depths, chunk);
         const std::span<float> flowsX = FlowsX.GetChunkData(i);
         const std::span<float> flowsY = FlowsY.GetChunkData(i);
         ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float ground = grounds.Get(x, y);
+            const float groundHeight = groundHeights.Get(x, y);
             const float depth = depths.Get(x, y);
             // At the edge of the water there is no next column, and the flow stays 0
-            if (const float* nextGround = grounds.TryGetNextX(x, y); nextGround != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNextX(x, y); nextGroundHeight != nullptr)
             {
-                const float difference = detail::GetLevelDifference(ground, depth, *nextGround, *depths.TryGetNextX(x, y));
+                const float difference = detail::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextX(x, y));
                 flowsX[index] = detail::UpdateFlow(flowsX[index], difference, settings);
             }
-            if (const float* nextGround = grounds.TryGetNextY(x, y); nextGround != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNextY(x, y); nextGroundHeight != nullptr)
             {
-                const float difference = detail::GetLevelDifference(ground, depth, *nextGround, *depths.TryGetNextY(x, y));
+                const float difference = detail::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextY(x, y));
                 flowsY[index] = detail::UpdateFlow(flowsY[index], difference, settings);
             }
         });
@@ -348,7 +348,7 @@ float Water::GetDepth(const core::ColumnCoord& column) const
 
 const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
 {
-    return Grounds.TryGet(column);
+    return GroundHeights.TryGet(column);
 }
 
 bool Water::IsUnderwater(const core::WorldPos& pos) const
@@ -358,12 +358,12 @@ bool Water::IsUnderwater(const core::WorldPos& pos) const
     {
         return false;
     }
-    const float* ground = Grounds.TryGet(*column);
-    if (ground == nullptr)
+    const float* groundHeight = GroundHeights.TryGet(*column);
+    if (groundHeight == nullptr)
     {
         return false;
     }
-    const double heightAboveGround = pos.Z - static_cast<double>(*ground);
+    const double heightAboveGround = pos.Z - static_cast<double>(*groundHeight);
     return heightAboveGround >= 0.0 && heightAboveGround < static_cast<double>(Depths.Get(*column));
 }
 } // namespace fudo::sim

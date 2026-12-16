@@ -113,19 +113,19 @@ template <class Fn>
     requires std::predicate<Fn&, const CellCoord&>
 [[nodiscard]] ValidationResult ForEachCellOnSegment(const GridSpace& space, const WorldPos& from, const WorldPos& to, Fn&& fn)
 {
-    const Result<CellCoord> first = TryWorldToCell(space, from);
-    const Result<CellCoord> last = TryWorldToCell(space, to);
-    if (first.HasError() || last.HasError())
+    const Result<CellCoord> firstCell = TryWorldToCell(space, from);
+    const Result<CellCoord> lastCell = TryWorldToCell(space, to);
+    if (firstCell.HasError() || lastCell.HasError())
     {
         return MakeError(ErrorCode::OutOfRange, "the segment is outside the range of cell coordinates");
     }
 
     detail::SegmentAxis axes[] = {
-        detail::MakeSegmentAxis(from.X, to.X, first->X, last->X, space.CellSize),
-        detail::MakeSegmentAxis(from.Y, to.Y, first->Y, last->Y, space.CellSize),
-        detail::MakeSegmentAxis(from.Z, to.Z, first->Z, last->Z, space.CellSize),
+        detail::MakeSegmentAxis(from.X, to.X, firstCell->X, lastCell->X, space.CellSize),
+        detail::MakeSegmentAxis(from.Y, to.Y, firstCell->Y, lastCell->Y, space.CellSize),
+        detail::MakeSegmentAxis(from.Z, to.Z, firstCell->Z, lastCell->Z, space.CellSize),
     };
-    int32_t cell[] = { first->X, first->Y, first->Z };
+    int32_t cell[] = { firstCell->X, firstCell->Y, firstCell->Z };
     while (true)
     {
         const CellCoord current{ cell[0], cell[1], cell[2] };
@@ -137,21 +137,21 @@ template <class Fn>
         // Step along the axis whose next boundary comes first, among the axes that still have cells to step.
         // The steps are counted instead of comparing positions,
         // so the traversal ends exactly at the cell of `to` even if the t values are rounded
-        int32_t next = -1;
+        int32_t nextAxis = -1;
         for (int32_t i = 0; i < 3; ++i)
         {
-            if (axes[i].Remaining > 0 && (next < 0 || axes[i].NextT < axes[next].NextT))
+            if (axes[i].Remaining > 0 && (nextAxis < 0 || axes[i].NextT < axes[nextAxis].NextT))
             {
-                next = i;
+                nextAxis = i;
             }
         }
-        if (next < 0)
+        if (nextAxis < 0)
         {
             break; // The cell of `to` has been given
         }
-        cell[next] += axes[next].Step;
-        axes[next].NextT = detail::GetExitT(axes[next], cell[next], space.CellSize);
-        --axes[next].Remaining;
+        cell[nextAxis] += axes[nextAxis].Step;
+        axes[nextAxis].NextT = detail::GetExitT(axes[nextAxis], cell[nextAxis], space.CellSize);
+        --axes[nextAxis].Remaining;
     }
     return MakeSuccess();
 }

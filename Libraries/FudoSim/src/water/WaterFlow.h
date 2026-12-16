@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "fudo/core/ColumnSpace.h"
 #include "fudo/sim/water/Water.h"
 
 namespace fudo::sim::detail
@@ -60,7 +61,7 @@ struct FlowSettings
 
 [[nodiscard]] inline double GetDepthPerFlow(const WaterDesc& desc)
 {
-    return desc.StepSeconds / (desc.Space.CellSize * desc.Space.CellSize);
+    return desc.StepSeconds / core::GetCellArea(desc.Space);
 }
 
 /**
@@ -100,10 +101,10 @@ struct FlowSettings
 }
 
 /** How much higher the water level of column A is than that of column B (m). */
-[[nodiscard]] inline float GetLevelDifference(float groundA, float depthA, float groundB, float depthB)
+[[nodiscard]] inline float GetLevelDifference(float groundHeightA, float depthA, float groundHeightB, float depthB)
 {
-    // Not (groundA + depthA) - (groundB + depthB): on high ground, adding a small depth first would round much of it away
-    return (groundA - groundB) + (depthA - depthB);
+    // Not (groundHeightA + depthA) - (groundHeightB + depthB): on high ground, adding a small depth first would round much of it away
+    return (groundHeightA - groundHeightB) + (depthA - depthB);
 }
 
 /** The flow from A to B after one step, before LimitFlow. */

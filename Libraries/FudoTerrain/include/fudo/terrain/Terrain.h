@@ -22,6 +22,7 @@
 #include "fudo/core/GridSpace.h"
 #include "fudo/core/Material.h"
 #include "fudo/core/Result.h"
+#include "fudo/terrain/Api.h"
 #include "fudo/terrain/EditCommand.h"
 
 namespace fudo::terrain
@@ -67,6 +68,21 @@ struct TerrainChunkChange
 };
 
 /**
+ * @struct TerrainHit
+ * @brief The cell that Terrain::Trace found.
+ */
+struct TerrainHit
+{
+    core::CellCoord Cell;
+
+    /**
+     * The cell before it on the segment, which shares the face the segment entered through
+     * (e.g. where to place a material on the hit surface). The same as Cell if the segment starts inside a filled cell.
+     */
+    core::CellCoord CellBefore;
+};
+
+/**
  * @class Terrain
  * @brief The terrain: which material is in each cell.
  *
@@ -81,7 +97,7 @@ struct TerrainChunkChange
  *
  * Usage:
  * @code
- * terrain.Enqueue(SetMaterialCommand{ cell, stoneId });
+ * if (terrain.Enqueue(SetMaterialCommand{ cell, stoneId }).HasError()) { ... }
  * terrain.ApplyCommands();   // At the step boundary
  *
  * const ChangeReadResult result = terrain.ForEachChangedChunk(lastSeen, [&](const TerrainChunkChange& change) { ... });
@@ -122,8 +138,12 @@ class Terrain
 
     // --- Editing ---
 
-    /** Queues an edit. It changes nothing until the next ApplyCommands. */
-    void Enqueue(const EditCommand& command) { Commands.Push(command); }
+    /**
+     * Queues an edit. It changes nothing until the next ApplyCommands.
+     * Fails with ErrorCode::InvalidArgument (and queues nothing) for a FillBoxCommand whose box is empty (Min above Max on an axis):
+     * it would change nothing, so it is more likely a mistake than intended.
+     */
+    [[nodiscard]] core::ValidationResult Enqueue(const EditCommand& command);
 
     /**
      * Applies the queued edits in the order they were queued, and records the chunks that changed.
@@ -152,6 +172,17 @@ class Terrain
      * @param materials Tells which materials are solid. Every material in the column must be registered in it.
      */
     [[nodiscard]] std::optional<double> FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const;
+
+    /**
+     * The first filled cell (any material but EmptyMaterialId) on the segment between two world positions,
+     * e.g. to pick the cell the player looks at.
+     * std::nullopt if there is none, or if an end is outside the range of cell coordinates (including NaN and infinity).
+     *
+     * To stop at something else (e.g. only at one material), use core::ForEachCellOnSegment.
+     *
+     * @note The time grows with the length of the segment in cells, so limit the length.
+     */
+    [[nodiscard]] FUDO_TERRAIN_API std::optional<TerrainHit> Trace(const core::WorldPos& from, const core::WorldPos& to) const;
 
     /** The number of chunks that exist, for visiting every chunk with GetChunkView(i) (e.g. to rebuild everything). */
     [[nodiscard]] int32_t GetChunkCount() const { return Cells.GetChunkCount(); }
@@ -221,7 +252,7 @@ class Terrain
      * The Z of the chunks that exist at each (X, Y), from the highest to the lowest.
      * The terrain has no height limit, so this tells where to look for the ground.
      */
-    std::unordered_map<core::ColumnChunkCoord, std::vector<int32_t>, core::detail::ChunkCoordHash> ChunkLayers;
+    std::unordered_map<core::ColumnChunkCoord, std::vector<int32_t>, core::detail::ChunkCoordHash> ChunkZsByColumn;
 
     core::ChangeTracker Changes;
     core::CommandQueue<EditCommand> Commands;

@@ -13,7 +13,7 @@
  * @struct FFudoGridSpace
  * @brief Which grid a cell belongs to: the size of the cells of one grid, for the functions of UFudoGridLibrary.
  *
- * Get it from the subsystem (e.g. UFudoWorldSubsystem::GetTerrainSpace).
+ * Get it from the object of the grid (e.g. UFudoTerrain::GetSpace).
  * Blueprints can keep it in a variable and pass it on, but not change it, since only some sizes are valid.
  *
  * @note It is not saved with an asset or a level, so get it again after loading instead of relying on a saved value.

@@ -9,7 +9,6 @@
 #include <variant>
 #include <vector>
 
-#include "fudo/core/CellBox.h"
 #include "fudo/core/ColumnSpace.h"
 #include "rules/WaterGroundUpdater.h"
 
@@ -17,41 +16,6 @@ namespace fudo::world
 {
 namespace
 {
-// A new kind of terrain::EditCommand needs an overload of CheckTerrainEdit, or EnqueueTerrainEdit fails to compile
-
-core::ValidationResult CheckMaterial(const core::MaterialRegistry& materials, core::MaterialId material)
-{
-    if (!materials.IsRegistered(material))
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the edit uses a material that is not registered");
-    }
-    return core::MakeSuccess();
-}
-
-/** Checks one kind of terrain edit before it is queued. */
-core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::SetMaterialCommand& command)
-{
-    return CheckMaterial(materials, command.Material);
-}
-
-/** Rejects an empty box too: it would change nothing, so it is more likely a mistake than intended. */
-core::ValidationResult CheckTerrainEdit(const core::MaterialRegistry& materials, const terrain::FillBoxCommand& command)
-{
-    if (core::IsEmpty(command.Box))
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the box of the edit has Min above Max on an axis");
-    }
-    return CheckMaterial(materials, command.Material);
-}
-
-/** Whether every column of the chunk has coordinates that fit in int32_t. */
-bool IsChunkInRange(const core::ColumnSpace& space, const core::ColumnChunkCoord& chunk)
-{
-    const int32_t first = INT32_MIN >> space.ChunkShift;
-    const int32_t last = INT32_MAX >> space.ChunkShift;
-    return chunk.X >= first && chunk.X <= last && chunk.Y >= first && chunk.Y <= last;
-}
-
 /** Creates the water with every chunk of the area, on a flat ground at the floor of the area. */
 core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterAreaDesc& area)
 {
@@ -64,7 +28,7 @@ core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterArea
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the WaterAreaDesc has MinChunk above MaxChunk on an axis");
     }
-    if (!IsChunkInRange(desc.Space, area.MinChunk) || !IsChunkInRange(desc.Space, area.MaxChunk))
+    if (!core::IsChunkInCellRange(desc.Space, area.MinChunk) || !core::IsChunkInCellRange(desc.Space, area.MaxChunk))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the WaterAreaDesc reaches outside the range of column coordinates");
     }
@@ -172,23 +136,22 @@ void World::Step()
     }
 }
 
-core::ValidationResult World::EnqueueTerrainEdit(const terrain::EditCommand& command)
+core::ValidationResult World::Enqueue(const terrain::EditCommand& command)
 {
     if (Terrain == nullptr)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the world has no terrain");
     }
-    if (const core::ValidationResult valid = std::visit([this](const auto& edit) { return CheckTerrainEdit(Materials, edit); }, command);
-        valid.HasError())
+    // Checked here, since the terrain does not know which materials are registered
+    const core::MaterialId material = std::visit([](const auto& edit) { return edit.Material; }, command);
+    if (!Materials.IsRegistered(material))
     {
-        return valid;
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the edit uses a material that is not registered");
     }
-
-    Terrain->Enqueue(command);
-    return core::MakeSuccess();
+    return Terrain->Enqueue(command);
 }
 
-core::ValidationResult World::EnqueueAddWater(const sim::AddWaterCommand& command)
+core::ValidationResult World::Enqueue(const sim::AddWaterCommand& command)
 {
     if (Water == nullptr)
     {
