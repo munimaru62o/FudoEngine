@@ -4,11 +4,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "FudoArea.h"
 
 #include "FudoWaterArea.generated.h"
-
-class UBoxComponent;
 
 /**
  * @class AFudoWaterArea
@@ -22,25 +20,13 @@ class UBoxComponent;
  *
  * A game can derive from it, e.g. to add the first water itself.
  *
- * The area is read once, when the game world begins play, and every column of it is calculated at each step,
- * so make it only as large as needed. The box is treated as not rotated, since columns are aligned with the axes.
- *
- * @note In a level with World Partition, turn off "Is Spatially Loaded", so the area is loaded when the game world begins play.
+ * Every column of the area is calculated at each step, so make it only as large as needed.
  */
 UCLASS()
-class FUDORUNTIME_API AFudoWaterArea : public AActor
+class FUDORUNTIME_API AFudoWaterArea : public AFudoArea
 {
     GENERATED_BODY()
 
   public:
     AFudoWaterArea();
-
-  public:
-    /** The box in the world (cm), as if it were not rotated. */
-    FBox GetBox() const;
-
-  private:
-    /** The area. Not drawn in game and without collision. */
-    UPROPERTY(VisibleAnywhere, Category = "Fudo")
-    TObjectPtr<UBoxComponent> AreaBox;
 };

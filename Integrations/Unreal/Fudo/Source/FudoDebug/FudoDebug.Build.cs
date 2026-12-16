@@ -7,6 +7,9 @@ public class FudoDebug : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// For the inline functions of the core's headers, see FudoEngine.Build.cs
+		FPSemantics = FPSemanticsMode.Precise;
+
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "FudoEngine", "FudoRuntime" });
 	}

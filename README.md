@@ -26,14 +26,14 @@ The only drawing Fudo has itself is a set of debug views.
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment
 - Water that flows on the surface, and follows the terrain as it is dug or built up
+- Unreal: capturing the collision of landscapes and static meshes into the terrain, so water flows along an ordinary level
 - Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes
 
 ## Planned
 
-1. Capturing the shape of an Unreal scene, so the simulations work in ordinary levels
-2. Heat
-3. Wind and fire
-4. Rain and erosion
+1. Heat
+2. Wind and fire
+3. Rain and erosion
 
 ## Layout
 

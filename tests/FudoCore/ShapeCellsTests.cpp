@@ -27,6 +27,7 @@ using fudo::core::ConvexShape;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
 using fudo::core::MaxShapeCoordinate;
+using fudo::core::NoGroundHeight;
 using fudo::core::ShapeCoverage;
 using fudo::core::ValidationResult;
 using fudo::core::WorldPos;
@@ -405,10 +406,10 @@ TEST_CASE("Ground given as heights fills each column up to its height", "[core][
 {
     constexpr CellBox GroundArea{ CellCoord{ -1, 2, 0 }, CellCoord{ 1, 3, 3 } };
     const std::vector<double> heights{
-        0.25,     // The center of the lowest cell
-        1.0,      // The top of the second cell
-        1.2,      // Below the center of the third cell
-        NaN,      // No ground
+        0.25, // The center of the lowest cell
+        1.0,  // The top of the second cell
+        1.2,  // Below the center of the third cell
+        NoGroundHeight,
         -5.0,     // Below the area
         Infinity, // Above the area
     };

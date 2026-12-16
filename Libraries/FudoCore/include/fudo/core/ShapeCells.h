@@ -83,6 +83,9 @@ enum class ShapeCoverage : uint8_t
 /** The largest absolute value of a coordinate or radius of a shape (m), so nothing overflows in the calculation. */
 inline constexpr double MaxShapeCoordinate = 1.0e12;
 
+/** The height of the ground for a column without any (e.g. a hole in a landscape): below every cell, so no cell is filled. */
+inline constexpr double NoGroundHeight = std::numeric_limits<double>::lowest();
+
 namespace detail
 {
 /**
@@ -481,7 +484,7 @@ template <class Fn>
  *
  * @param space   Must have passed Validate().
  * @param heights The height of the ground at the center of each column (m), with X changing fastest, then Y.
- *                NaN for a column without ground (e.g. a hole in the landscape).
+ *                NoGroundHeight for a column without ground. NaN is a bug and is caught by FUDO_ASSERT.
  * @param fn      Called as fn(const CellBox&), with a box that is one cell wide along X and Y.
  */
 template <class Fn>
@@ -500,10 +503,7 @@ template <class Fn>
 
     for (std::size_t i = 0; i < heights.size(); ++i)
     {
-        if (std::isnan(heights[i]))
-        {
-            continue;
-        }
+        FUDO_ASSERT_MSG(!std::isnan(heights[i]), "a column without ground must have NoGroundHeight");
         const detail::Interval ground{ -std::numeric_limits<double>::infinity(), heights[i] };
         const detail::CellRange zs = detail::GetCellsInInterval(ground, area.Min.Z, area.Max.Z, space.CellSize);
         if (zs.First > zs.Last)
