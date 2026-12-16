@@ -70,6 +70,9 @@ struct WorldDesc
      * The water on the surface, or nullptr for a world without water.
      * With a terrain too, the terrain is the ground of the water, and Space.CellSize must not be smaller than the terrain's.
      * The same size is best: with larger columns, a ditch narrower than a column may carry no water.
+     *
+     * @note When the terrain changes, the ground under each whole water chunk that it touches is calculated again.
+     *       So with larger columns, the cost of an edit grows with the square of the size ratio.
      */
     const sim::WaterDesc* Water = nullptr;
 
