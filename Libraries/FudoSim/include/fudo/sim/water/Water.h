@@ -14,6 +14,15 @@
 
 namespace fudo::sim
 {
+// The limits of the input. They are far beyond any real use, and far below the largest float,
+// so nothing overflows in the calculation, not even in a difference or a product of the values.
+
+/** The ground heights are from -MaxGroundHeight to MaxGroundHeight (m). */
+inline constexpr float MaxGroundHeight = 1.0e6f;
+
+/** The most water that one AddWaterCommand can add, as a depth on its column (m). */
+inline constexpr float MaxAddedDepth = 1.0e6f;
+
 /**
  * @struct WaterDesc
  * @brief The settings of the surface water.
@@ -46,7 +55,8 @@ struct WaterDesc
 };
 
 /**
- * Fails with ErrorCode::InvalidArgument if a value breaks its rule, or if StepSeconds is too long for the other values.
+ * Fails with ErrorCode::InvalidArgument if a value breaks its rule, if StepSeconds is too long for the other values,
+ * or if the values are so large or small that the calculation could overflow.
  *
  * With too long a step the water overshoots the level it moves toward, by more at each step, and never calms down.
  * The limit depends only on the settings and not on the state of the water, so water that passes here stays stable.
@@ -117,6 +127,7 @@ class Water
      * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::InvalidArgument for wrong heights.
      *
      * @param groundHeights The height of the ground in each column (m), in the order of LocalToIndex. They are copied.
+     *                      Each must be within MaxGroundHeight.
      * @param count         The number of heights. Must be GetCellsPerChunk(GetSpace()).
      */
     [[nodiscard]] core::ValidationResult CreateChunk(const core::ColumnChunkCoord& chunk, const float* groundHeights, int32_t count);
@@ -136,7 +147,7 @@ class Water
      * Queues water to add. It changes nothing until the next Step.
      *
      * Fails (and queues nothing) with ErrorCode::OutOfRange if the position is not in a chunk of the water,
-     * or ErrorCode::InvalidArgument if the volume is not more than 0 or is too large for a depth.
+     * or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedDepth on the column.
      */
     [[nodiscard]] core::ValidationResult Enqueue(const AddWaterCommand& command);
 
@@ -155,7 +166,7 @@ class Water
     [[nodiscard]] bool IsUnderwater(const core::WorldPos& pos) const;
 
   private:
-    /** Fails unless there is one finite height for each column of a chunk. */
+    /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
     [[nodiscard]] core::ValidationResult ValidateGroundHeights(const float* groundHeights, int32_t count) const;
 
     // The parts of a Step, in order. Each visits every column,

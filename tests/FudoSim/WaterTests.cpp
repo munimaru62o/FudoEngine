@@ -29,6 +29,8 @@ using fudo::core::ErrorCode;
 using fudo::core::Result;
 using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
+using fudo::sim::MaxAddedDepth;
+using fudo::sim::MaxGroundHeight;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 
@@ -194,6 +196,20 @@ TEST_CASE("A step that is too long for the settings is rejected", "[sim][water]"
 
     desc.Space.CellSize = 2.0; // Larger columns allow a longer step
     CHECK(Water::Create(desc).HasValue());
+}
+
+TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
+{
+    // Each passes the check of the step, where a very large value and a very small one cancel out
+    const WaterDesc desc = GENERATE(WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e40, 1e-82, 0.0 }, // DepthPerFlow is too large
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e-41, 1e80, 0.0 },                             // FlowPerLevel is too large, and DepthPerFlow too small
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 });                            // FlowPerLevel is too small, so water would never flow
+    CAPTURE(desc.StepSeconds, desc.PipeDepth);
+    REQUIRE(fudo::sim::detail::IsFlowStable(desc));
+
+    const auto result = Water::Create(desc);
+    REQUIRE(result.HasError());
+    CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][water]")
@@ -375,17 +391,47 @@ TEST_CASE("Wrong input is rejected and changes nothing", "[sim][water]")
     REQUIRE(water.CreateChunk(chunk, ground.data(), count).IsSuccess());
     CHECK(water.CreateChunk(chunk, ground.data(), count).GetError().Code == ErrorCode::AlreadyExists);
 
-    ground.back() = std::numeric_limits<float>::quiet_NaN();
+    const float tooHigh = std::nextafter(MaxGroundHeight, std::numeric_limits<float>::infinity());
+    const float badHeight = GENERATE_COPY(
+        tooHigh, -tooHigh, std::numeric_limits<float>::max(), std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN());
+    CAPTURE(badHeight);
+    ground.back() = badHeight;
+    CHECK(water.CreateChunk(ColumnChunkCoord{ 1, 0 }, ground.data(), count).GetError().Code == ErrorCode::InvalidArgument);
     CHECK(water.SetGroundHeights(chunk, ground.data(), count).GetError().Code == ErrorCode::InvalidArgument);
 
     const WorldPos inside{ 0.5, 0.5, 0.0 };
-    const float badVolume = GENERATE(0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());
+    const float tooMuch = std::nextafter(MaxAddedDepth, std::numeric_limits<float>::infinity()); // On a column of 1 m^2
+    const float badVolume = GENERATE_COPY(
+        0.0f, -1.0f, tooMuch, std::numeric_limits<float>::max(), std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN());
     CAPTURE(badVolume);
     CHECK(water.Enqueue(AddWaterCommand{ inside, badVolume }).GetError().Code == ErrorCode::InvalidArgument);
     CHECK(water.Enqueue(AddWaterCommand{ WorldPos{ -0.5, 0.5, 0.0 }, 1.0f }).GetError().Code == ErrorCode::OutOfRange);
     CHECK(water.Enqueue(AddWaterCommand{ WorldPos{ 1e300, 0.5, 0.0 }, 1.0f }).GetError().Code == ErrorCode::OutOfRange);
     water.Step();
     CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
+}
+
+TEST_CASE("The largest input that is allowed does not overflow", "[sim][water]")
+{
+    // Usual settings, and settings whose factors are close to the ends of their range
+    const WaterDesc desc = GENERATE(ValidDesc, WaterDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0 });
+    CAPTURE(desc.Space.CellSize);
+    const auto cliffs = [](const ColumnCoord& column) { return (column.X + column.Y) % 2 == 0 ? MaxGroundHeight : -MaxGroundHeight; };
+    Water water = MakeArea(desc, cliffs);
+
+    // Several times on one column before a step, and only there, so that dry columns are next to the cliffs too
+    const float largestVolume = static_cast<float>(MaxAddedDepth * desc.Space.CellSize * desc.Space.CellSize);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        Add(water, ColumnCoord{ 0, 0 }, largestVolume);
+    }
+    for (int32_t i = 0; i < 200; ++i)
+    {
+        water.Step();
+        const std::vector<float> depths = GetDepths(water);
+        REQUIRE(std::all_of(depths.begin(), depths.end(), [](float depth) { return std::isfinite(depth) && depth >= 0.0f; }));
+    }
+    CHECK(GetTotalDepth(water) == Approx(10.0 * MaxAddedDepth).epsilon(VolumeTolerance));
 }
 
 TEST_CASE("Chunks at the ends of the range of chunk coordinates have no neighbor past them", "[sim][water]")

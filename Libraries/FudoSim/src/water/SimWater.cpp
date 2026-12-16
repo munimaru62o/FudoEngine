@@ -143,6 +143,10 @@ core::ValidationResult Validate(const WaterDesc& desc)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::FlowDamping must be 0 or more");
     }
+    if (!detail::AreFactorsInRange(desc))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "CellSize, StepSeconds or PipeDepth of the WaterDesc is too large or too small");
+    }
     if (!detail::IsFlowStable(desc))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::StepSeconds is too long for CellSize, PipeDepth and FlowDamping");
@@ -210,9 +214,11 @@ core::ValidationResult Water::ValidateGroundHeights(const float* groundHeights, 
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "a water chunk needs one ground height for each of its columns");
     }
-    if (!std::all_of(groundHeights, groundHeights + count, [](float height) { return std::isfinite(height); }))
+    // False for NaN too
+    const auto isInRange = [](float height) { return std::abs(height) <= MaxGroundHeight; };
+    if (!std::all_of(groundHeights, groundHeights + count, isInRange))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be finite");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxGroundHeight");
     }
     return core::MakeSuccess();
 }
@@ -230,9 +236,9 @@ core::ValidationResult Water::Enqueue(const AddWaterCommand& command)
     }
     const double addedDepth = command.Volume / (Desc.Space.CellSize * Desc.Space.CellSize);
     // Written so that NaN fails too
-    if (!(command.Volume > 0.0f && addedDepth <= std::numeric_limits<float>::max()))
+    if (!(command.Volume > 0.0f && addedDepth <= MaxAddedDepth))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not too large");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not deeper than MaxAddedDepth");
     }
     Commands.Push(command);
     return core::MakeSuccess();

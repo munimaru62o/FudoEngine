@@ -16,6 +16,12 @@ namespace fudo::sim::detail
 /** The acceleration of gravity (m/s^2). */
 inline constexpr double Gravity = 9.81;
 
+// The range of the factors of FlowSettings. Like the limits of the input in Water.h,
+// it is far beyond any real use, and keeps the products of the factors and the other values far below the largest float.
+
+inline constexpr double MinFlowFactor = 1.0e-12;
+inline constexpr double MaxFlowFactor = 1.0e12;
+
 /**
  * @struct FlowSettings
  * @brief The factors of one step, calculated once from a WaterDesc.
@@ -32,20 +38,43 @@ struct FlowSettings
     float DepthPerFlow = 0.0f;
 };
 
-/** The part of a flow that is left after one step of damping. */
+// The factors of FlowSettings, in double so that they can be checked before they become float
+
+[[nodiscard]] inline double GetFlowPerLevel(const WaterDesc& desc)
+{
+    // A pipe is as wide as a column and PipeDepth deep, and as long as the distance between two columns.
+    // So gravity * (width * depth) / length * time is gravity * depth * time.
+    return Gravity * desc.PipeDepth * desc.StepSeconds;
+}
+
 [[nodiscard]] inline double GetFlowKept(const WaterDesc& desc)
 {
     return std::exp(-desc.FlowDamping * desc.StepSeconds);
 }
 
+[[nodiscard]] inline double GetDepthPerFlow(const WaterDesc& desc)
+{
+    return desc.StepSeconds / (desc.Space.CellSize * desc.Space.CellSize);
+}
+
+/**
+ * Whether the factors are from MinFlowFactor to MaxFlowFactor.
+ * FlowKept is not checked, since it is always from 0 to 1, and 0 only means that no flow is kept.
+ */
+[[nodiscard]] inline bool AreFactorsInRange(const WaterDesc& desc)
+{
+    // False for NaN too
+    const auto isInRange = [](double factor) { return factor >= MinFlowFactor && factor <= MaxFlowFactor; };
+    return isInRange(GetFlowPerLevel(desc)) && isInRange(GetDepthPerFlow(desc));
+}
+
+/** @param desc Must have passed Validate(), which checks the range of the factors. */
 [[nodiscard]] inline FlowSettings MakeFlowSettings(const WaterDesc& desc)
 {
-    // A pipe is as wide as a column and PipeDepth deep, and as long as the distance between two columns.
-    // So gravity * (width * depth) / length * time is gravity * depth * time.
     return FlowSettings{
-        static_cast<float>(Gravity * desc.PipeDepth * desc.StepSeconds),
+        static_cast<float>(GetFlowPerLevel(desc)),
         static_cast<float>(GetFlowKept(desc)),
-        static_cast<float>(desc.StepSeconds / (desc.Space.CellSize * desc.Space.CellSize)),
+        static_cast<float>(GetDepthPerFlow(desc)),
     };
 }
 
