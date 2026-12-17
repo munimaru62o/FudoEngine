@@ -30,8 +30,7 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     /**
      * The materials, as rows of FFudoMaterialRow. One row must have Id 0 (the empty material).
      *
-     * @warning A packaged build does not include an asset that only a setting refers to:
-     *          add the table's folder to Project Settings > Packaging > Additional Asset Directories to Cook.
+     * @note The cook does not follow references from settings, so the FudoEditor module adds the table to the cook itself.
      */
     UPROPERTY(config, EditAnywhere, Category = "Materials", meta = (RequiredAssetDataTags = "RowStructure=/Script/FudoRuntime.FudoMaterialRow"))
     TSoftObjectPtr<UDataTable> MaterialsTable;
