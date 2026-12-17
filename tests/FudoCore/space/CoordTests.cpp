@@ -1,0 +1,95 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <type_traits>
+
+#include "Support/CoreStringMakers.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridSpace.h"
+
+using fudo::core::CellCoord;
+using fudo::core::ChunkCoord;
+using fudo::core::GridSpace;
+using fudo::core::WorldPos;
+
+namespace
+{
+/** True when CellToLocal accepts a C (checked without a compile error, through a concept). */
+template <class C>
+concept AcceptedByCellToLocal = requires(const GridSpace& space, const C& coord) { CellToLocal(space, coord); };
+
+/** True when Dot and Cross accept two C. */
+template <class C>
+concept HasProducts = requires(const C& coord) {
+    Dot(coord, coord);
+    Cross(coord, coord);
+};
+} // namespace
+
+TEST_CASE("Coordinate types have the documented component types", "[core][coord]")
+{
+    STATIC_REQUIRE(std::is_same_v<WorldPos::ValueType, double>);
+    STATIC_REQUIRE(std::is_same_v<CellCoord::ValueType, int32_t>);
+    STATIC_REQUIRE(std::is_same_v<ChunkCoord::ValueType, int32_t>);
+}
+
+TEST_CASE("Coordinate types with the same components are still different types", "[core][coord]")
+{
+    STATIC_REQUIRE_FALSE(std::is_same_v<CellCoord, ChunkCoord>);
+    STATIC_REQUIRE_FALSE(std::is_convertible_v<ChunkCoord, CellCoord>);
+    STATIC_REQUIRE_FALSE(std::is_convertible_v<CellCoord, ChunkCoord>);
+
+    // Passing a chunk where a cell is expected does not compile
+    STATIC_REQUIRE(AcceptedByCellToLocal<CellCoord>);
+    STATIC_REQUIRE_FALSE(AcceptedByCellToLocal<ChunkCoord>);
+}
+
+TEST_CASE("Coordinate types are plain aggregates", "[core][coord]")
+{
+    STATIC_REQUIRE(std::is_aggregate_v<CellCoord>);
+    STATIC_REQUIRE(std::is_trivially_copyable_v<CellCoord>);
+    STATIC_REQUIRE(std::is_standard_layout_v<CellCoord>);
+    STATIC_REQUIRE(sizeof(CellCoord) == 3 * sizeof(int32_t));
+    STATIC_REQUIRE(sizeof(WorldPos) == 3 * sizeof(double));
+
+    const CellCoord zero{};
+    CHECK(zero == CellCoord{ 0, 0, 0 });
+
+    const WorldPos pos{ 1.5, -2.0, 0.25 };
+    CHECK(pos.X == 1.5);
+    CHECK(pos.Y == -2.0);
+    CHECK(pos.Z == 0.25);
+}
+
+TEST_CASE("Coordinates add and subtract per component", "[core][coord]")
+{
+    const CellCoord cell{ 3, -2, 0 };
+    CHECK(cell + CellCoord{ 1, 0, -1 } == CellCoord{ 4, -2, -1 });
+    CHECK(cell - CellCoord{ 1, 0, -1 } == CellCoord{ 2, -2, 1 });
+
+    const ChunkCoord chunk{ -1, 0, 1 };
+    CHECK(chunk + ChunkCoord{ 1, 1, 1 } == ChunkCoord{ 0, 1, 2 });
+    CHECK(chunk - ChunkCoord{ 1, 1, 1 } == ChunkCoord{ -2, -1, 0 });
+}
+
+TEST_CASE("Positions have a dot and a cross product", "[core][coord]")
+{
+    const WorldPos x{ 1.0, 0.0, 0.0 };
+    const WorldPos y{ 0.0, 1.0, 0.0 };
+    const WorldPos z{ 0.0, 0.0, 1.0 };
+    CHECK(Cross(x, y) == z);
+    CHECK(Cross(y, z) == x);
+    CHECK(Cross(z, x) == y);
+    CHECK(Cross(y, x) == WorldPos{ 0.0, 0.0, -1.0 });
+
+    const WorldPos a{ 1.0, 2.0, 3.0 };
+    const WorldPos b{ 4.0, -5.0, 6.0 };
+    CHECK(Dot(a, b) == 12.0);
+    CHECK(Cross(a, b) == WorldPos{ 27.0, 6.0, -13.0 });
+
+    STATIC_REQUIRE(HasProducts<WorldPos>);
+    STATIC_REQUIRE_FALSE(HasProducts<CellCoord>);
+}

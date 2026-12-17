@@ -10,13 +10,13 @@
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
-#include "fudo/core/CellBox.h"
-#include "fudo/core/ChangeTracker.h"
-#include "fudo/core/Coord.h"
-#include "fudo/core/GridSpace.h"
-#include "fudo/core/Material.h"
-#include "fudo/core/Result.h"
-#include "fudo/core/ShapeCells.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/geometry/ShapeCells.h"
+#include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/material/Material.h"
+#include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 

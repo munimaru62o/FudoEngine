@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "fudo/core/ChunkView.h"
+#include "fudo/core/grid/ChunkView.h"
 
 // Compiles ChunkView.h with the core settings (see tests/CMakeLists.txt).
 // The explicit instantiations compile every member function, for the value types the first uses need

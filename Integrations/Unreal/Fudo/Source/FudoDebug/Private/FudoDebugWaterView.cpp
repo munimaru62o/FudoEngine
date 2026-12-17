@@ -4,14 +4,14 @@
 #include "FudoDebugWaterView.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
-#include "FudoConversion.h"
-#include "FudoWorldSubsystem.h"
+#include "Grid/FudoConversion.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/FudoWorldSubsystem.h"
 
-#include "fudo/core/ChunkView.h"
-#include "fudo/core/ColumnSpace.h"
-#include "fudo/core/Coord.h"
+#include "fudo/core/grid/ChunkView.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/world/World.h"
 

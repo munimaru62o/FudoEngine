@@ -10,8 +10,8 @@
 #include <span>
 #include <variant>
 
-#include "fudo/core/CellBox.h"
-#include "fudo/core/CellTraversal.h"
+#include "fudo/core/geometry/CellTraversal.h"
+#include "fudo/core/space/CellBox.h"
 
 namespace fudo::terrain
 {

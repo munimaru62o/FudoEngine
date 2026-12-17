@@ -5,8 +5,8 @@
 #include <type_traits>
 #include <variant>
 
-#include "fudo/core/CommandQueue.h"
-#include "fudo/core/Coord.h"
+#include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/space/Coord.h"
 
 // Compiles CommandQueue.h with the core settings (see tests/CMakeLists.txt).
 // The explicit instantiation compiles every non-template member function.

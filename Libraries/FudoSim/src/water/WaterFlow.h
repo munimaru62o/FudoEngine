@@ -6,10 +6,10 @@
 #include <algorithm>
 #include <cmath>
 
-#include "fudo/core/ColumnSpace.h"
+#include "fudo/core/space/ColumnSpace.h"
 #include "fudo/sim/water/Water.h"
 
-namespace fudo::sim::detail
+namespace fudo::sim::water
 {
 // The calculations of the virtual pipe method for one column or one side between two columns.
 // They only use their arguments. Water applies them to every column.
@@ -154,4 +154,4 @@ struct ColumnFlows
     // The flows were limited, so only rounding can take a column that is drained completely below 0
     return std::max(depth + netInflow * settings.DepthPerFlow, 0.0f);
 }
-} // namespace fudo::sim::detail
+} // namespace fudo::sim::water

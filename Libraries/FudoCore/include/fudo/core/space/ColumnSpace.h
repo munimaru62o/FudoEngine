@@ -1,0 +1,204 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include <cstdint>
+
+#include "fudo/core/base/Assert.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridAxis.h"
+#include "fudo/core/space/GridSpace.h"
+
+namespace fudo::core
+{
+/**
+ * @struct ColumnSpace
+ * @brief The size of the columns and chunks of a grid that has one value per column (X, Y), seen from above.
+ *
+ * It is for fields without a height of their own, e.g. the depth of surface water or the height of the ground.
+ * The rules are the same as GridSpace's, so a column covers the cells with the same X and Y
+ * of a GridSpace with the same CellSize, and chunk boundaries line up in the same way.
+ *
+ * The functions below are the same as GridSpace's, without Z. The grid and its views are shared too:
+ * @code
+ * const ColumnSpace space{ 1.0, 3 };   // 1 m columns, 8 x 8 columns per chunk
+ * DenseChunkedGrid<float, ColumnSpace> depths(space);
+ * depths.CreateChunk(ColumnChunkCoord{ 0, 0 }, 0.0f);
+ * depths.Set(WorldToCell(space, pos), 0.5f);   // Any height of pos gives the same column
+ * @endcode
+ *
+ * @note The default CellSize is intentionally invalid, so a ColumnSpace whose values were never set fails Validate().
+ */
+struct ColumnSpace
+{
+    /** The coordinates of this space, for templates that take a space (DenseChunkedGrid, ChunkView). */
+    using CellCoordType = ColumnCoord;
+    using ChunkCoordType = ColumnChunkCoord;
+
+    /** The size of one column along X and Y (m). A power of two. */
+    double CellSize = 0.0;
+
+    /** A chunk has 2^ChunkShift columns per side. */
+    int32_t ChunkShift = 0;
+};
+
+/**
+ * @struct ColumnChunkBox
+ * @brief A rectangle of chunks of columns from Min to Max, with both ends included.
+ */
+struct ColumnChunkBox
+{
+    ColumnChunkCoord Min;
+    ColumnChunkCoord Max;
+};
+
+/** Checks the same rules as for a GridSpace with the same values. */
+[[nodiscard]] inline ValidationResult Validate(const ColumnSpace& space)
+{
+    return Validate(GridSpace{ space.CellSize, space.ChunkShift });
+}
+
+// The functions below expect a ColumnSpace that passed Validate().
+
+[[nodiscard]] inline int32_t GetChunkSizeInCells(const ColumnSpace& space)
+{
+    return int32_t{ 1 } << space.ChunkShift;
+}
+
+[[nodiscard]] inline double GetChunkSizeInMeters(const ColumnSpace& space)
+{
+    return space.CellSize * static_cast<double>(GetChunkSizeInCells(space));
+}
+
+/** The number of columns in one chunk: (columns per side)^2. */
+[[nodiscard]] inline int32_t GetCellsPerChunk(const ColumnSpace& space)
+{
+    const int32_t size = GetChunkSizeInCells(space);
+    return size * size;
+}
+
+/** The area of one column seen from above (m^2), e.g. to convert between a volume and a depth. */
+[[nodiscard]] inline double GetCellArea(const ColumnSpace& space)
+{
+    return space.CellSize * space.CellSize;
+}
+
+/**
+ * The column that contains a world position (floor). The height of the position is not used.
+ *
+ * @warning A position whose X or Y is outside the range of column coordinates (including NaN and infinity) is a bug
+ *          and is caught by FUDO_ASSERT. Use TryWorldToCell for a position that may be outside.
+ */
+[[nodiscard]] inline ColumnCoord WorldToCell(const ColumnSpace& space, const WorldPos& pos)
+{
+    return ColumnCoord{ detail::WorldAxisToCell(pos.X, space.CellSize), detail::WorldAxisToCell(pos.Y, space.CellSize) };
+}
+
+/**
+ * WorldToCell for a position that may be outside the range of column coordinates (e.g. from Blueprint input).
+ * Fails with ErrorCode::OutOfRange if X or Y is outside, including NaN and infinity, in every build.
+ */
+[[nodiscard]] inline Result<ColumnCoord> TryWorldToCell(const ColumnSpace& space, const WorldPos& pos)
+{
+    const double x = detail::WorldAxisToCellUnchecked(pos.X, space.CellSize);
+    const double y = detail::WorldAxisToCellUnchecked(pos.Y, space.CellSize);
+    if (!detail::IsInCellRange(x) || !detail::IsInCellRange(y))
+    {
+        return MakeError(ErrorCode::OutOfRange, "the position is outside the range of column coordinates");
+    }
+    return ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
+}
+
+/** The chunk that contains a column (column -1 is in chunk -1). */
+[[nodiscard]] inline ColumnChunkCoord CellToChunk(const ColumnSpace& space, const ColumnCoord& column)
+{
+    return ColumnChunkCoord{ detail::AxisCellToChunk(column.X, space.ChunkShift), detail::AxisCellToChunk(column.Y, space.ChunkShift) };
+}
+
+/** Whether every column of a chunk has coordinates that fit in int32_t, e.g. to check a chunk from settings. */
+[[nodiscard]] inline bool IsChunkInCellRange(const ColumnSpace& space, const ColumnChunkCoord& chunk)
+{
+    return detail::IsAxisChunkInCellRange(chunk.X, space.ChunkShift) && detail::IsAxisChunkInCellRange(chunk.Y, space.ChunkShift);
+}
+
+/**
+ * The column at a chunk's min corner.
+ *
+ * @warning A chunk that fails IsChunkInCellRange is a bug and is caught by FUDO_ASSERT.
+ */
+[[nodiscard]] inline ColumnCoord ChunkToCell(const ColumnSpace& space, const ColumnChunkCoord& chunk)
+{
+    return ColumnCoord{ detail::AxisChunkToCell(chunk.X, space.ChunkShift), detail::AxisChunkToCell(chunk.Y, space.ChunkShift) };
+}
+
+/**
+ * The chunks that cover a world box from min to max, e.g. to turn an area placed in an editor into chunks.
+ * Chunks are whole, so they usually reach past the box. A side of the box on the boundary between two chunks does not add the chunk outside.
+ * The heights are not used.
+ *
+ * Fails with ErrorCode::InvalidArgument if min is above max on X or Y,
+ * or with ErrorCode::OutOfRange if a chunk would be outside the range of column coordinates (including NaN and infinity), in every build.
+ */
+[[nodiscard]] inline Result<ColumnChunkBox> WorldBoxToChunks(const ColumnSpace& space, const WorldPos& min, const WorldPos& max)
+{
+    if (min.X > max.X || min.Y > max.Y)
+    {
+        return MakeError(ErrorCode::InvalidArgument, "the box has min above max on an axis");
+    }
+
+    const double chunkSize = GetChunkSizeInMeters(space);
+    const auto getFirst = [chunkSize](double minValue) { return detail::WorldAxisToCellUnchecked(minValue, chunkSize); };
+    const auto getLast = [chunkSize](double maxValue, double first) {
+        const double last = detail::WorldAxisToCellUnchecked(maxValue, chunkSize);
+        // A box that ends exactly at the start of a chunk does not reach into it, unless it has no width there
+        return last > first && last * chunkSize == maxValue ? last - 1.0 : last;
+    };
+    const double firstX = getFirst(min.X);
+    const double firstY = getFirst(min.Y);
+    const double lastX = getLast(max.X, firstX);
+    const double lastY = getLast(max.Y, firstY);
+    const auto isInRange = [&space](double chunk) {
+        return detail::IsInCellRange(chunk) && detail::IsAxisChunkInCellRange(static_cast<int32_t>(chunk), space.ChunkShift);
+    };
+    if (!isInRange(firstX) || !isInRange(firstY) || !isInRange(lastX) || !isInRange(lastY))
+    {
+        return MakeError(ErrorCode::OutOfRange, "the box is outside the range of column coordinates");
+    }
+    return ColumnChunkBox{
+        ColumnChunkCoord{ static_cast<int32_t>(firstX), static_cast<int32_t>(firstY) },
+        ColumnChunkCoord{ static_cast<int32_t>(lastX), static_cast<int32_t>(lastY) },
+    };
+}
+
+/**
+ * The position of a column inside its chunk, from 0 to 2^ChunkShift - 1 on each axis.
+ * ChunkToCell(CellToChunk(c)) + CellToLocal(c) == c.
+ */
+[[nodiscard]] inline ColumnCoord CellToLocal(const ColumnSpace& space, const ColumnCoord& column)
+{
+    return ColumnCoord{ detail::AxisCellToLocal(column.X, space.ChunkShift), detail::AxisCellToLocal(column.Y, space.ChunkShift) };
+}
+
+/**
+ * The index of a column in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
+ * X changes fastest, as in GridSpace's order. The order is defined only here and in IndexToLocal.
+ *
+ * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT.
+ */
+[[nodiscard]] inline int32_t LocalToIndex(const ColumnSpace& space, const ColumnCoord& local)
+{
+    const int32_t size = GetChunkSizeInCells(space);
+    FUDO_ASSERT_MSG(local.X >= 0 && local.X < size && local.Y >= 0 && local.Y < size, "the position is outside the chunk");
+    return local.X + (local.Y << space.ChunkShift);
+}
+
+/** The position inside a chunk of the column at an index of the chunk's array (the inverse of LocalToIndex). */
+[[nodiscard]] inline ColumnCoord IndexToLocal(const ColumnSpace& space, int32_t index)
+{
+    FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
+    const int32_t mask = GetChunkSizeInCells(space) - 1;
+    return ColumnCoord{ index & mask, index >> space.ChunkShift };
+}
+} // namespace fudo::core

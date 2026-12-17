@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "fudo/core/DenseChunkedGrid.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
 
 // Compiles DenseChunkedGrid.h with the core settings (see tests/CMakeLists.txt).
 // The explicit instantiations compile every member function, for the value types the first uses need

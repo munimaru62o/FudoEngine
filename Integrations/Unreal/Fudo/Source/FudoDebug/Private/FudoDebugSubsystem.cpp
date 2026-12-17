@@ -7,8 +7,8 @@
 #include "FudoDebugTerrainView.h"
 #include "FudoDebugView.h"
 #include "FudoDebugWaterView.h"
-#include "FudoWorldSubsystem.h"
 #include "HAL/IConsoleManager.h"
+#include "World/FudoWorldSubsystem.h"
 
 namespace
 {

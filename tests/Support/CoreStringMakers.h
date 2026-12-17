@@ -8,7 +8,7 @@
 #include <sstream>
 #include <string>
 
-#include "fudo/core/Coord.h"
+#include "fudo/core/space/Coord.h"
 
 namespace Catch
 {

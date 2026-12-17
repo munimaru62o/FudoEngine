@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "fudo/core/ChangeTracker.h"
+#include "fudo/core/grid/ChangeTracker.h"
 
 // Compiles ChangeTracker.h with the core settings (see tests/CMakeLists.txt).
 // No core .cpp includes the header, and ForEachChangedChunk is a template that is only compiled where it is called,

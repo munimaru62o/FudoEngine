@@ -7,9 +7,9 @@
 #include <cstddef>
 #include <optional>
 
-#include "fudo/core/Assert.h"
-#include "fudo/core/ChangeTracker.h"
-#include "fudo/core/GridOverlap.h"
+#include "fudo/core/base/Assert.h"
+#include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/space/GridOverlap.h"
 
 namespace fudo::world::rules
 {

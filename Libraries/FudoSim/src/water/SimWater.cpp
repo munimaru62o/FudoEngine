@@ -13,7 +13,7 @@
 #include <span>
 
 #include "WaterFlow.h"
-#include "fudo/core/Assert.h"
+#include "fudo/core/base/Assert.h"
 
 namespace fudo::sim
 {
@@ -91,11 +91,11 @@ class ChunkReader
 };
 
 /** The flows on the sides of a column. Nothing flows through the edge of the water. */
-detail::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, int32_t x, int32_t y)
+water::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, int32_t x, int32_t y)
 {
     const float* fromBeforeX = flowsX.TryGetBeforeX(x, y);
     const float* fromBeforeY = flowsY.TryGetBeforeY(x, y);
-    return detail::ColumnFlows{
+    return water::ColumnFlows{
         fromBeforeX != nullptr ? *fromBeforeX : 0.0f,
         fromBeforeY != nullptr ? *fromBeforeY : 0.0f,
         flowsX.Get(x, y),
@@ -138,11 +138,11 @@ core::ValidationResult Validate(const WaterDesc& desc)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::FlowDamping must be 0 or more");
     }
-    if (!detail::AreFactorsInRange(desc))
+    if (!water::AreFactorsInRange(desc))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "CellSize, StepSeconds or PipeDepth of the WaterDesc is too large or too small");
     }
-    if (!detail::IsFlowStable(desc))
+    if (!water::IsFlowStable(desc))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::StepSeconds is too long for CellSize, PipeDepth and FlowDamping");
     }
@@ -261,7 +261,7 @@ void Water::ApplyCommands()
 
 void Water::UpdateFlows()
 {
-    const detail::FlowSettings settings = detail::MakeFlowSettings(Desc);
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc);
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
@@ -275,13 +275,13 @@ void Water::UpdateFlows()
             // At the edge of the water there is no next column, and the flow stays 0
             if (const float* nextGroundHeight = groundHeights.TryGetNextX(x, y); nextGroundHeight != nullptr)
             {
-                const float difference = detail::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextX(x, y));
-                flowsX[index] = detail::UpdateFlow(flowsX[index], difference, settings);
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextX(x, y));
+                flowsX[index] = water::UpdateFlow(flowsX[index], difference, settings);
             }
             if (const float* nextGroundHeight = groundHeights.TryGetNextY(x, y); nextGroundHeight != nullptr)
             {
-                const float difference = detail::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextY(x, y));
-                flowsY[index] = detail::UpdateFlow(flowsY[index], difference, settings);
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextY(x, y));
+                flowsY[index] = water::UpdateFlow(flowsY[index], difference, settings);
             }
         });
     }
@@ -289,7 +289,7 @@ void Water::UpdateFlows()
 
 void Water::UpdateOutflowScales()
 {
-    const detail::FlowSettings settings = detail::MakeFlowSettings(Desc);
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc);
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
@@ -298,8 +298,8 @@ void Water::UpdateOutflowScales()
         const std::span<const float> depths = Depths.GetChunkData(i);
         const std::span<float> scales = OutflowScales.GetChunkData(i);
         ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float outflow = detail::GetOutflow(GetColumnFlows(flowsX, flowsY, x, y));
-            scales[index] = detail::GetOutflowScale(depths[index], outflow, settings);
+            const float outflow = water::GetOutflow(GetColumnFlows(flowsX, flowsY, x, y));
+            scales[index] = water::GetOutflowScale(depths[index], outflow, settings);
         });
     }
 }
@@ -315,11 +315,11 @@ void Water::LimitFlows()
             const float scale = scales.Get(x, y);
             if (const float* nextScale = scales.TryGetNextX(x, y); nextScale != nullptr)
             {
-                flowsX[index] = detail::LimitFlow(flowsX[index], scale, *nextScale);
+                flowsX[index] = water::LimitFlow(flowsX[index], scale, *nextScale);
             }
             if (const float* nextScale = scales.TryGetNextY(x, y); nextScale != nullptr)
             {
-                flowsY[index] = detail::LimitFlow(flowsY[index], scale, *nextScale);
+                flowsY[index] = water::LimitFlow(flowsY[index], scale, *nextScale);
             }
         });
     }
@@ -327,7 +327,7 @@ void Water::LimitFlows()
 
 void Water::MoveWater()
 {
-    const detail::FlowSettings settings = detail::MakeFlowSettings(Desc);
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc);
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
@@ -335,7 +335,7 @@ void Water::MoveWater()
         const ChunkReader flowsY(FlowsY, chunk);
         const std::span<float> depths = Depths.GetChunkData(i);
         ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            depths[index] = detail::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, x, y), settings);
+            depths[index] = water::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, x, y), settings);
         });
     }
 }

@@ -3,7 +3,7 @@
 
 #include <type_traits>
 
-#include "fudo/core/GridOverlap.h"
+#include "fudo/core/space/GridOverlap.h"
 
 // Compiles GridOverlap.h with the core settings (see tests/CMakeLists.txt).
 

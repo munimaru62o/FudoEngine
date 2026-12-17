@@ -4,16 +4,16 @@
 #include "FudoDebugTerrainView.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
-#include "FudoConversion.h"
 #include "FudoDebugLog.h"
-#include "FudoGridLibrary.h"
-#include "FudoMaterialRow.h"
-#include "FudoWorldSubsystem.h"
+#include "Grid/FudoConversion.h"
+#include "Grid/FudoGridLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Settings/FudoMaterialRow.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/FudoWorldSubsystem.h"
 
-#include "fudo/core/ChangeTracker.h"
-#include "fudo/core/GridSpace.h"
+#include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
