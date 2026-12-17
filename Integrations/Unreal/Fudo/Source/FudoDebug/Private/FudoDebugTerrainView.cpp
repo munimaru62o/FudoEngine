@@ -68,25 +68,29 @@ void AFudoDebugTerrainView::RebuildAll(const UFudoWorldSubsystem& subsystem)
     }
 }
 
-void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, const fudo::core::ChunkView<fudo::core::MaterialId>& chunk)
+void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, const fudo::core::ChunkView<fudo::terrain::TerrainCell>& chunk)
 {
     const fudo::core::GridSpace space = chunk.GetSpace();
     const FFudoGridSpace gridSpace(space);
     // The cube mesh is scaled from its own size to the cell size
-    const double scale = UFudoGridLibrary::GetCellSize(gridSpace) / GetCubeSize();
+    const double cellSize = UFudoGridLibrary::GetCellSize(gridSpace);
+    const double scale = cellSize / GetCubeSize();
     const fudo::core::CellCoord firstCell = fudo::core::ChunkToCell(space, chunk.GetCoord());
 
     TMap<int32, TArray<FTransform>> cubes;
     for (int32 index = 0; index < chunk.GetCellCount(); ++index)
     {
-        const fudo::core::MaterialId material = chunk.GetAt(index);
-        if (material == fudo::core::EmptyMaterialId)
+        const fudo::terrain::TerrainCell& cell = chunk.GetAt(index);
+        if (cell.Material == fudo::core::EmptyMaterialId)
         {
             continue;
         }
-        const fudo::core::CellCoord cell = firstCell + fudo::core::IndexToLocal(space, index);
-        const FVector location = UFudoGridLibrary::CellToLocation(gridSpace, FudoConversion::FromFudoCell(cell));
-        cubes.FindOrAdd(material).Emplace(FQuat::Identity, location, FVector(scale));
+        // A partly filled cell is drawn as a lower cube that stands on the bottom of the cell
+        const double fillRatio = fudo::terrain::GetFillRatio(cell.Fill);
+        const fudo::core::CellCoord coord = firstCell + fudo::core::IndexToLocal(space, index);
+        const FVector center = UFudoGridLibrary::CellToLocation(gridSpace, FudoConversion::FromFudoCell(coord));
+        const FVector location = center - FVector(0.0, 0.0, 0.5 * cellSize * (1.0 - fillRatio));
+        cubes.FindOrAdd(cell.Material).Emplace(FQuat::Identity, location, FVector(scale, scale, scale * fillRatio));
     }
 
     TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& components = ChunkComponents.FindOrAdd(FudoConversion::FromFudoChunk(chunk.GetCoord()));

@@ -6,6 +6,7 @@
 
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/terrain/TerrainCell.h"
 
 // Compiles the FudoTerrain headers with the core settings (see tests/CMakeLists.txt).
 // Terrain::ForEachChangedChunk is a template that is only compiled where it is called,
@@ -17,6 +18,16 @@ namespace
 {
 // Commands are plain data
 static_assert(std::is_trivially_copyable_v<EditCommand>);
+
+// The cells are stored in a DenseChunkedGrid, and made valid at compile time where they can be
+static_assert(std::is_trivially_copyable_v<TerrainCell>);
+static_assert(IsValid(TerrainCell{}));
+static_assert(!IsValid(TerrainCell{ core::EmptyMaterialId, FullFill }));
+static_assert(!IsValid(TerrainCell{ 1, 0 }));
+static_assert(MakeTerrainCell(core::EmptyMaterialId, FullFill) == TerrainCell{});
+static_assert(MakeTerrainCell(1, 0) == TerrainCell{});
+static_assert(MakeTerrainCell(1, 7) == TerrainCell{ 1, 7 });
+static_assert(GetFillRatio(0) == 0.0 && GetFillRatio(FullFill) == 1.0);
 
 static_assert(std::is_nothrow_move_constructible_v<Terrain>);
 static_assert(std::is_nothrow_move_assignable_v<Terrain>);

@@ -16,6 +16,7 @@
 
 #include "Fakes/AssertSpy.h"
 #include "Support/CoreStringMakers.h"
+#include "Support/TerrainStringMakers.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChangeTracker.h"
 #include "fudo/core/grid/ChunkView.h"
@@ -26,6 +27,7 @@
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Serialization.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/terrain/TerrainCell.h"
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
@@ -41,10 +43,12 @@ using fudo::core::MaterialRegistry;
 using fudo::terrain::Deserialize;
 using fudo::terrain::EditCommand;
 using fudo::terrain::FillBoxCommand;
+using fudo::terrain::FullFill;
 using fudo::terrain::GetSerializedSize;
 using fudo::terrain::Serialize;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
+using fudo::terrain::TerrainCell;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
 
@@ -67,7 +71,7 @@ constexpr MaterialId Unregistered = 99;
 
 constexpr std::size_t HeaderSize = 24;
 constexpr std::size_t ChunkCoordSize = 12;
-constexpr std::size_t RunSize = 6;
+constexpr std::size_t RunSize = 7;
 
 MaterialRegistry MakeMaterials()
 {
@@ -92,14 +96,16 @@ Terrain MakeTerrain(const TerrainDesc& desc, std::initializer_list<EditCommand> 
     return std::move(*terrain);
 }
 
-/** A terrain with several materials, in chunks on both sides of the origin. */
+/** A terrain with several materials and fills, in chunks on both sides of the origin. */
 Terrain MakeMixedTerrain()
 {
     return MakeTerrain(Desc,
         {
             FillBoxCommand{ CellBox{ CellCoord{ -6, -5, -7 }, CellCoord{ 9, 3, 1 } }, Stone },
             FillBoxCommand{ CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ 2, 2, 5 } }, Sand },
+            FillBoxCommand{ CellBox{ CellCoord{ -6, -5, 2 }, CellCoord{ -1, 3, 2 } }, Stone, 100 },
             SetMaterialCommand{ CellCoord{ 1, 1, 1 }, EmptyMaterialId },
+            SetMaterialCommand{ CellCoord{ 1, 1, 6 }, Sand, 1 },
             SetMaterialCommand{ CellCoord{ 100, -100, 50 }, LargestId },
         });
 }
@@ -131,7 +137,7 @@ void Append(Bytes& data, const Bytes& more)
 Bytes MakeSmallHeader(int chunkCount)
 {
     Bytes data = MakeBytes({ 'F', 'U', 'D', 'T' });
-    Append(data, MakeBytes({ 1, 0, 0, 0 }));                   // Version
+    Append(data, MakeBytes({ 2, 0, 0, 0 }));                   // Version
     Append(data, MakeBytes({ 0, 0, 0, 0, 0, 0, 0xE0, 0x3F })); // 0.5 as a double
     Append(data, MakeBytes({ 0, 0, 0, 0 }));                   // ChunkShift
     Append(data, MakeBytes({ chunkCount, 0, 0, 0 }));
@@ -143,16 +149,16 @@ void CheckChunksAreIn(const Terrain& terrain, const Terrain& other)
 {
     for (int32_t i = 0; i < terrain.GetChunkCount(); ++i)
     {
-        const ChunkView<MaterialId> view = terrain.GetChunkView(i);
+        const ChunkView<TerrainCell> view = terrain.GetChunkView(i);
         CAPTURE(view.GetCoord());
         const CellCoord origin = ChunkToCell(terrain.GetSpace(), view.GetCoord());
         for (int32_t cell = 0; cell < GetCellsPerChunk(terrain.GetSpace()); ++cell)
         {
             const CellCoord coord = origin + IndexToLocal(terrain.GetSpace(), cell);
-            if (terrain.GetMaterial(coord) != other.GetMaterial(coord))
+            if (terrain.GetCell(coord) != other.GetCell(coord))
             {
                 CAPTURE(coord);
-                REQUIRE(terrain.GetMaterial(coord) == other.GetMaterial(coord));
+                REQUIRE(terrain.GetCell(coord) == other.GetCell(coord));
             }
         }
     }
@@ -190,12 +196,15 @@ TEST_CASE("A terrain without any cells is serialized as only a header", "[terrai
 TEST_CASE("The bytes of the format do not change", "[terrain][serialization]")
 {
     // If this fails, data that was saved before cannot be read anymore, and FormatVersion has to be increased
-    const Terrain terrain =
-        MakeTerrain(SmallChunks, { SetMaterialCommand{ CellCoord{ 3, 2, 1 }, 0x0102 }, SetMaterialCommand{ CellCoord{ -1, 0, 0 }, Stone } });
+    const Terrain terrain = MakeTerrain(SmallChunks,
+        {
+            SetMaterialCommand{ CellCoord{ 3, 2, 1 }, 0x0102, 0x80 },
+            SetMaterialCommand{ CellCoord{ -1, 0, 0 }, Stone },
+        });
     Bytes expected = MakeSmallHeader(2);
-    // X, Y and Z of the chunk, then its material and the number of cells
-    Append(expected, MakeBytes({ 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0 }));
-    Append(expected, MakeBytes({ 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 1, 1, 0, 0, 0 }));
+    // X, Y and Z of the chunk, then its material, its fill and the number of cells
+    Append(expected, MakeBytes({ 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0xFF, 1, 0, 0, 0 }));
+    Append(expected, MakeBytes({ 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 1, 0x80, 1, 0, 0, 0 }));
     CHECK(ToBytes(terrain) == expected);
 }
 
@@ -209,6 +218,12 @@ TEST_CASE("Terrains with the same cells give the same bytes", "[terrain][seriali
     {
         const Terrain other = MakeTerrain(Desc, { FillBoxCommand{ right, Sand }, FillBoxCommand{ left, Stone } });
         CHECK(ToBytes(other) == ToBytes(terrain));
+    }
+
+    SECTION("With other fills")
+    {
+        const Terrain other = MakeTerrain(Desc, { FillBoxCommand{ left, Stone }, FillBoxCommand{ right, Sand, FullFill - 1 } });
+        CHECK(ToBytes(other) != ToBytes(terrain));
     }
 
     SECTION("With a chunk where everything was dug away")
@@ -234,7 +249,7 @@ TEST_CASE("Queued edits are not serialized", "[terrain][serialization]")
     CHECK(ToBytes(terrain) == before);
 }
 
-TEST_CASE("A chunk of one material takes one run", "[terrain][serialization]")
+TEST_CASE("A chunk of one kind of cell takes one run", "[terrain][serialization]")
 {
     const Terrain terrain = MakeTerrain(Desc, { FillBoxCommand{ CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ 3, 3, 3 } }, Stone } });
     REQUIRE(terrain.GetChunkCount() == 1);
@@ -289,7 +304,7 @@ TEST_CASE("Deserialize rejects data that ends too early", "[terrain][serializati
 TEST_CASE("Deserialize rejects damaged data", "[terrain][serialization]")
 {
     const Bytes coord = MakeBytes({ 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
-    const Bytes run = MakeBytes({ 1, 0, 1, 0, 0, 0 });
+    const Bytes run = MakeBytes({ 1, 0, 0xFF, 1, 0, 0, 0 });
 
     // The data that the cases below change is right
     Bytes data = MakeSmallHeader(1);
@@ -305,7 +320,7 @@ TEST_CASE("Deserialize rejects damaged data", "[terrain][serialization]")
 
     SECTION("Another version")
     {
-        data[4] = std::byte{ 2 };
+        data[4] = std::byte{ 1 };
         CheckRejected(SmallChunks, data, "the terrain data has another version of the format");
     }
 
@@ -317,7 +332,7 @@ TEST_CASE("Deserialize rejects damaged data", "[terrain][serialization]")
 
     SECTION("A run that is empty or longer than its chunk")
     {
-        data[HeaderSize + ChunkCoordSize + 2] = GENERATE(std::byte{ 0 }, std::byte{ 2 });
+        data[HeaderSize + ChunkCoordSize + 3] = GENERATE(std::byte{ 0 }, std::byte{ 2 });
         CheckRejected(SmallChunks, data, "the terrain data has a run of cells that does not fit in its chunk");
     }
 
@@ -325,6 +340,14 @@ TEST_CASE("Deserialize rejects damaged data", "[terrain][serialization]")
     {
         data[HeaderSize + ChunkCoordSize] = std::byte{ Unregistered };
         CheckRejected(SmallChunks, data, "the terrain data has a material that is not registered");
+    }
+
+    SECTION("A cell that is empty with a fill, or filled with nothing")
+    {
+        const bool hasMaterial = GENERATE(false, true);
+        data[HeaderSize + ChunkCoordSize] = hasMaterial ? std::byte{ Stone } : std::byte{ EmptyMaterialId };
+        data[HeaderSize + ChunkCoordSize + 2] = hasMaterial ? std::byte{ 0 } : std::byte{ 0xFF };
+        CheckRejected(SmallChunks, data, "the terrain data has a cell that is empty with a fill, or filled with nothing");
     }
 
     SECTION("A chunk that is stored twice")

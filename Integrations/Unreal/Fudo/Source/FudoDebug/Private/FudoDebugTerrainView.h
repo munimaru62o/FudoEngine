@@ -7,8 +7,8 @@
 #include "FudoDebugView.h"
 
 #include "fudo/core/grid/ChunkView.h"
-#include "fudo/core/material/Material.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/terrain/TerrainCell.h"
 
 #include "FudoDebugTerrainView.generated.h"
 
@@ -37,7 +37,7 @@ class AFudoDebugTerrainView : public AFudoDebugView
 
   private:
     void RebuildAll(const UFudoWorldSubsystem& subsystem);
-    void RebuildChunk(const UFudoWorldSubsystem& subsystem, const fudo::core::ChunkView<fudo::core::MaterialId>& chunk);
+    void RebuildChunk(const UFudoWorldSubsystem& subsystem, const fudo::core::ChunkView<fudo::terrain::TerrainCell>& chunk);
     void RemoveChunk(const fudo::core::ChunkCoord& chunk);
 
     /** The color of a material, from its row in the materials table. Made once per material. */

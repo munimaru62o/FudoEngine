@@ -21,7 +21,8 @@ The only drawing Fudo has itself is a set of debug views.
 
 ## What works today
 
-- Terrain made of material cells, stored in chunks that are created only where something is placed
+- Terrain made of material cells, stored in chunks that are created only where something is placed.
+  Each cell also holds how high it is filled, so the ground can rise in small steps instead of whole cells
 - Edits queued as commands (one cell or a box of cells) and applied at fixed time steps
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment

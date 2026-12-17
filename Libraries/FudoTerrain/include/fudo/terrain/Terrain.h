@@ -25,6 +25,7 @@
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Api.h"
 #include "fudo/terrain/EditCommand.h"
+#include "fudo/terrain/TerrainCell.h"
 
 namespace fudo::terrain
 {
@@ -65,7 +66,7 @@ struct TerrainChunkChange
      *
      * @warning Valid only until the terrain is changed (ApplyCommands) or destroyed.
      */
-    std::optional<core::ChunkView<core::MaterialId>> View;
+    std::optional<core::ChunkView<TerrainCell>> View;
 };
 
 /**
@@ -85,11 +86,11 @@ struct TerrainHit
 
 /**
  * @class Terrain
- * @brief The terrain: which material is in each cell.
+ * @brief The terrain: which material is in each cell, and how much of the cell it fills (TerrainCell).
  *
- * - Every cell starts as EmptyMaterialId. Memory is used only for the chunks that were created:
+ * - Every cell starts empty (EmptyMaterialId, Fill 0). Memory is used only for the chunks that were created:
  *   a chunk is created when a cell in it is first set to another material,
- *   and a cell whose chunk does not exist reads as EmptyMaterialId.
+ *   and a cell whose chunk does not exist reads as empty.
  *   So the terrain has no size limit, and a reader does not need to know which chunks exist.
  * - Edits are queued with Enqueue and applied together by ApplyCommands at a step boundary,
  *   so the terrain never changes in the middle of a step.
@@ -109,7 +110,7 @@ struct TerrainHit
  * lastSeen = result.Revision;
  * @endcode
  *
- * @note A created chunk is kept even after all its cells become EmptyMaterialId again (e.g. by digging).
+ * @note A created chunk is kept even after all its cells become empty again (e.g. by digging).
  * @note Which materials exist is not checked here. The terrain only stores MaterialIds;
  *       the code that owns the MaterialRegistry checks them.
  */
@@ -151,7 +152,7 @@ class Terrain
 
     /**
      * Applies the queued edits in the order they were queued, and records the chunks that changed.
-     * A chunk is recorded once per call, and setting a cell to the material it already has records nothing.
+     * A chunk is recorded once per call, and setting a cell to the material and fill it already has records nothing.
      *
      * @note Edits queued while applying (none yet, but e.g. by a coupling rule) are kept for the next call.
      */
@@ -159,15 +160,19 @@ class Terrain
 
     // --- Reading ---
 
-    /** The material of a cell. EmptyMaterialId if its chunk does not exist. */
-    [[nodiscard]] core::MaterialId GetMaterial(const core::CellCoord& cell) const
+    /** A cell. Empty if its chunk does not exist. */
+    [[nodiscard]] TerrainCell GetCell(const core::CellCoord& cell) const
     {
-        const core::MaterialId* material = Cells.TryGet(cell);
-        return material != nullptr ? *material : core::EmptyMaterialId;
+        const TerrainCell* found = Cells.TryGet(cell);
+        return found != nullptr ? *found : TerrainCell{};
     }
 
+    /** The material of a cell. EmptyMaterialId if its chunk does not exist. */
+    [[nodiscard]] core::MaterialId GetMaterial(const core::CellCoord& cell) const { return GetCell(cell).Material; }
+
     /**
-     * The height of the ground in a column of cells (m): the top of its highest solid cell (MaterialDef::IsSolid).
+     * The height of the ground in a column of cells (m):
+     * the top of the filled part of its highest solid cell (MaterialDef::IsSolid, TerrainCell::Fill).
      * std::nullopt if the column has no solid cell.
      *
      * The ground is the highest surface, so a tunnel or a cave under it makes no difference.
@@ -185,6 +190,7 @@ class Terrain
      * To stop at something else (e.g. only at one material), use core::ForEachCellOnSegment.
      *
      * @note The time grows with the length of the segment in cells, so limit the length.
+     * @note A partly filled cell is hit as a whole, also where the segment passes above its filled part.
      */
     [[nodiscard]] FUDO_TERRAIN_API std::optional<TerrainHit> Trace(const core::WorldPos& from, const core::WorldPos& to) const;
 
@@ -196,14 +202,14 @@ class Terrain
      *
      * @warning Valid only until the terrain is changed or destroyed.
      */
-    [[nodiscard]] core::ChunkView<core::MaterialId> GetChunkView(int32_t index) const { return Cells.GetChunkView(index); }
+    [[nodiscard]] core::ChunkView<TerrainCell> GetChunkView(int32_t index) const { return Cells.GetChunkView(index); }
 
     /**
-     * A view of a chunk, or std::nullopt if it does not exist (all its cells are EmptyMaterialId then).
+     * A view of a chunk, or std::nullopt if it does not exist (all its cells are empty then).
      *
      * @warning Valid only until the terrain is changed or destroyed.
      */
-    [[nodiscard]] std::optional<core::ChunkView<core::MaterialId>> FindChunkView(const core::ChunkCoord& chunk) const
+    [[nodiscard]] std::optional<core::ChunkView<TerrainCell>> FindChunkView(const core::ChunkCoord& chunk) const
     {
         return Cells.FindChunkView(chunk);
     }
@@ -240,17 +246,18 @@ class Terrain
     void Apply(const SetMaterialCommand& command);
     void Apply(const FillBoxCommand& command);
 
-    /** Creates a chunk of EmptyMaterialId and returns its cells. The chunk must not exist. */
-    std::span<core::MaterialId> CreateChunk(const core::ChunkCoord& chunk);
+    /** Creates a chunk of empty cells and returns its cells. The chunk must not exist. */
+    std::span<TerrainCell> CreateChunk(const core::ChunkCoord& chunk);
 
-    /** Sets the cells of a chunk that are inside a box. The chunk must overlap the box. */
-    void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, core::MaterialId material);
+    /** Sets the cells of a chunk that are inside a box to a valid cell. The chunk must overlap the box. */
+    void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, const TerrainCell& value);
 
     /** Remembers a chunk changed by the edits being applied, once per chunk, in the order of their first change. */
     void NoteChanged(const core::ChunkCoord& chunk);
 
   private:
-    core::DenseChunkedGrid<core::MaterialId> Cells;
+    /** Every cell is valid (IsValid): only the edits and Deserialize write them, and both keep them valid. */
+    core::DenseChunkedGrid<TerrainCell> Cells;
 
     /**
      * The Z of the chunks that exist at each (X, Y), from the highest to the lowest.
