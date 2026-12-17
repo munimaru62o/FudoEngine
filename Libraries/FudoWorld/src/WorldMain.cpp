@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fudo/core/space/ColumnSpace.h"
+#include "fudo/terrain/Serialization.h"
 #include "rules/WaterGroundUpdater.h"
 
 namespace fudo::world
@@ -68,7 +69,8 @@ core::Result<World> World::Create(const WorldDesc& desc)
     std::unique_ptr<terrain::Terrain> terrainModule;
     if (desc.Terrain != nullptr)
     {
-        core::Result<terrain::Terrain> created = terrain::Terrain::Create(*desc.Terrain);
+        core::Result<terrain::Terrain> created =
+            desc.TerrainData.empty() ? terrain::Terrain::Create(*desc.Terrain) : terrain::Deserialize(*desc.Terrain, *materials, desc.TerrainData);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };

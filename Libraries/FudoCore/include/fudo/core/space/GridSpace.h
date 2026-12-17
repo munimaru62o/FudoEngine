@@ -235,7 +235,19 @@ struct CellRange
     };
 }
 
-/** The cell at a chunk's min corner. */
+/** Whether every cell of a chunk has coordinates that fit in int32_t, e.g. to check a chunk from a file. */
+[[nodiscard]] inline bool IsChunkInCellRange(const GridSpace& space, const ChunkCoord& chunk)
+{
+    return detail::IsAxisChunkInCellRange(chunk.X, space.ChunkShift)
+        && detail::IsAxisChunkInCellRange(chunk.Y, space.ChunkShift)
+        && detail::IsAxisChunkInCellRange(chunk.Z, space.ChunkShift);
+}
+
+/**
+ * The cell at a chunk's min corner.
+ *
+ * @warning A chunk that fails IsChunkInCellRange is a bug and is caught by FUDO_ASSERT.
+ */
 [[nodiscard]] inline CellCoord ChunkToCell(const GridSpace& space, const ChunkCoord& chunk)
 {
     return CellCoord{

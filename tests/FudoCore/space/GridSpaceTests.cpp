@@ -389,3 +389,13 @@ TEST_CASE("TryWorldToCell fails for positions outside the range of cell coordina
     REQUIRE(failed.HasError());
     CHECK(failed.GetError().Code == ErrorCode::OutOfRange);
 }
+
+TEST_CASE("IsChunkInCellRange accepts exactly the chunks whose cells fit in int32_t", "[core][grid-space]")
+{
+    const ChunkCoord first = CellToChunk(TerrainSpace, CellCoord{ std::numeric_limits<int32_t>::min(), 0, 0 });
+    const ChunkCoord last = CellToChunk(TerrainSpace, CellCoord{ std::numeric_limits<int32_t>::max(), 0, 0 });
+    CHECK(IsChunkInCellRange(TerrainSpace, ChunkCoord{ first.X, last.X, first.X }));
+    CHECK_FALSE(IsChunkInCellRange(TerrainSpace, ChunkCoord{ first.X - 1, 0, 0 }));
+    CHECK_FALSE(IsChunkInCellRange(TerrainSpace, ChunkCoord{ 0, last.X + 1, 0 }));
+    CHECK_FALSE(IsChunkInCellRange(TerrainSpace, ChunkCoord{ 0, 0, last.X + 1 }));
+}

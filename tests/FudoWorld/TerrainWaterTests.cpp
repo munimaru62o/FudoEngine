@@ -6,9 +6,11 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include "Support/CoreStringMakers.h"
 #include "fudo/core/base/Result.h"
@@ -20,6 +22,7 @@
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
 #include "fudo/terrain/EditCommand.h"
+#include "fudo/terrain/Serialization.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
@@ -454,4 +457,34 @@ TEST_CASE("The water keeps following the terrain after the world is moved", "[wo
     Fill(world, CellCoord{ 0, 0, 0 }, CellCoord{ 0, 0, 0 }, Stone);
     world.Step();
     CHECK(*water->TryGetGroundHeight(ColumnCoord{ 0, 0 }) == CellHeight);
+}
+
+TEST_CASE("A world that starts with a stored terrain has the same ground under its water", "[world][water]")
+{
+    WorldDesc desc = MakeDesc(&TerrainSettings, &WaterSettings);
+    World original = MakeWorld(desc);
+    Fill(original, CellCoord{ FirstColumn, FirstColumn, FloorCell }, CellCoord{ LastColumn, 0, 2 }, Stone);
+    original.Step();
+    std::vector<std::byte> data(fudo::terrain::GetSerializedSize(*original.GetTerrain()));
+    fudo::terrain::Serialize(*original.GetTerrain(), data);
+
+    desc.TerrainData = data;
+    World world = MakeWorld(desc);
+    world.Step();
+    for (int32_t y = FirstColumn; y <= LastColumn; ++y)
+    {
+        const ColumnCoord column{ 0, y };
+        CAPTURE(column);
+        CHECK(GetGround(world, column) == GetGround(original, column));
+    }
+}
+
+TEST_CASE("Create fails for terrain data that cannot be used", "[world]")
+{
+    const std::byte data[] = { std::byte{ 1 } };
+    WorldDesc desc = MakeDesc(&TerrainSettings, nullptr);
+    desc.TerrainData = data;
+    const fudo::core::Result<World> world = World::Create(desc);
+    REQUIRE(world.HasError());
+    CHECK(world.GetError().Code == ErrorCode::InvalidData);
 }

@@ -32,6 +32,9 @@ enum class ErrorCode : uint32_t
 
     /** A duplicate ID or name. */
     AlreadyExists,
+
+    /** Stored data that cannot be used: it is damaged, or was written in another format or with other settings. */
+    InvalidData,
 };
 
 /** The enumerator name, for logs and test output. */

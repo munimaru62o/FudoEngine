@@ -4,6 +4,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -132,6 +133,9 @@ class Terrain
   public:
     Terrain& operator=(const Terrain&) = delete;
     Terrain& operator=(Terrain&&) noexcept = default;
+
+    /** Fills the chunks directly, without the edit commands (see Serialization.h). */
+    friend core::Result<Terrain> Deserialize(const TerrainDesc& desc, const core::MaterialRegistry& materials, std::span<const std::byte> data);
 
   public:
     [[nodiscard]] const core::GridSpace& GetSpace() const { return Cells.GetSpace(); }

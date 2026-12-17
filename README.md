@@ -41,7 +41,7 @@ The only drawing Fudo has itself is a set of debug views.
 |---|---|
 | `Libraries/FudoCore` | Coordinates, chunked grids, change tracking, command queue, materials |
 | `Libraries/FudoSim` | The simulations. For now, water flowing on the surface |
-| `Libraries/FudoTerrain` | The terrain and its edit commands |
+| `Libraries/FudoTerrain` | The terrain, its edit commands, and storing it as bytes |
 | `Libraries/FudoWorld` | The entry point for a host: creates the modules, advances them step by step, and passes changes between them |
 | `Integrations/Unreal/Fudo` | The Unreal Engine plugin |
 | `tests` | Tests of the core (Catch2) |

@@ -216,4 +216,5 @@ TEST_CASE("ToString gives the ErrorCode name", "[core][result]")
     CHECK(std::string_view(ToString(ErrorCode::InvalidArgument)) == "InvalidArgument");
     CHECK(std::string_view(ToString(ErrorCode::OutOfRange)) == "OutOfRange");
     CHECK(std::string_view(ToString(ErrorCode::AlreadyExists)) == "AlreadyExists");
+    CHECK(std::string_view(ToString(ErrorCode::InvalidData)) == "InvalidData");
 }
