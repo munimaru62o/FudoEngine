@@ -14,6 +14,7 @@
 using Catch::Approx;
 using fudo::core::ColumnSpace;
 using fudo::sim::WaterDesc;
+using fudo::sim::WaterVelocity;
 using fudo::sim::water::ColumnFlows;
 using fudo::sim::water::FlowSettings;
 
@@ -74,6 +75,20 @@ TEST_CASE("The flows on the sides change the depth, never below 0", "[sim][water
     CHECK(fudo::sim::water::MoveDepth(1.0f, ColumnFlows{ 2.0f, 0.0f, 1.0f, 0.0f }, settings) == 1.5f);
     CHECK(fudo::sim::water::MoveDepth(1.0f, ColumnFlows{ 0.0f, -1.0f, 0.0f, 1.0f }, settings) == 0.0f);
     CHECK(fudo::sim::water::MoveDepth(1.0f, ColumnFlows{ 0.0f, 0.0f, 2.000001f, 0.0f }, settings) == 0.0f);
+}
+
+TEST_CASE("The velocity is the average flow through the water of the column", "[sim][water-flow]")
+{
+    // Flows of 2 and 4 m^3/s along X through 0.5 m of water in a 2 m column: 3 / (0.5 * 2) = 3 m/s
+    const WaterVelocity velocity = fudo::sim::water::GetVelocity(ColumnFlows{ 2.0f, -1.0f, 4.0f, -3.0f }, 0.5f, 2.0f);
+    CHECK(velocity.X == 3.0f);
+    CHECK(velocity.Y == -2.0f);
+
+    // A nearly dry column has none, instead of a huge speed
+    const float shallow = fudo::sim::MinVelocityDepth * 0.5f;
+    const WaterVelocity dry = fudo::sim::water::GetVelocity(ColumnFlows{ 1.0f, 1.0f, 1.0f, 1.0f }, shallow, 1.0f);
+    CHECK(dry.X == 0.0f);
+    CHECK(dry.Y == 0.0f);
 }
 
 TEST_CASE("The limit of the step gets shorter with damping", "[sim][water-flow]")

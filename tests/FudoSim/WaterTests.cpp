@@ -34,6 +34,7 @@ using fudo::sim::MaxAddedDepth;
 using fudo::sim::MaxGroundHeight;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
+using fudo::sim::WaterVelocity;
 
 namespace
 {
@@ -148,6 +149,35 @@ std::vector<float> GetDepths(const Water& water)
         }
     }
     return depths;
+}
+
+/** The velocity of every column of the test area, read chunk by chunk with GetVelocities, in the order of GetDepths. */
+std::vector<WaterVelocity> GetVelocities(const Water& water)
+{
+    const ColumnSpace& space = water.GetSpace();
+    std::vector<WaterVelocity> chunkVelocities(static_cast<std::size_t>(GetCellsPerChunk(space)));
+    std::vector<WaterVelocity> velocities(static_cast<std::size_t>(AreaLast - AreaFirst + 1) * static_cast<std::size_t>(AreaLast - AreaFirst + 1));
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        water.GetVelocities(i, chunkVelocities);
+        const ColumnCoord firstColumn = ChunkToCell(space, water.GetDepthView(i).GetCoord());
+        for (int32_t index = 0; index < GetCellsPerChunk(space); ++index)
+        {
+            const ColumnCoord column = firstColumn + IndexToLocal(space, index);
+            const std::size_t areaIndex = static_cast<std::size_t>(column.Y - AreaFirst) * static_cast<std::size_t>(AreaLast - AreaFirst + 1)
+                + static_cast<std::size_t>(column.X - AreaFirst);
+            velocities[areaIndex] = chunkVelocities[static_cast<std::size_t>(index)];
+        }
+    }
+    return velocities;
+}
+
+/** The velocity of one column of the test area. */
+WaterVelocity GetVelocity(const Water& water, const ColumnCoord& column)
+{
+    const std::size_t areaIndex = static_cast<std::size_t>(column.Y - AreaFirst) * static_cast<std::size_t>(AreaLast - AreaFirst + 1)
+        + static_cast<std::size_t>(column.X - AreaFirst);
+    return GetVelocities(water)[areaIndex];
 }
 
 double GetTotalDepth(const Water& water)
@@ -471,4 +501,54 @@ TEST_CASE("The views of every chunk give the same values as reading column by co
     CHECK(water.GetChunkCount() == static_cast<int32_t>(GetAreaChunks(ValidDesc.Space).size()));
     CHECK(wrongCount == 0);
     CHECK(depthSum > 0.0);
+}
+
+TEST_CASE("The velocity points the way the water flows, and is 0 where it is still or dry", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    Add(water, ColumnCoord{ 0, 0 }, 20.0f);
+    Steps(water, 5);
+
+    // The water spreads out from where it was added
+    CHECK(GetVelocity(water, ColumnCoord{ 1, 0 }).X > 0.0f);
+    CHECK(GetVelocity(water, ColumnCoord{ -1, 0 }).X < 0.0f);
+    CHECK(GetVelocity(water, ColumnCoord{ 0, 1 }).Y > 0.0f);
+    CHECK(GetVelocity(water, ColumnCoord{ 0, -1 }).Y < 0.0f);
+
+    // Not reached yet
+    const WaterVelocity far = GetVelocity(water, ColumnCoord{ AreaLast, AreaLast });
+    CHECK(far.X == 0.0f);
+    CHECK(far.Y == 0.0f);
+
+    // Calm after a long time
+    Steps(water, 3000);
+    int32_t movingCount = 0;
+    for (const WaterVelocity& velocity : GetVelocities(water))
+    {
+        constexpr float StillSpeed = 1.0e-4f;
+        movingCount += std::abs(velocity.X) > StillSpeed || std::abs(velocity.Y) > StillSpeed ? 1 : 0;
+    }
+    CHECK(movingCount == 0);
+}
+
+TEST_CASE("The velocity does not depend on how the area is divided into chunks", "[sim][water]")
+{
+    const auto run = [](int32_t chunkShift) {
+        WaterDesc desc = ValidDesc;
+        desc.Space.ChunkShift = chunkShift;
+        Water water = MakeArea(desc, RoughGround);
+        Add(water, ColumnCoord{ -1, -1 }, 40.0f);
+        Steps(water, 30);
+        std::vector<float> components;
+        for (const WaterVelocity& velocity : GetVelocities(water))
+        {
+            components.push_back(velocity.X);
+            components.push_back(velocity.Y);
+        }
+        return components;
+    };
+    const std::vector<float> expected = run(3);
+    CHECK(run(0) == expected);
+    CHECK(run(1) == expected);
+    CHECK(run(2) == expected);
 }

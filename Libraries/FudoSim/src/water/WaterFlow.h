@@ -147,6 +147,24 @@ struct ColumnFlows
     return flow * (flow > 0.0f ? outflowScaleA : outflowScaleB);
 }
 
+/**
+ * The velocity of the water in a column (m/s): the average of the flows on its two sides along each axis,
+ * divided by the area of the water they pass through (the depth times the width of the column).
+ * 0 if the column is shallower than MinVelocityDepth.
+ */
+[[nodiscard]] inline WaterVelocity GetVelocity(const ColumnFlows& flows, float depth, float cellSize)
+{
+    if (depth < MinVelocityDepth)
+    {
+        return WaterVelocity{};
+    }
+    const float area = depth * cellSize;
+    return WaterVelocity{
+        0.5f * (flows.FromBeforeX + flows.ToNextX) / area,
+        0.5f * (flows.FromBeforeY + flows.ToNextY) / area,
+    };
+}
+
 /** The depth of a column after the flows on its sides moved water for one step. */
 [[nodiscard]] inline float MoveDepth(float depth, const ColumnFlows& flows, const FlowSettings& settings)
 {

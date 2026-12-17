@@ -28,6 +28,7 @@ The only drawing Fudo has itself is a set of debug views.
 - Water that flows on the surface, and follows the terrain as it is dug or built up
 - Unreal: capturing the collision of landscapes and static meshes into the terrain, so water flows along an ordinary level
 - Unreal: baking that terrain in the editor, so the game does not capture the level when it starts
+- Unreal: the water as a texture (level, depth and velocity of each column), for materials that draw it
 - Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes
 
 ## Planned

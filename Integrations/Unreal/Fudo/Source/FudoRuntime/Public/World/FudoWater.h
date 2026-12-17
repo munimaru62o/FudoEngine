@@ -10,6 +10,8 @@
 
 #include "FudoWater.generated.h"
 
+class UTexture2D;
+
 /**
  * @class UFudoWater
  * @brief The water of a Fudo world: adds water and reads it.
@@ -31,7 +33,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
 {
     GENERATED_BODY()
 
-    // Calls Connect and Disconnect, which are private since nothing else may do so
+    // Calls Connect, Disconnect and Update, which are private since nothing else may do so
     friend class UFudoWorldSubsystem;
 
   public:
@@ -56,6 +58,25 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     bool IsUnderwater(const FVector& Location) const;
 
+    /**
+     * The water as a texture, to draw it (e.g. with a material that lifts a mesh to the water level).
+     * One pixel for each column of the area of the water, over GetSurfaceBounds, as 32-bit floats:
+     * R is the water level (cm. Where it is dry, the height of the ground), G the depth (cm), B and A the velocity along X and Y (cm/s).
+     * Pixel (0, 0) is at the corner with the smallest X and Y, and the pixels go along X for U and along Y for V.
+     * The center of a pixel is the center of its column, so the UV of a location is (location - Min) / Size of GetSurfaceBounds.
+     * The area is the box around the chunks of the water, so it may have places without chunks.
+     * All four values are 0 there, not the height of the ground.
+     *
+     * Created at the first call, and updated after each frame that advanced the Fudo world, so a game that never calls this pays nothing.
+     * Null if the game world has ended before the first call, or the area has more columns than a texture can have.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    UTexture2D* GetSurfaceTexture();
+
+    /** The area that the surface texture covers, seen from above (cm): from the outer edges of the columns at its corners. */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Water")
+    FBox2D GetSurfaceBounds() const { return SurfaceBounds; }
+
   private:
     /** Makes the functions use world, which must have water and stay valid until Disconnect. */
     void Connect(fudo::world::World& world);
@@ -63,7 +84,30 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Makes the functions do nothing from now on. Called before the world is destroyed. */
     void Disconnect();
 
+    /** Brings what this gives to the game up to date with the water. Called after the steps of a frame, before OnStepped. */
+    void Update();
+
+  private:
+    /** Writes the water into the surface texture, if it was created. */
+    void UpdateSurfaceTexture();
+
   private:
     /** The world of the subsystem that created this, or null after the game world ended. It always has water. */
     fudo::world::World* FudoWorld = nullptr;
+
+    /** The column at the lowest X and Y of the area of the water. Set by Connect. */
+    FIntPoint FirstColumn = FIntPoint::ZeroValue;
+
+    /**
+     * The number of columns of the area along X and Y, which is the size of the surface texture. Set by Connect.
+     * In int64: the box around chunks far apart can have more columns than int32 can count.
+     */
+    FInt64Point ColumnCounts = FInt64Point::ZeroValue;
+
+    /** Set by Connect. */
+    FBox2D SurfaceBounds = FBox2D(ForceInit);
+
+    /** Null until GetSurfaceTexture is called. Kept after the game world ends, with the last water. */
+    UPROPERTY()
+    TObjectPtr<UTexture2D> SurfaceTexture;
 };

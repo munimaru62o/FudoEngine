@@ -340,6 +340,24 @@ void Water::MoveWater()
     }
 }
 
+void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const
+{
+    const bool hasRightSize = velocities.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
+    FUDO_ASSERT_MSG(hasRightSize, "velocities must have one element for each column of a chunk");
+    if (!hasRightSize)
+    {
+        return;
+    }
+    const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(index);
+    const ChunkReader flowsX(FlowsX, chunk);
+    const ChunkReader flowsY(FlowsY, chunk);
+    const std::span<const float> depths = Depths.GetChunkData(index);
+    const float cellSize = static_cast<float>(Desc.Space.CellSize);
+    ForEachColumn(Desc.Space, [&](std::size_t column, int32_t x, int32_t y) {
+        velocities[column] = water::GetVelocity(GetColumnFlows(flowsX, flowsY, x, y), depths[column], cellSize);
+    });
+}
+
 float Water::GetDepth(const core::ColumnCoord& column) const
 {
     const float* depth = Depths.TryGet(column);
