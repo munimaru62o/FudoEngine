@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <span>
 
@@ -67,6 +68,12 @@ struct WorldDesc
     const terrain::TerrainDesc* Terrain = nullptr;
 
     /**
+     * The cells that the terrain starts with, as terrain::Serialize wrote them, or empty for a terrain without any.
+     * Only used if Terrain is given. Like the descs, it only has to be valid during World::Create.
+     */
+    std::span<const std::byte> TerrainData;
+
+    /**
      * The water on the surface, or nullptr for a world without water.
      * With a terrain too, the terrain is the ground of the water, and Space.CellSize must not be smaller than the terrain's.
      * The same size is best: with larger columns, a ditch narrower than a column may carry no water.
@@ -124,6 +131,7 @@ class World
     /**
      * Registers the materials and creates the modules that desc asks for.
      * Fails with the first error found: the error of MaterialRegistry::Create / Register or of a module's Create,
+     * ErrorCode::InvalidData if TerrainData cannot be used (see terrain::Deserialize),
      * or ErrorCode::InvalidArgument if WaterArea is empty or outside the range of the coordinates,
      * if its FloorHeight is outside the limit, or if the water is finer than the terrain.
      */

@@ -12,6 +12,7 @@ const char* ToString(ErrorCode code)
         case ErrorCode::InvalidArgument: return "InvalidArgument";
         case ErrorCode::OutOfRange:      return "OutOfRange";
         case ErrorCode::AlreadyExists:   return "AlreadyExists";
+        case ErrorCode::InvalidData:     return "InvalidData";
     }
     return "Unknown";
 }
