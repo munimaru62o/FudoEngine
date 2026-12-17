@@ -27,6 +27,22 @@ inline constexpr float MaxGroundHeight = 1.0e6f;
 inline constexpr float MaxAddedDepth = 1.0e6f;
 
 /**
+ * Columns shallower than this have no velocity (m).
+ * The flows through a nearly dry column, divided by its tiny depth, would give speeds that mean nothing.
+ */
+inline constexpr float MinVelocityDepth = 0.001f;
+
+/**
+ * @struct WaterVelocity
+ * @brief How fast the water in a column moves (m/s), along X and Y.
+ */
+struct WaterVelocity
+{
+    float X = 0.0f;
+    float Y = 0.0f;
+};
+
+/**
  * @struct WaterDesc
  * @brief The settings of the surface water.
  *
@@ -188,6 +204,15 @@ class Water
      * @warning Valid only until the water is changed (CreateChunk, SetGroundHeights) or destroyed.
      */
     [[nodiscard]] core::ChunkView<float, core::ColumnSpace> GetGroundHeightView(int32_t index) const { return GroundHeights.GetChunkView(index); }
+
+    /**
+     * Writes the velocity of the water in each column of the i-th chunk, in the order of LocalToIndex, e.g. to draw how it flows.
+     * It is the average of the flows on the two sides of the column along each axis, divided by the area of the water they pass through.
+     * Columns shallower than MinVelocityDepth have none.
+     *
+     * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
+     */
+    FUDO_SIM_API void GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const;
 
   private:
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */

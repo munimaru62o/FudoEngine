@@ -16,5 +16,8 @@ public class FudoRuntime : ModuleRules
 		// Only to read the collision of a level (FudoCollisionCapture.cpp)
 		PrivateDependencyModuleNames.AddRange(
 			new string[] { "Chaos", "Landscape", "PhysicsCore" });
+
+		// Only for the largest size of a texture (the surface texture of FudoWater.cpp)
+		PrivateDependencyModuleNames.Add("RHI");
 	}
 }

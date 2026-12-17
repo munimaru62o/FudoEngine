@@ -213,6 +213,10 @@ void UFudoWorldSubsystem::Tick(float DeltaTime)
     }
     if (stepCount > 0)
     {
+        if (Water != nullptr)
+        {
+            Water->Update();
+        }
         OnStepped.Broadcast();
     }
 }
