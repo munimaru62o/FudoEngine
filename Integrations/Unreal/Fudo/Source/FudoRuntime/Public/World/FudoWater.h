@@ -98,8 +98,11 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** The column at the lowest X and Y of the area of the water. Set by Connect. */
     FIntPoint FirstColumn = FIntPoint::ZeroValue;
 
-    /** The number of columns of the area along X and Y, which is the size of the surface texture. Set by Connect. */
-    FIntPoint ColumnCounts = FIntPoint::ZeroValue;
+    /**
+     * The number of columns of the area along X and Y, which is the size of the surface texture. Set by Connect.
+     * In int64: the box around chunks far apart can have more columns than int32 can count.
+     */
+    FInt64Point ColumnCounts = FInt64Point::ZeroValue;
 
     /** Set by Connect. */
     FBox2D SurfaceBounds = FBox2D(ForceInit);

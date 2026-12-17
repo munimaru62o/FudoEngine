@@ -72,14 +72,15 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
     {
         UE_LOG(LogFudo,
             Error,
-            TEXT("GetSurfaceTexture: the water has %d x %d columns, more than a texture can have (%d)"),
+            TEXT("GetSurfaceTexture: the water has %lld x %lld columns, more than a texture can have (%d)"),
             ColumnCounts.X,
             ColumnCounts.Y,
             maxSize);
         return nullptr;
     }
 
-    SurfaceTexture = UTexture2D::CreateTransient(ColumnCounts.X, ColumnCounts.Y, PF_A32B32G32R32F, TEXT("FudoWaterSurface"));
+    SurfaceTexture = UTexture2D::CreateTransient(
+        static_cast<int32>(ColumnCounts.X), static_cast<int32>(ColumnCounts.Y), PF_A32B32G32R32F, TEXT("FudoWaterSurface"));
     SurfaceTexture->SRGB = false;
     // Values, not colors: a material samples it as linear colors without any decoding
     SurfaceTexture->CompressionSettings = TC_HDR;
@@ -115,9 +116,11 @@ void UFudoWater::Connect(fudo::world::World& world)
     const int32 chunkSize = fudo::core::GetChunkSizeInCells(space);
     const fudo::core::ColumnCoord first = fudo::core::ChunkToCell(space, fudo::core::ColumnChunkCoord{ firstChunk.X, firstChunk.Y });
     FirstColumn = FIntPoint(first.X, first.Y);
-    ColumnCounts = FIntPoint((lastChunk.X - firstChunk.X + 1) * chunkSize, (lastChunk.Y - firstChunk.Y + 1) * chunkSize);
+    // In int64 and double: the far edge of a chunk at the end of the coordinates is one past int32
+    ColumnCounts = FInt64Point(
+        (static_cast<int64>(lastChunk.X) - firstChunk.X + 1) * chunkSize, (static_cast<int64>(lastChunk.Y) - firstChunk.Y + 1) * chunkSize);
     const double columnSize = FudoConversion::FromFudoLength(space.CellSize);
-    SurfaceBounds = FBox2D(FVector2D(FirstColumn) * columnSize, FVector2D(FirstColumn + ColumnCounts) * columnSize);
+    SurfaceBounds = FBox2D(FVector2D(FirstColumn) * columnSize, (FVector2D(FirstColumn) + FVector2D(ColumnCounts)) * columnSize);
 }
 
 void UFudoWater::Disconnect()
@@ -139,9 +142,12 @@ void UFudoWater::UpdateSurfaceTexture()
     const fudo::sim::Water& water = *FudoWorld->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
     const int32 columnsPerChunk = fudo::core::GetCellsPerChunk(space);
+    // The texture exists, so GetSurfaceTexture has checked that the size fits in int32
+    const int32 width = static_cast<int32>(ColumnCounts.X);
+    const int32 height = static_cast<int32>(ColumnCounts.Y);
 
     // Freed by the render thread after it copied them. Columns without a chunk stay 0 (the area is a box around the chunks)
-    const int32 pixelCount = ColumnCounts.X * ColumnCounts.Y;
+    const int32 pixelCount = width * height;
     FLinearColor* pixels = new FLinearColor[pixelCount];
     std::fill_n(pixels, pixelCount, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 
@@ -160,7 +166,7 @@ void UFudoWater::UpdateSurfaceTexture()
             // Added in double: on high ground, a small depth added in float would be rounded away
             const double level = static_cast<double>(groundHeights.GetAt(index)) + static_cast<double>(depth);
             const fudo::sim::WaterVelocity& velocity = velocities[index];
-            pixels[(column.Y - FirstColumn.Y) * ColumnCounts.X + (column.X - FirstColumn.X)] =
+            pixels[(column.Y - FirstColumn.Y) * width + (column.X - FirstColumn.X)] =
                 FLinearColor(static_cast<float>(FudoConversion::FromFudoLength(level)),
                     static_cast<float>(FudoConversion::FromFudoLength(depth)),
                     static_cast<float>(FudoConversion::FromFudoLength(velocity.X)),
@@ -169,15 +175,10 @@ void UFudoWater::UpdateSurfaceTexture()
     }
 
     // Kept until the render thread has copied the pixels, like the pixels
-    FUpdateTextureRegion2D* region = new FUpdateTextureRegion2D(0, 0, 0, 0, ColumnCounts.X, ColumnCounts.Y);
+    FUpdateTextureRegion2D* region = new FUpdateTextureRegion2D(0, 0, 0, 0, width, height);
     constexpr uint32 BytesPerPixel = sizeof(FLinearColor);
-    SurfaceTexture->UpdateTextureRegions(0,
-        1,
-        region,
-        ColumnCounts.X * BytesPerPixel,
-        BytesPerPixel,
-        reinterpret_cast<uint8*>(pixels),
-        [](uint8* data, const FUpdateTextureRegion2D* regions) {
+    SurfaceTexture->UpdateTextureRegions(
+        0, 1, region, width * BytesPerPixel, BytesPerPixel, reinterpret_cast<uint8*>(pixels), [](uint8* data, const FUpdateTextureRegion2D* regions) {
         delete[] reinterpret_cast<FLinearColor*>(data);
         delete regions;
     });
