@@ -29,7 +29,7 @@ class FUDORUNTIME_API AFudoArea : public AActor
     AFudoArea();
 
   public:
-    /** The box in the world (cm), as if it were not rotated. */
+    /** The box in the world (cm), as if it were not rotated. Logs a warning if the actor is rotated. */
     FBox GetBox() const;
 
   protected:

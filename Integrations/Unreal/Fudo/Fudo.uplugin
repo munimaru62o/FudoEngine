@@ -29,6 +29,12 @@
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [ "Win64" ],
 			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "FudoEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
 		}
 	]
 }
