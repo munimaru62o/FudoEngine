@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
+#include "Support/TerrainStringMakers.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/geometry/ShapeCells.h"
 #include "fudo/core/grid/ChangeTracker.h"
@@ -19,6 +20,7 @@
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/terrain/TerrainCell.h"
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
@@ -35,8 +37,11 @@ using fudo::core::MaterialRegistry;
 using fudo::core::WorldPos;
 using fudo::terrain::EditCommand;
 using fudo::terrain::FillBoxCommand;
+using fudo::terrain::FullFill;
+using fudo::terrain::GetFillRatio;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
+using fudo::terrain::TerrainCell;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
 using fudo::terrain::TerrainHit;
@@ -281,18 +286,18 @@ TEST_CASE("A change gives a view of the chunk's current cells", "[terrain]")
     REQUIRE(change.View.has_value());
     CHECK(change.View->GetCoord() == ChunkCoord{ 0, 0, 0 });
 
-    // Every cell of the view matches GetMaterial
+    // Every cell of the view matches GetCell
     const CellCoord origin = fudo::core::ChunkToCell(TerrainSpace, change.Coord);
     for (int32_t index = 0; index < change.View->GetCellCount(); ++index)
     {
         const CellCoord local = fudo::core::IndexToLocal(TerrainSpace, index);
         const CellCoord world{ origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z };
-        CHECK(change.View->Get(local) == terrain.GetMaterial(world));
+        CHECK(change.View->Get(local) == terrain.GetCell(world));
     }
-    CHECK(change.View->Get(fudo::core::CellToLocal(TerrainSpace, cell)) == Stone);
+    CHECK(change.View->Get(fudo::core::CellToLocal(TerrainSpace, cell)) == TerrainCell{ Stone, FullFill });
 }
 
-TEST_CASE("Setting a cell to the material it already has records no change", "[terrain]")
+TEST_CASE("Setting a cell to the material and fill it already has records no change", "[terrain]")
 {
     Terrain terrain = MakeTerrain();
     const CellCoord cell{ 1, 2, 3 };
@@ -301,6 +306,63 @@ TEST_CASE("Setting a cell to the material it already has records no change", "[t
 
     SetAndApply(terrain, cell, Stone);
     CHECK(terrain.GetRevision() == revision);
+
+    // Another fill of the same material is a change
+    Enqueue(terrain, SetMaterialCommand{ cell, Stone, FullFill / 2 });
+    terrain.ApplyCommands();
+    CHECK(terrain.GetRevision() > revision);
+}
+
+TEST_CASE("A placed material fills the whole cell unless the edit gives a fill", "[terrain]")
+{
+    constexpr uint8_t PartFill = 100;
+    Terrain terrain = MakeTerrain();
+    const CellCoord full{ 0, 0, 0 };
+    const CellCoord part{ 1, 0, 0 };
+    const CellBox box{ CellCoord{ -3, -2, -1 }, CellCoord{ 2, 1, -1 } };
+    Enqueue(terrain, SetMaterialCommand{ full, Stone });
+    Enqueue(terrain, SetMaterialCommand{ part, Sand, PartFill });
+    Enqueue(terrain, FillBoxCommand{ box, Stone, PartFill });
+    terrain.ApplyCommands();
+
+    CHECK(terrain.GetCell(full) == TerrainCell{ Stone, FullFill });
+    CHECK(terrain.GetCell(part) == TerrainCell{ Sand, PartFill });
+    CHECK(terrain.GetMaterial(part) == Sand);
+    CHECK(terrain.GetCell(box.Min) == TerrainCell{ Stone, PartFill });
+    CHECK(terrain.GetCell(box.Max) == TerrainCell{ Stone, PartFill });
+}
+
+TEST_CASE("Edits keep every cell valid: the empty material fills nothing, and a fill of 0 digs", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    const CellCoord cell{ 1, 2, 3 };
+
+    SECTION("The empty material with a fill")
+    {
+        SetAndApply(terrain, cell, Stone);
+        Enqueue(terrain, SetMaterialCommand{ cell, EmptyMaterialId, FullFill });
+        terrain.ApplyCommands();
+        CHECK(terrain.GetCell(cell) == TerrainCell{});
+    }
+
+    SECTION("A material with a fill of 0")
+    {
+        SetAndApply(terrain, cell, Stone);
+        Enqueue(terrain, SetMaterialCommand{ cell, Sand, 0 });
+        terrain.ApplyCommands();
+        CHECK(terrain.GetCell(cell) == TerrainCell{});
+    }
+
+    SECTION("A box with a fill of 0, where no chunk exists")
+    {
+        Reader reader;
+        reader.Read(terrain);
+        Enqueue(terrain, FillBoxCommand{ CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ 9, 9, 9 } }, Stone, 0 });
+        terrain.ApplyCommands();
+        CHECK(terrain.GetChunkCount() == 0);
+        reader.Read(terrain);
+        CHECK(reader.Changes.empty());
+    }
 }
 
 TEST_CASE("A reader that misses too many changed chunks is told to rebuild everything", "[terrain]")
@@ -324,7 +386,7 @@ TEST_CASE("A reader that misses too many changed chunks is told to rebuild every
     CHECK(terrain.GetChunkCount() == changedChunks);
     for (int32_t i = 0; i < terrain.GetChunkCount(); ++i)
     {
-        CHECK(terrain.GetChunkView(i).Get(CellCoord{ 0, 0, 0 }) == Stone);
+        CHECK(terrain.GetChunkView(i).Get(CellCoord{ 0, 0, 0 }).Material == Stone);
     }
 }
 
@@ -492,6 +554,33 @@ TEST_CASE("The ground is the top of the highest solid cell of a column", "[terra
     CHECK_FALSE(terrain.FindGroundHeight(column, materials).has_value());
 }
 
+TEST_CASE("The ground is as high as the highest solid cell is filled", "[terrain]")
+{
+    constexpr uint8_t PartFill = 51;
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+    const ColumnCoord column{ 2, -1 };
+    const auto setCell = [&](int32_t z, MaterialId material, uint8_t fill) {
+        Enqueue(terrain, SetMaterialCommand{ CellCoord{ column.X, column.Y, z }, material, fill });
+        terrain.ApplyCommands();
+    };
+
+    // On a full cell, in the next chunk up
+    setCell(3, Stone, FullFill);
+    setCell(4, Sand, PartFill);
+    CHECK(terrain.FindGroundHeight(column, materials) == (4 + GetFillRatio(PartFill)) * TerrainSpace.CellSize);
+
+    // The smallest fill still counts, and a full cell reaches the bottom of the cell above
+    setCell(4, Sand, 1);
+    CHECK(terrain.FindGroundHeight(column, materials) == (4 + GetFillRatio(1)) * TerrainSpace.CellSize);
+    setCell(4, Sand, FullFill);
+    CHECK(terrain.FindGroundHeight(column, materials) == 5 * TerrainSpace.CellSize);
+
+    // A material that is not solid is not ground, however much it fills
+    setCell(5, Leaves, PartFill);
+    CHECK(terrain.FindGroundHeight(column, materials) == 5 * TerrainSpace.CellSize);
+}
+
 TEST_CASE("The ground can be at the smallest and largest cell coordinates", "[terrain]")
 {
     constexpr int32_t First = std::numeric_limits<int32_t>::min();
@@ -530,6 +619,14 @@ TEST_CASE("Trace finds the first filled cell and the cell before it", "[terrain]
         REQUIRE(hit.has_value());
         CHECK(hit->Cell == CellCoord{ 5, 0, 0 });
         CHECK(hit->CellBefore == hit->Cell);
+    }
+    SECTION("A partly filled cell is hit as a whole, also above its filled part")
+    {
+        Enqueue(terrain, SetMaterialCommand{ CellCoord{ 5, 0, 0 }, Stone, 1 });
+        terrain.ApplyCommands();
+        const std::optional<TerrainHit> hit = terrain.Trace(getCenter(-3, 0), getCenter(12, 0));
+        REQUIRE(hit.has_value());
+        CHECK(hit->Cell == CellCoord{ 5, 0, 0 });
     }
     SECTION("Nothing on the segment")
     {

@@ -25,10 +25,11 @@
 //   uint64   GridSpace::CellSize, as the bits of a double
 //   uint32   GridSpace::ChunkShift
 //   uint32   The number of chunks
-//   Each chunk, in the order of IsBefore. Chunks with only EmptyMaterialId are left out:
+//   Each chunk, in the order of IsBefore. Chunks with only empty cells are left out:
 //     int32    X, Y and Z of its coordinate
-//     Runs of cells with the same material, until all cells of the chunk are covered (in the order of core::LocalToIndex):
+//     Runs of the same cells, until all cells of the chunk are covered (in the order of core::LocalToIndex):
 //       uint16   The material
+//       uint8    The fill
 //       uint32   The number of cells, more than 0
 
 namespace fudo::terrain
@@ -39,7 +40,7 @@ namespace
 constexpr uint32_t Magic = 0x54445546;
 
 /** Increase it with every change of the format, so data in another format is rejected instead of read wrongly. */
-constexpr uint32_t FormatVersion = 1;
+constexpr uint32_t FormatVersion = 2;
 
 /**
  * @class ByteWriter
@@ -133,10 +134,10 @@ std::vector<core::ChunkCoord> GetStoredChunks(const Terrain& terrain)
     std::vector<core::ChunkCoord> chunks;
     for (int32_t i = 0; i < terrain.GetChunkCount(); ++i)
     {
-        const core::ChunkView<core::MaterialId> view = terrain.GetChunkView(i);
-        const std::span<const core::MaterialId> cells = view.GetData();
+        const core::ChunkView<TerrainCell> view = terrain.GetChunkView(i);
+        const std::span<const TerrainCell> cells = view.GetData();
         // A chunk stays in the terrain after everything in it was dug away, but a missing chunk reads the same
-        if (std::ranges::any_of(cells, [](core::MaterialId material) { return material != core::EmptyMaterialId; }))
+        if (std::ranges::any_of(cells, [](const TerrainCell& cell) { return cell != TerrainCell{}; }))
         {
             chunks.push_back(view.GetCoord());
         }
@@ -145,12 +146,13 @@ std::vector<core::ChunkCoord> GetStoredChunks(const Terrain& terrain)
     return chunks;
 }
 
-void WriteRuns(ByteWriter& writer, std::span<const core::MaterialId> cells)
+void WriteRuns(ByteWriter& writer, std::span<const TerrainCell> cells)
 {
     for (auto runBegin = cells.begin(); runBegin != cells.end();)
     {
-        const auto runEnd = std::find_if(runBegin, cells.end(), [&](core::MaterialId material) { return material != *runBegin; });
-        writer.Write(*runBegin);
+        const auto runEnd = std::find_if(runBegin, cells.end(), [&](const TerrainCell& cell) { return cell != *runBegin; });
+        writer.Write(runBegin->Material);
+        writer.Write(runBegin->Fill);
         writer.Write(static_cast<uint32_t>(runEnd - runBegin));
         runBegin = runEnd;
     }
@@ -173,11 +175,12 @@ void WriteTerrain(ByteWriter& writer, const Terrain& terrain)
     }
 }
 
-core::ValidationResult ReadRuns(ByteReader& reader, const core::MaterialRegistry& materials, std::span<core::MaterialId> cells)
+core::ValidationResult ReadRuns(ByteReader& reader, const core::MaterialRegistry& materials, std::span<TerrainCell> cells)
 {
     while (!cells.empty())
     {
         const core::MaterialId material = reader.Read<core::MaterialId>();
+        const uint8_t fill = reader.Read<uint8_t>();
         const uint32_t count = reader.Read<uint32_t>();
         if (reader.HasReadPastEnd())
         {
@@ -191,7 +194,12 @@ core::ValidationResult ReadRuns(ByteReader& reader, const core::MaterialRegistry
         {
             return core::MakeError(core::ErrorCode::InvalidData, "the terrain data has a material that is not registered");
         }
-        std::ranges::fill(cells.first(count), material);
+        const TerrainCell cell{ material, fill };
+        if (!IsValid(cell))
+        {
+            return core::MakeError(core::ErrorCode::InvalidData, "the terrain data has a cell that is empty with a fill, or filled with nothing");
+        }
+        std::ranges::fill(cells.first(count), cell);
         cells = cells.subspan(count);
     }
     return core::MakeSuccess();

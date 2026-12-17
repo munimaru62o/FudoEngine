@@ -117,14 +117,14 @@ std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column,
     for (const int32_t chunkZ : chunkZs->second)
     {
         const core::ChunkCoord coord{ chunk.X, chunk.Y, chunkZ };
-        const std::span<const core::MaterialId> cells = Cells.FindChunkData(coord);
+        const std::span<const TerrainCell> cells = Cells.FindChunkData(coord);
         for (int32_t z = core::GetChunkSizeInCells(space) - 1; z >= 0; --z)
         {
-            const core::MaterialId material = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.X, local.Y, z }))];
-            if (materials.Get(material).IsSolid)
+            const TerrainCell& cell = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.X, local.Y, z }))];
+            if (materials.Get(cell.Material).IsSolid)
             {
-                // In double, since the cell above the highest one does not fit in int32_t
-                return (static_cast<double>(core::ChunkToCell(space, coord).Z) + z + 1.0) * space.CellSize;
+                // In double, since the top of the highest cell does not fit in int32_t
+                return (static_cast<double>(core::ChunkToCell(space, coord).Z) + z + GetFillRatio(cell.Fill)) * space.CellSize;
             }
         }
     }
@@ -147,40 +147,42 @@ std::optional<TerrainHit> Terrain::Trace(const core::WorldPos& from, const core:
     return traversed.HasError() ? std::nullopt : hit;
 }
 
-std::span<core::MaterialId> Terrain::CreateChunk(const core::ChunkCoord& chunk)
+std::span<TerrainCell> Terrain::CreateChunk(const core::ChunkCoord& chunk)
 {
     std::vector<int32_t>& chunkZs = ChunkZsByColumn[core::ColumnChunkCoord{ chunk.X, chunk.Y }];
     chunkZs.insert(std::lower_bound(chunkZs.begin(), chunkZs.end(), chunk.Z, std::greater<>{}), chunk.Z);
-    return Cells.CreateChunk(chunk, core::EmptyMaterialId);
+    return Cells.CreateChunk(chunk, TerrainCell{});
 }
 
 void Terrain::Apply(const SetMaterialCommand& command)
 {
+    const TerrainCell value = MakeTerrainCell(command.Material, command.Fill);
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord chunk = core::CellToChunk(space, command.Cell);
-    std::span<core::MaterialId> cells = Cells.FindChunkData(chunk);
+    std::span<TerrainCell> cells = Cells.FindChunkData(chunk);
     if (cells.empty())
     {
-        // A missing chunk is all EmptyMaterialId, so setting EmptyMaterialId changes nothing
-        if (command.Material == core::EmptyMaterialId)
+        // A missing chunk is all empty, so emptying a cell changes nothing
+        if (value == TerrainCell{})
         {
             return;
         }
         cells = CreateChunk(chunk);
     }
 
-    core::MaterialId& target = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellToLocal(space, command.Cell)))];
-    if (target == command.Material)
+    TerrainCell& target = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellToLocal(space, command.Cell)))];
+    if (target == value)
     {
         return;
     }
-    target = command.Material;
+    target = value;
     NoteChanged(chunk);
 }
 
 void Terrain::Apply(const FillBoxCommand& command)
 {
     FUDO_ASSERT_MSG(!core::IsEmpty(command.Box), "Enqueue rejects empty boxes");
+    const TerrainCell value = MakeTerrainCell(command.Material, command.Fill);
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord firstChunk = core::CellToChunk(space, command.Box.Min);
     const core::ChunkCoord lastChunk = core::CellToChunk(space, command.Box.Max);
@@ -196,19 +198,20 @@ void Terrain::Apply(const FillBoxCommand& command)
                     static_cast<int32_t>(y),
                     static_cast<int32_t>(z),
                 };
-                FillChunk(chunk, command.Box, command.Material);
+                FillChunk(chunk, command.Box, value);
             }
         }
     }
 }
 
-void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, core::MaterialId material)
+void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, const TerrainCell& value)
 {
-    std::span<core::MaterialId> cells = Cells.FindChunkData(chunk);
+    FUDO_ASSERT_MSG(IsValid(value), "the cells of the terrain must stay valid");
+    std::span<TerrainCell> cells = Cells.FindChunkData(chunk);
     if (cells.empty())
     {
-        // A missing chunk is all EmptyMaterialId, so digging it changes nothing
-        if (material == core::EmptyMaterialId)
+        // A missing chunk is all empty, so digging it changes nothing
+        if (value == TerrainCell{})
         {
             return;
         }
@@ -231,9 +234,9 @@ void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box,
             std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ xs.First, y, z }));
             for (int32_t x = xs.First; x <= xs.Last; ++x, ++index)
             {
-                if (cells[index] != material)
+                if (cells[index] != value)
                 {
-                    cells[index] = material;
+                    cells[index] = value;
                     hasChanged = true;
                 }
             }

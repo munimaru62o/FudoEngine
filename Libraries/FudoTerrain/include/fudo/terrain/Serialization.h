@@ -15,7 +15,7 @@
 // Reading and writing files is up to the host.
 //
 // Only the cells are stored: no queued edits and no revisions.
-// Terrains with the same material in every cell give the same bytes, whatever edits made them.
+// Terrains with the same cells (material and fill) give the same bytes, whatever edits made them.
 
 namespace fudo::terrain
 {
@@ -40,11 +40,12 @@ FUDO_TERRAIN_API void Serialize(const Terrain& terrain, std::span<std::byte> dat
  * To a reader of its changes, every chunk that was stored has changed.
  *
  * Fails with ErrorCode::InvalidArgument if desc fails Validate, or with ErrorCode::InvalidData if data is damaged,
- * was written with another version of the format or another core::GridSpace, or has a material that is not registered.
+ * was written with another version of the format or another core::GridSpace, has a material that is not registered,
+ * or has a cell that is not valid (IsValid in TerrainCell.h).
  *
  * @param materials Every material in data must be registered in it.
  * @note The memory depends on the number of chunks that were stored, and not on the size of data:
- *       a chunk of one material takes only a few bytes in data.
+ *       a chunk of one kind of cell takes only a few bytes in data.
  */
 [[nodiscard]] core::Result<Terrain> Deserialize(const TerrainDesc& desc, const core::MaterialRegistry& materials, std::span<const std::byte> data);
 } // namespace fudo::terrain
