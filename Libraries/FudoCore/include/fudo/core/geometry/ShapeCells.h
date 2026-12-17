@@ -22,7 +22,8 @@
 namespace fudo::core
 {
 // Turns shapes (e.g. the collision of a host's scene) into the cells they cover.
-// The cells are given as boxes, so they can be used as they are to fill a grid.
+// The cells are given as columns, each with the height of the shape's top in its highest cell,
+// so a grid can be filled with them and tell how much of the highest cell is filled.
 
 /**
  * @struct ConvexShape
@@ -58,24 +59,28 @@ struct CapsuleShape
 
 /**
  * @enum ShapeCoverage
- * @brief Which cells count as covered by a shape.
+ * @brief Which columns of cells count as covered by a shape, seen from above.
+ *
+ * Along a column, the cells are always the ones the shape reaches into (see ForEachCellColumnInShape),
+ * so the coverage only decides the columns.
  */
 enum class ShapeCoverage : uint8_t
 {
     /**
-     * The cells whose centers are in the shape.
+     * The columns whose centers are in the shape, seen from above.
      * The closest to the real size, but a shape thinner than a cell can have holes or no cells at all.
      */
     CellCenters,
 
     /**
-     * Every cell that the shape reaches into, so even a thin wall has no holes.
-     * The shape becomes up to one cell larger on each side.
+     * Every column that the shape reaches into, so even a thin wall has no holes.
+     * The shape becomes up to one cell larger on each side, but not higher or lower.
      *
      * Reaching in by less than 1/1024 of a cell does not count,
      * so a shape that ends at a cell boundary does not cover the cells behind it because of rounding errors.
      *
-     * @note Near slanted edges and round parts, it can include cells that the shape only comes close to.
+     * @note Near slanted edges and round parts, it can include columns that the shape only comes close to,
+     *       and their top can be up to about one cell too high (see ForEachCellColumnInShape).
      */
     TouchedCells,
 };
@@ -170,35 +175,47 @@ struct ShapePlane
 {
     WorldPos Normal;
     double Distance = 0.0;
+
+    /** How far the plane moves outward when the shape is grown by the reach of the cells. */
+    double Reach = 0.0;
 };
 
 /**
- * @struct ConvexRows
- * @brief A ConvexShape grown by the reach of the cells, to cut with rows of cells.
+ * @struct ConvexColumns
+ * @brief A ConvexShape, to cut with columns of cells.
  */
-struct ConvexRows
+struct ConvexColumns
 {
+    /** Grown by the reach of the cells along X and Y. */
     ShapeBounds Bounds;
     std::vector<ShapePlane> Planes;
 
-    /** The part of the row along X at y and z that is in the shape. */
-    [[nodiscard]] Interval GetRow(double y, double z) const
+    /** The part of the column along Z at x and y that is in the shape. */
+    [[nodiscard]] Interval GetColumn(double x, double y) const { return GetColumn(x, y, 0.0); }
+
+    /** The same in the shape grown by the reach of the cells, seen from above. */
+    [[nodiscard]] Interval GetGrownColumn(double x, double y) const { return GetColumn(x, y, 1.0); }
+
+  private:
+    [[nodiscard]] Interval GetColumn(double x, double y, double reachScale) const
     {
-        Interval row = Bounds.X;
+        Interval column = Bounds.Z;
         for (const ShapePlane& plane : Planes)
         {
-            row = Intersect(row, SolveAtMost(plane.Normal.X, plane.Distance - plane.Normal.Y * y - plane.Normal.Z * z));
+            const double distance = plane.Distance + plane.Reach * reachScale;
+            column = Intersect(column, SolveAtMost(plane.Normal.Z, distance - plane.Normal.X * x - plane.Normal.Y * y));
         }
-        return row;
+        return column;
     }
 };
 
 /**
- * @struct CapsuleRows
- * @brief A CapsuleShape grown by the reach of the cells, to cut with rows of cells.
+ * @struct CapsuleColumns
+ * @brief A CapsuleShape, to cut with columns of cells.
  */
-struct CapsuleRows
+struct CapsuleColumns
 {
+    /** Grown by the reach of the cells along X and Y. */
     ShapeBounds Bounds;
     WorldPos Start;
     WorldPos End;
@@ -208,79 +225,90 @@ struct CapsuleRows
     double Length = 0.0;
     double Radius = 0.0;
 
-    /** The part of the row along X at y and z that is in the shape. */
-    [[nodiscard]] Interval GetRow(double y, double z) const
+    /**
+     * The radius of the shape grown by the reach of the cells, seen from above: by the distance to a corner of a column's square.
+     * It grows the shape up and down too, which Bounds.Z limits to the height of the shape.
+     */
+    double GrownRadius = 0.0;
+
+    /** The part of the column along Z at x and y that is in the shape. */
+    [[nodiscard]] Interval GetColumn(double x, double y) const { return GetColumn(x, y, Radius); }
+
+    /** The same in the shape grown by the reach of the cells, seen from above. */
+    [[nodiscard]] Interval GetGrownColumn(double x, double y) const { return GetColumn(x, y, GrownRadius); }
+
+  private:
+    [[nodiscard]] Interval GetColumn(double x, double y, double radius) const
     {
         if (Length <= 0.0)
         {
             // A sphere: both ends are the same
-            return Intersect(Bounds.X, GetSphereRow(Start, y, z));
+            return Intersect(Bounds.Z, GetSphereColumn(Start, radius, x, y));
         }
-        // The row can leave through the round ends or the side between them.
+        // The column can leave through the round ends or the side between them.
         // A capsule is convex, so the interval around the parts in each is exactly the part in the capsule
-        const Interval ends = Enclose(GetSphereRow(Start, y, z), GetSphereRow(End, y, z));
-        return Intersect(Bounds.X, Enclose(ends, GetSideRow(y, z)));
+        const Interval ends = Enclose(GetSphereColumn(Start, radius, x, y), GetSphereColumn(End, radius, x, y));
+        return Intersect(Bounds.Z, Enclose(ends, GetSideColumn(radius, x, y)));
     }
 
-  private:
-    [[nodiscard]] Interval GetSphereRow(const WorldPos& center, double y, double z) const
+    [[nodiscard]] static Interval GetSphereColumn(const WorldPos& center, double radius, double x, double y)
     {
+        const double dx = x - center.X;
         const double dy = y - center.Y;
-        const double dz = z - center.Z;
-        const double squaredHalfRow = Radius * Radius - dy * dy - dz * dz;
-        if (squaredHalfRow < 0.0)
+        const double squaredHalfColumn = radius * radius - dx * dx - dy * dy;
+        if (squaredHalfColumn < 0.0)
         {
             return EmptyInterval;
         }
-        const double halfRow = std::sqrt(squaredHalfRow);
-        return Interval{ center.X - halfRow, center.X + halfRow };
+        const double halfColumn = std::sqrt(squaredHalfColumn);
+        return Interval{ center.Z - halfColumn, center.Z + halfColumn };
     }
 
     /** The part in the cylinder between the planes through Start and End, which must not be the same. */
-    [[nodiscard]] Interval GetSideRow(double y, double z) const
+    [[nodiscard]] Interval GetSideColumn(double radius, double x, double y) const
     {
-        // Positions on the row are counted from Start, so a row position x is `along + Direction.X * x` along the axis
+        // Positions on the column are counted from Start, so a column position z is `along + Direction.Z * z` along the axis
+        const double dx = x - Start.X;
         const double dy = y - Start.Y;
-        const double dz = z - Start.Z;
-        const double along = Direction.Y * dy + Direction.Z * dz;
+        const double along = Direction.X * dx + Direction.Y * dy;
 
-        // How fast a point that moves along the row gets away from the axis. 0 if they are parallel
-        const double slope = std::sqrt(Direction.Y * Direction.Y + Direction.Z * Direction.Z);
+        // How fast a point that moves along the column gets away from the axis. 0 if they are parallel
+        const double slope = std::sqrt(Direction.X * Direction.X + Direction.Y * Direction.Y);
         Interval cylinder;
         if (slope == 0.0)
         {
-            cylinder = dy * dy + dz * dz <= Radius * Radius ? Interval{} : EmptyInterval;
+            cylinder = dx * dx + dy * dy <= radius * radius ? Interval{} : EmptyInterval;
         }
         else
         {
-            // The row is in the cylinder for the same length on both sides of the point where it is closest to the axis.
+            // The column is in the cylinder for the same length on both sides of the point where it is closest to the axis.
             // Solving a quadratic equation for the ends would be shorter,
             // but its large squares cancel out in a long capsule, and the radius gets lost in their rounding errors
-            const double closestDistance = (dz * Direction.Y - dy * Direction.Z) / slope;
-            const double squaredHalfChord = Radius * Radius - closestDistance * closestDistance;
+            const double closestDistance = (dy * Direction.X - dx * Direction.Y) / slope;
+            const double squaredHalfChord = radius * radius - closestDistance * closestDistance;
             if (squaredHalfChord < 0.0)
             {
                 return EmptyInterval;
             }
-            const double closest = Direction.X * along / (slope * slope);
-            const double halfRow = std::sqrt(squaredHalfChord) / slope;
-            cylinder = Interval{ closest - halfRow, closest + halfRow };
+            const double closest = Direction.Z * along / (slope * slope);
+            const double halfColumn = std::sqrt(squaredHalfChord) / slope;
+            cylinder = Interval{ closest - halfColumn, closest + halfColumn };
         }
-        const Interval betweenEnds = Intersect(SolveAtMost(-Direction.X, along), SolveAtMost(Direction.X, Length - along));
+        const Interval betweenEnds = Intersect(SolveAtMost(-Direction.Z, along), SolveAtMost(Direction.Z, Length - along));
         const Interval side = Intersect(cylinder, betweenEnds);
-        return IsEmpty(side) ? EmptyInterval : Interval{ Start.X + side.Min, Start.X + side.Max };
+        return IsEmpty(side) ? EmptyInterval : Interval{ Start.Z + side.Min, Start.Z + side.Max };
     }
 };
 
-[[nodiscard]] inline Result<ConvexRows> MakeRows(const ConvexShape& shape, double reach)
+[[nodiscard]] inline Result<ConvexColumns> MakeColumns(const ConvexShape& shape, double reach)
 {
     if (shape.Vertices.empty() || shape.Triangles.size() % 3 != 0)
     {
         return MakeError(ErrorCode::InvalidArgument, "the convex shape needs vertices, and three indices for each triangle");
     }
 
-    ConvexRows rows;
-    rows.Bounds = ShapeBounds{ EmptyInterval, EmptyInterval, EmptyInterval };
+    ConvexColumns columns;
+    columns.Bounds = ShapeBounds{ EmptyInterval, EmptyInterval, EmptyInterval };
     WorldPos center;
     for (const WorldPos& vertex : shape.Vertices)
     {
@@ -288,21 +316,24 @@ struct CapsuleRows
         {
             return MakeError(ErrorCode::OutOfRange, "a vertex of the convex shape is outside MaxShapeCoordinate");
         }
-        rows.Bounds.X = Enclose(rows.Bounds.X, Interval{ vertex.X, vertex.X });
-        rows.Bounds.Y = Enclose(rows.Bounds.Y, Interval{ vertex.Y, vertex.Y });
-        rows.Bounds.Z = Enclose(rows.Bounds.Z, Interval{ vertex.Z, vertex.Z });
+        columns.Bounds.X = Enclose(columns.Bounds.X, Interval{ vertex.X, vertex.X });
+        columns.Bounds.Y = Enclose(columns.Bounds.Y, Interval{ vertex.Y, vertex.Y });
+        columns.Bounds.Z = Enclose(columns.Bounds.Z, Interval{ vertex.Z, vertex.Z });
         center = center + vertex;
     }
     const double vertexCount = static_cast<double>(shape.Vertices.size());
     center = WorldPos{ center.X / vertexCount, center.Y / vertexCount, center.Z / vertexCount };
 
-    const double size =
-        std::max({ rows.Bounds.X.Max - rows.Bounds.X.Min, rows.Bounds.Y.Max - rows.Bounds.Y.Min, rows.Bounds.Z.Max - rows.Bounds.Z.Min });
+    const double size = std::max({
+        columns.Bounds.X.Max - columns.Bounds.X.Min,
+        columns.Bounds.Y.Max - columns.Bounds.Y.Min,
+        columns.Bounds.Z.Max - columns.Bounds.Z.Min,
+    });
     // Relative to the size of the shape. Anything smaller cannot be told from a rounding error
     constexpr double MinRelativeArea = 1.0e-12;
     constexpr double MinRelativeThickness = 1.0e-9;
 
-    rows.Planes.reserve(shape.Triangles.size() / 3);
+    columns.Planes.reserve(shape.Triangles.size() / 3);
     for (std::size_t i = 0; i < shape.Triangles.size(); i += 3)
     {
         WorldPos corners[3];
@@ -335,23 +366,23 @@ struct CapsuleRows
         {
             return MakeError(ErrorCode::InvalidArgument, "the convex shape is flat, or a triangle goes through its middle");
         }
-        // Moved outward by as far as a cell reaches toward the plane
-        const double cellReach = reach * (std::abs(normal.X) + std::abs(normal.Y) + std::abs(normal.Z));
-        rows.Planes.push_back(ShapePlane{ normal, Dot(normal, corners[0]) + cellReach });
+        // As far as a column reaches toward the plane, seen from above
+        const double planeReach = reach * (std::abs(normal.X) + std::abs(normal.Y));
+        columns.Planes.push_back(ShapePlane{ normal, Dot(normal, corners[0]), planeReach });
     }
-    if (rows.Planes.empty())
+    if (columns.Planes.empty())
     {
         return MakeError(ErrorCode::InvalidArgument, "the convex shape has no triangle with an area");
     }
 
-    for (Interval* axis : { &rows.Bounds.X, &rows.Bounds.Y, &rows.Bounds.Z })
+    for (Interval* axis : { &columns.Bounds.X, &columns.Bounds.Y })
     {
         *axis = Interval{ axis->Min - reach, axis->Max + reach };
     }
-    return rows;
+    return columns;
 }
 
-[[nodiscard]] inline Result<CapsuleRows> MakeRows(const CapsuleShape& shape, double reach)
+[[nodiscard]] inline Result<CapsuleColumns> MakeColumns(const CapsuleShape& shape, double reach)
 {
     if (!IsInShapeRange(shape.Start) || !IsInShapeRange(shape.End))
     {
@@ -363,28 +394,29 @@ struct CapsuleRows
         return MakeError(ErrorCode::InvalidArgument, "the radius of the capsule must be more than 0, up to MaxShapeCoordinate");
     }
 
-    CapsuleRows rows;
-    rows.Start = shape.Start;
-    rows.End = shape.End;
+    CapsuleColumns columns;
+    columns.Start = shape.Start;
+    columns.End = shape.End;
     const WorldPos axis = shape.End - shape.Start;
     const double length = std::sqrt(Dot(axis, axis));
     if (length > 0.0)
     {
-        rows.Direction = WorldPos{ axis.X / length, axis.Y / length, axis.Z / length };
-        rows.Length = length;
+        columns.Direction = WorldPos{ axis.X / length, axis.Y / length, axis.Z / length };
+        columns.Length = length;
     }
-    // Grown by the distance to a corner of the cell, the farthest it reaches in any direction.
-    // That is too far along the axes, which the bounds correct
-    rows.Radius = shape.Radius + reach * std::sqrt(3.0);
+    columns.Radius = shape.Radius;
+    // The farthest a column reaches in any direction seen from above. That is too far along X and Y, which the bounds correct
+    columns.GrownRadius = shape.Radius + reach * std::sqrt(2.0);
 
-    const double margin = shape.Radius + reach;
-    const auto getBounds = [margin](double start, double end) { return Interval{ std::min(start, end) - margin, std::max(start, end) + margin }; };
-    rows.Bounds = ShapeBounds{
-        getBounds(shape.Start.X, shape.End.X),
-        getBounds(shape.Start.Y, shape.End.Y),
-        getBounds(shape.Start.Z, shape.End.Z),
+    const auto getBounds = [&shape](double start, double end, double margin) {
+        return Interval{ std::min(start, end) - shape.Radius - margin, std::max(start, end) + shape.Radius + margin };
     };
-    return rows;
+    columns.Bounds = ShapeBounds{
+        getBounds(shape.Start.X, shape.End.X, reach),
+        getBounds(shape.Start.Y, shape.End.Y, reach),
+        getBounds(shape.Start.Z, shape.End.Z, 0.0),
+    };
+    return columns;
 }
 
 /** The cells from firstCell to lastCell on one axis whose centers are in an interval. First is above Last if there are none. */
@@ -401,35 +433,57 @@ struct CapsuleRows
     return range;
 }
 
-template <class Shape, class Fn>
-[[nodiscard]] ValidationResult ForEachCellRow(const GridSpace& space, const Shape& shape, ShapeCoverage coverage, const CellBox& area, Fn& fn)
+/**
+ * Calls fn(column, top) for the cells of a column at x and y that a solid from `solid.Min` up to `solid.Max` reaches into,
+ * from area.Min.Z to area.Max.Z. Nothing if it reaches into none of them.
+ */
+template <class Fn>
+void AddColumn(const GridSpace& space, const CellBox& area, int32_t x, int32_t y, const Interval& solid, Fn& fn)
 {
-    const auto rows = MakeRows(shape, GetCellReach(space.CellSize, coverage));
-    if (rows.HasError())
+    // Every cell that the solid reaches into, by more than the part that TouchedCells ignores
+    const double reach = GetCellReach(space.CellSize, ShapeCoverage::TouchedCells);
+    const CellRange zs = GetCellsInInterval(Interval{ solid.Min - reach, solid.Max + reach }, area.Min.Z, area.Max.Z, space.CellSize);
+    if (zs.First > zs.Last)
     {
-        return Unexpected{ rows.GetError() };
+        return;
+    }
+    // A solid that goes on above the area fills its highest cell
+    const double top = std::min(solid.Max, (zs.Last + 1.0) * space.CellSize);
+    std::invoke(fn, CellBox{ CellCoord{ x, y, static_cast<int32_t>(zs.First) }, CellCoord{ x, y, static_cast<int32_t>(zs.Last) } }, top);
+}
+
+template <class Shape, class Fn>
+[[nodiscard]] ValidationResult ForEachCellColumn(const GridSpace& space, const Shape& shape, ShapeCoverage coverage, const CellBox& area, Fn& fn)
+{
+    const auto columns = MakeColumns(shape, GetCellReach(space.CellSize, coverage));
+    if (columns.HasError())
+    {
+        return Unexpected{ columns.GetError() };
     }
     if (core::IsEmpty(area))
     {
         return MakeSuccess();
     }
 
-    const CellRange ys = GetCellsInInterval(rows->Bounds.Y, area.Min.Y, area.Max.Y, space.CellSize);
-    const CellRange zs = GetCellsInInterval(rows->Bounds.Z, area.Min.Z, area.Max.Z, space.CellSize);
+    const CellRange xs = GetCellsInInterval(columns->Bounds.X, area.Min.X, area.Max.X, space.CellSize);
+    const CellRange ys = GetCellsInInterval(columns->Bounds.Y, area.Min.Y, area.Max.Y, space.CellSize);
     // The cells are counted in double, which is exact for them and can go one past int32_t
-    for (double z = zs.First; z <= zs.Last; z += 1.0)
+    for (double y = ys.First; y <= ys.Last; y += 1.0)
     {
-        for (double y = ys.First; y <= ys.Last; y += 1.0)
+        for (double x = xs.First; x <= xs.Last; x += 1.0)
         {
-            const Interval row = rows->GetRow((y + 0.5) * space.CellSize, (z + 0.5) * space.CellSize);
-            const CellRange xs = GetCellsInInterval(row, area.Min.X, area.Max.X, space.CellSize);
-            if (xs.First <= xs.Last)
+            // The shape at the center of the column, like the height of ground at its center, so a slope is not raised by the reach.
+            // Only a column that the shape just reaches into from the side (e.g. under a thin wall) takes the grown shape
+            const double centerX = (x + 0.5) * space.CellSize;
+            const double centerY = (y + 0.5) * space.CellSize;
+            Interval solid = columns->GetColumn(centerX, centerY);
+            if (IsEmpty(solid))
             {
-                const CellBox cells{
-                    CellCoord{ static_cast<int32_t>(xs.First), static_cast<int32_t>(y), static_cast<int32_t>(z) },
-                    CellCoord{ static_cast<int32_t>(xs.Last), static_cast<int32_t>(y), static_cast<int32_t>(z) },
-                };
-                std::invoke(fn, cells);
+                solid = columns->GetGrownColumn(centerX, centerY);
+            }
+            if (!IsEmpty(solid))
+            {
+                AddColumn(space, area, static_cast<int32_t>(x), static_cast<int32_t>(y), solid, fn);
             }
         }
     }
@@ -438,8 +492,13 @@ template <class Shape, class Fn>
 } // namespace detail
 
 /**
- * Calls fn for every row of cells along X that a shape covers, with the part of the shape outside `area` left out.
- * The rows come in the order of Z, then Y, and no cell is in two of them. There are none if the area is empty or the shape is outside it.
+ * Calls fn for every column of cells that a shape covers, with the part of the shape outside `area` left out.
+ * The columns come in the order of Y, then X, and no cell is in two of them. There are none if the area is empty or the shape is outside it.
+ *
+ * The coverage decides the columns (seen from above). Along a column, the cells are the ones the shape reaches into at its center,
+ * by more than 1/1024 of a cell: so a cell at the top or the bottom of the shape may be covered only partly.
+ * A column that the shape only reaches into with TouchedCells (its center is outside the shape)
+ * takes the shape grown by the coverage instead, which can be higher there (e.g. on the edge of a slope).
  *
  * Fails and does not call fn if the shape cannot be used:
  * with ErrorCode::OutOfRange if a position is beyond MaxShapeCoordinate (including NaN),
@@ -447,35 +506,37 @@ template <class Shape, class Fn>
  *
  * Usage:
  * @code
- * std::vector<CellBox> rows;
- * const auto addRow = [&rows](const CellBox& row) { rows.push_back(row); };
- * if (ForEachCellRowInShape(space, shape, ShapeCoverage::TouchedCells, area, addRow).HasError()) { ... }
+ * const auto fill = [&](const CellBox& column, double top) { ... };
+ * if (ForEachCellColumnInShape(space, shape, ShapeCoverage::TouchedCells, area, fill).HasError()) { ... }
  * @endcode
  *
  * @param space Must have passed Validate().
- * @param area  Limits the time too, which grows with the cells of the area that are in the box around the shape.
- * @param fn    Called as fn(const CellBox&), with a box that is one cell high along Y and Z.
+ * @param area  Limits the time too, which grows with the columns of the area that are in the box around the shape.
+ * @param fn    Called as fn(const CellBox& column, double top): a box that is one cell wide along X and Y,
+ *              and the height of the top of the shape in its highest cell (m), from the bottom to the top of that cell.
+ *              It is the top of that cell if the shape goes on above the area.
  */
 template <class Fn>
-    requires std::invocable<Fn&, const CellBox&>
-[[nodiscard]] ValidationResult ForEachCellRowInShape(
+    requires std::invocable<Fn&, const CellBox&, double>
+[[nodiscard]] ValidationResult ForEachCellColumnInShape(
     const GridSpace& space, const ConvexShape& shape, ShapeCoverage coverage, const CellBox& area, Fn&& fn)
 {
-    return detail::ForEachCellRow(space, shape, coverage, area, fn);
+    return detail::ForEachCellColumn(space, shape, coverage, area, fn);
 }
 
 /** The same for a capsule or a sphere. Fails with ErrorCode::InvalidArgument if its radius is not more than 0 too. */
 template <class Fn>
-    requires std::invocable<Fn&, const CellBox&>
-[[nodiscard]] ValidationResult ForEachCellRowInShape(
+    requires std::invocable<Fn&, const CellBox&, double>
+[[nodiscard]] ValidationResult ForEachCellColumnInShape(
     const GridSpace& space, const CapsuleShape& shape, ShapeCoverage coverage, const CellBox& area, Fn&& fn)
 {
-    return detail::ForEachCellRow(space, shape, coverage, area, fn);
+    return detail::ForEachCellColumn(space, shape, coverage, area, fn);
 }
 
 /**
  * Calls fn for every column of cells with ground in it, from the bottom of `area` up to the height of the ground.
- * The highest cell is the last one whose center is not above the ground. Ground above the area fills its column to the top.
+ * The highest cell is the one the ground reaches into, by more than 1/1024 of a cell, so it may be covered only partly.
+ * Ground above the area fills its column to the top.
  *
  * It is for ground that is only known as heights (e.g. a landscape), with nothing below it taken into account.
  * The columns come in the order of the heights.
@@ -485,10 +546,10 @@ template <class Fn>
  * @param space   Must have passed Validate().
  * @param heights The height of the ground at the center of each column (m), with X changing fastest, then Y.
  *                NoGroundHeight for a column without ground. NaN is a bug and is caught by FUDO_ASSERT.
- * @param fn      Called as fn(const CellBox&), with a box that is one cell wide along X and Y.
+ * @param fn      Called like the fn of ForEachCellColumnInShape, with the height of the ground as the top.
  */
 template <class Fn>
-    requires std::invocable<Fn&, const CellBox&>
+    requires std::invocable<Fn&, const CellBox&, double>
 [[nodiscard]] ValidationResult ForEachCellColumnInGround(const GridSpace& space, const CellBox& area, std::span<const double> heights, Fn&& fn)
 {
     // The count of an empty area is 0. Otherwise it is at most 2^64, so it is compared by dividing
@@ -504,15 +565,9 @@ template <class Fn>
     for (std::size_t i = 0; i < heights.size(); ++i)
     {
         FUDO_ASSERT_MSG(!std::isnan(heights[i]), "a column without ground must have NoGroundHeight");
-        const detail::Interval ground{ -std::numeric_limits<double>::infinity(), heights[i] };
-        const detail::CellRange zs = detail::GetCellsInInterval(ground, area.Min.Z, area.Max.Z, space.CellSize);
-        if (zs.First > zs.Last)
-        {
-            continue;
-        }
         const int32_t x = static_cast<int32_t>(area.Min.X + static_cast<int64_t>(i % sizeX));
         const int32_t y = static_cast<int32_t>(area.Min.Y + static_cast<int64_t>(i / sizeX));
-        std::invoke(fn, CellBox{ CellCoord{ x, y, static_cast<int32_t>(zs.First) }, CellCoord{ x, y, static_cast<int32_t>(zs.Last) } });
+        detail::AddColumn(space, area, x, y, detail::Interval{ -std::numeric_limits<double>::infinity(), heights[i] }, fn);
     }
     return MakeSuccess();
 }

@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -39,6 +40,7 @@ using fudo::terrain::EditCommand;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::FullFill;
 using fudo::terrain::GetFillRatio;
+using fudo::terrain::MakeFill;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::Terrain;
 using fudo::terrain::TerrainCell;
@@ -647,10 +649,15 @@ TEST_CASE("The terrain can be filled with the cells of a shape", "[terrain]")
     constexpr CellBox Area{ CellCoord{ -4, -4, 0 }, CellCoord{ 3, 3, 15 } };
     const std::vector<double> groundHeights(64, 1.0);
     Terrain terrain = MakeTerrain();
-    const auto fill = [&terrain](const CellBox& cells) { Enqueue(terrain, FillBoxCommand{ cells, Stone }); };
+    // The highest cell of a column is filled up to the top. The shapes do not overlap, so the cells need no merging
+    const auto fill = [&terrain](const CellBox& column, double top) {
+        const double highestBottom = fudo::core::CellToWorld(TerrainSpace, column.Max).Z;
+        Enqueue(terrain, FillBoxCommand{ column, Stone });
+        Enqueue(terrain, SetMaterialCommand{ column.Max, Stone, MakeFill((top - highestBottom) / TerrainSpace.CellSize) });
+    };
 
     REQUIRE(ForEachCellColumnInGround(TerrainSpace, Area, groundHeights, fill).IsSuccess());
-    REQUIRE(ForEachCellRowInShape(TerrainSpace, Beam, fudo::core::ShapeCoverage::CellCenters, Area, fill).IsSuccess());
+    REQUIRE(ForEachCellColumnInShape(TerrainSpace, Beam, fudo::core::ShapeCoverage::CellCenters, Area, fill).IsSuccess());
     terrain.ApplyCommands();
 
     // The space between the ground and the beam stays empty
@@ -663,6 +670,10 @@ TEST_CASE("The terrain can be filled with the cells of a shape", "[terrain]")
         CHECK(terrain.GetMaterial(CellCoord{ x, 0, 6 }) == Stone);
         CHECK(terrain.GetMaterial(CellCoord{ x, 0, 7 }) == EmptyMaterialId);
     }
-    CHECK(terrain.FindGroundHeight(ColumnCoord{ 0, 0 }, MakeMaterials()) == 3.5);
+    // The top of the beam at the center of the column (0.25 m from its axis), in the cell from 3.0 m
+    const double beamTop = 3.0 + std::sqrt(Beam.Radius * Beam.Radius - 0.25 * 0.25);
+    const uint8_t beamFill = MakeFill((beamTop - 3.0) / TerrainSpace.CellSize);
+    CHECK(beamFill < FullFill);
+    CHECK(terrain.FindGroundHeight(ColumnCoord{ 0, 0 }, MakeMaterials()) == (6 + GetFillRatio(beamFill)) * TerrainSpace.CellSize);
     CHECK(terrain.FindGroundHeight(ColumnCoord{ 0, 3 }, MakeMaterials()) == 1.0);
 }

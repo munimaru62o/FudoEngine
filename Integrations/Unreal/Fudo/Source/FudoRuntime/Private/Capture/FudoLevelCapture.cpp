@@ -17,6 +17,7 @@
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/terrain/TerrainCell.h"
 
 namespace
 {
@@ -76,14 +77,41 @@ int32 Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, 
         }
 
         // --- Capture ---
+        // Where shapes overlap, a cell keeps the highest fill they give it.
+        // The partly filled cells are edited first and the fully filled ones after them, so a fully filled cell is never lowered,
+        // and the highest partial fill of each cell is found before it is edited
         const double startSeconds = FPlatformTime::Seconds();
-        int64 editCount = 0;
-        const auto fill = [&world, &material, &editCount](const fudo::core::CellBox& filledCells) {
-            // Cannot fail, since the material is registered and the box is not empty
-            verify(!world.Enqueue(fudo::terrain::FillBoxCommand{ filledCells, *material }).HasError());
-            ++editCount;
+        TMap<FIntVector, uint8> partFills;
+        TArray<fudo::core::CellBox> fullColumns;
+        const auto addColumn = [&space, &partFills, &fullColumns](const fudo::core::CellBox& column, double top) {
+            const double highestBottom = fudo::core::CellToWorld(space, column.Max).Z;
+            const uint8 fill = fudo::terrain::MakeFill((top - highestBottom) / space.CellSize);
+            fudo::core::CellBox full = column;
+            if (fill < fudo::terrain::FullFill)
+            {
+                uint8& partFill = partFills.FindOrAdd(FudoConversion::FromFudoCell(column.Max), 0);
+                partFill = FMath::Max(partFill, fill);
+                if (column.Min.Z == column.Max.Z)
+                {
+                    return;
+                }
+                --full.Max.Z;
+            }
+            fullColumns.Add(full);
         };
-        const int32 componentCount = FudoCollisionCapture::ForEachCellBox(level, space, *cells, fill);
+        const int32 componentCount = FudoCollisionCapture::ForEachCellColumn(level, space, *cells, addColumn);
+
+        // Cannot fail, since the material is registered and the boxes are not empty
+        for (const TPair<FIntVector, uint8>& partFill : partFills)
+        {
+            verify(
+                !world.Enqueue(fudo::terrain::SetMaterialCommand{ FudoConversion::ToFudoCell(partFill.Key), *material, partFill.Value }).HasError());
+        }
+        for (const fudo::core::CellBox& full : fullColumns)
+        {
+            verify(!world.Enqueue(fudo::terrain::FillBoxCommand{ full, *material }).HasError());
+        }
+        const int64 editCount = int64{ partFills.Num() } + fullColumns.Num();
         UE_LOG(LogFudo,
             Log,
             TEXT("%s: captured %d components as %lld terrain edits in %.1f ms"),

@@ -11,6 +11,8 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <tuple>
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
@@ -104,29 +106,106 @@ std::vector<WorldPos> MakeCorners(const WorldPos& center, const WorldPos& halfSi
     return corners;
 }
 
-/** The cells of the rows, in their order. Also checks that each row is a row inside the area. */
-template <class Shape>
-std::vector<CellCoord> CellsInShape(const Shape& shape, ShapeCoverage coverage, const CellBox& area = Area)
+/** The part of the ignored overlap of a cell (see ShapeCoverage::TouchedCells). */
+constexpr double IgnoredOverlap = Space.CellSize / 1024.0;
+
+/**
+ * @struct Column
+ * @brief A column given by ForEachCellColumnInShape or ForEachCellColumnInGround.
+ */
+struct Column
 {
-    std::vector<CellCoord> cells;
-    const ValidationResult result = ForEachCellRowInShape(Space, shape, coverage, area, [&](const CellBox& row) {
-        REQUIRE(row.Min.Y == row.Max.Y);
-        REQUIRE(row.Min.Z == row.Max.Z);
-        REQUIRE(row.Min.X <= row.Max.X);
-        REQUIRE((row.Min.X >= area.Min.X && row.Max.X <= area.Max.X));
-        REQUIRE((row.Min.Y >= area.Min.Y && row.Max.Y <= area.Max.Y));
-        REQUIRE((row.Min.Z >= area.Min.Z && row.Max.Z <= area.Max.Z));
-        // int64_t, since the last cell can be the largest int32_t
-        for (int64_t x = row.Min.X; x <= row.Max.X; ++x)
-        {
-            cells.push_back(CellCoord{ static_cast<int32_t>(x), row.Min.Y, row.Min.Z });
-        }
+    CellBox Cells;
+    double Top = 0.0;
+};
+
+/** The columns, in their order. Also checks that each column is a column inside the area, with its top in its highest cell. */
+template <class Visit>
+std::vector<Column> GetColumns(const CellBox& area, Visit visit)
+{
+    std::vector<Column> columns;
+    const ValidationResult result = visit([&](const CellBox& cells, double top) {
+        REQUIRE(cells.Min.X == cells.Max.X);
+        REQUIRE(cells.Min.Y == cells.Max.Y);
+        REQUIRE(cells.Min.Z <= cells.Max.Z);
+        REQUIRE((cells.Min.X >= area.Min.X && cells.Max.X <= area.Max.X));
+        REQUIRE((cells.Min.Y >= area.Min.Y && cells.Max.Y <= area.Max.Y));
+        REQUIRE((cells.Min.Z >= area.Min.Z && cells.Max.Z <= area.Max.Z));
+        const double highestBottom = CellToWorld(Space, cells.Max).Z;
+        REQUIRE(top >= highestBottom);
+        REQUIRE(top <= highestBottom + Space.CellSize);
+        columns.push_back(Column{ cells, top });
     });
     REQUIRE(result.IsSuccess());
+    return columns;
+}
+
+template <class Shape>
+std::vector<Column> ColumnsInShape(const Shape& shape, ShapeCoverage coverage, const CellBox& area = Area)
+{
+    return GetColumns(area, [&](const auto& fn) { return ForEachCellColumnInShape(Space, shape, coverage, area, fn); });
+}
+
+/** The cells of columns, in the order of Z, then Y, then X. */
+std::vector<CellCoord> CellsOfColumns(const std::vector<Column>& columns)
+{
+    std::vector<CellCoord> cells;
+    for (const Column& column : columns)
+    {
+        // int64_t, since the last cell can be the largest int32_t
+        for (int64_t z = column.Cells.Min.Z; z <= column.Cells.Max.Z; ++z)
+        {
+            cells.push_back(CellCoord{ column.Cells.Min.X, column.Cells.Min.Y, static_cast<int32_t>(z) });
+        }
+    }
+    std::sort(cells.begin(), cells.end(), [](const CellCoord& a, const CellCoord& b) { return std::tie(a.Z, a.Y, a.X) < std::tie(b.Z, b.Y, b.X); });
     return cells;
 }
 
-/** The cells of the area that the test is true for, in the order of the rows. */
+template <class Shape>
+std::vector<CellCoord> CellsInShape(const Shape& shape, ShapeCoverage coverage, const CellBox& area = Area)
+{
+    return CellsOfColumns(ColumnsInShape(shape, coverage, area));
+}
+
+/**
+ * @struct Solid
+ * @brief The part of a column that is in a shape (m).
+ */
+struct Solid
+{
+    double Min = 0.0;
+    double Max = 0.0;
+};
+
+/**
+ * The cells of the area whose columns have a solid at their centers, and that the solid reaches into (as the shape functions take them),
+ * in the order of Z, then Y, then X.
+ */
+std::vector<CellCoord> CellsOfSolids(const std::function<std::optional<Solid>(double x, double y)>& getSolid)
+{
+    std::vector<CellCoord> cells;
+    for (int32_t z = Area.Min.Z; z <= Area.Max.Z; ++z)
+    {
+        for (int32_t y = Area.Min.Y; y <= Area.Max.Y; ++y)
+        {
+            for (int32_t x = Area.Min.X; x <= Area.Max.X; ++x)
+            {
+                const CellCoord cell{ x, y, z };
+                const WorldPos center = CellToWorldCenter(Space, cell);
+                const std::optional<Solid> solid = getSolid(center.X, center.Y);
+                const double bottom = CellToWorld(Space, cell).Z;
+                if (solid.has_value() && solid->Max > bottom + IgnoredOverlap && solid->Min < bottom + Space.CellSize - IgnoredOverlap)
+                {
+                    cells.push_back(cell);
+                }
+            }
+        }
+    }
+    return cells;
+}
+
+/** The cells of the area that the test is true for, in the order of Z, then Y, then X. */
 std::vector<CellCoord> CellsWhere(const std::function<bool(const WorldPos& center)>& test)
 {
     std::vector<CellCoord> cells;
@@ -170,24 +249,111 @@ double DistanceToSegment(const WorldPos& pos, const WorldPos& start, const World
     return Distance(pos, start + WorldPos{ axis.X * t, axis.Y * t, axis.Z * t });
 }
 
+/**
+ * The part of the line along Z at x and y within a distance of a segment, found by bisection.
+ * std::nullopt if the line does not come that close.
+ */
+std::optional<Solid> FindSolidNearSegment(double x, double y, const WorldPos& start, const WorldPos& end, double radius)
+{
+    const auto distanceAt = [&](double z) { return DistanceToSegment(WorldPos{ x, y, z }, start, end); };
+    // The distance is convex along the line, so its lowest point is found by narrowing a range around it
+    double low = std::min(start.Z, end.Z) - radius;
+    double high = std::max(start.Z, end.Z) + radius;
+    for (int32_t i = 0; i < 200; ++i)
+    {
+        const double a = low + (high - low) / 3.0;
+        const double b = high - (high - low) / 3.0;
+        if (distanceAt(a) < distanceAt(b))
+        {
+            high = b;
+        }
+        else
+        {
+            low = a;
+        }
+    }
+    const double closest = (low + high) / 2.0;
+    if (distanceAt(closest) > radius)
+    {
+        return std::nullopt;
+    }
+    const auto findEdge = [&](double inside, double outside) {
+        for (int32_t i = 0; i < 200; ++i)
+        {
+            const double middle = (inside + outside) / 2.0;
+            if (distanceAt(middle) <= radius)
+            {
+                inside = middle;
+            }
+            else
+            {
+                outside = middle;
+            }
+        }
+        return inside;
+    };
+    // Outside the box around the shape, so the ends are always found, also where the distance stays the same along the line
+    return Solid{ findEdge(closest, std::min(start.Z, end.Z) - radius - 1.0), findEdge(closest, std::max(start.Z, end.Z) + radius + 1.0) };
+}
+
+/** The part of the line along Z at x and y in a box turned like MakeCorners turns it, or std::nullopt. */
+std::optional<Solid> FindSolidInBox(double x, double y, const WorldPos& center, const WorldPos& halfSize, double angleZ, double angleX)
+{
+    // The box in its own coordinates, which change linearly along the line
+    const auto toBox = [&](double z) {
+        const WorldPos d = WorldPos{ x, y, z } - center;
+        const double turnedY = d.Y * std::cos(angleX) + d.Z * std::sin(angleX);
+        const double localZ = -d.Y * std::sin(angleX) + d.Z * std::cos(angleX);
+        return WorldPos{ d.X * std::cos(angleZ) + turnedY * std::sin(angleZ), -d.X * std::sin(angleZ) + turnedY * std::cos(angleZ), localZ };
+    };
+    const WorldPos atZero = toBox(0.0);
+    const WorldPos slope = toBox(1.0) - atZero;
+    Solid solid{ -Infinity, Infinity };
+    const auto limit = [&solid](double value, double rate, double half) {
+        if (rate == 0.0)
+        {
+            if (std::abs(value) > half)
+            {
+                solid = Solid{ Infinity, -Infinity };
+            }
+            return;
+        }
+        const double a = (-half - value) / rate;
+        const double b = (half - value) / rate;
+        solid.Min = std::max(solid.Min, std::min(a, b));
+        solid.Max = std::min(solid.Max, std::max(a, b));
+    };
+    limit(atZero.X, slope.X, halfSize.X);
+    limit(atZero.Y, slope.Y, halfSize.Y);
+    limit(atZero.Z, slope.Z, halfSize.Z);
+    return solid.Min <= solid.Max ? std::optional<Solid>(solid) : std::nullopt;
+}
+
 bool Contains(const std::vector<CellCoord>& cells, const CellCoord& cell)
 {
     return std::find(cells.begin(), cells.end(), cell) != cells.end();
 }
 } // namespace
 
-TEST_CASE("A box along the axes covers the same cells as WorldBoxToCells", "[core][shape-cells]")
+TEST_CASE("A box along the axes covers the columns of WorldBoxToCells, and every cell it reaches into", "[core][shape-cells]")
 {
     const WorldPos center{ 0.3, -1.2, 0.9 };
     const WorldPos halfSize{ 1.7, 0.8, 2.1 };
     const std::vector<WorldPos> corners = MakeCorners(center, halfSize);
-    const fudo::core::Result<CellBox> expected = WorldBoxToCells(Space, center - halfSize, center + halfSize);
-    REQUIRE(expected.HasValue());
+    const fudo::core::Result<CellBox> centers = WorldBoxToCells(Space, center - halfSize, center + halfSize);
+    REQUIRE(centers.HasValue());
 
-    CHECK(CellsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::CellCenters) == CellsOfBox(*expected));
+    // From -1.2 m to 3.0 m: the cell from -1.5 m is reached into, and the cell from 3.0 m is not
+    const CellBox expected{ CellCoord{ centers->Min.X, centers->Min.Y, -3 }, CellCoord{ centers->Max.X, centers->Max.Y, 5 } };
+    const std::vector<Column> columns = ColumnsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::CellCenters);
+    CHECK(CellsOfColumns(columns) == CellsOfBox(expected));
+    for (const Column& column : columns)
+    {
+        CHECK(column.Top == center.Z + halfSize.Z);
+    }
 }
 
-TEST_CASE("A turned box covers the cells whose centers are in it", "[core][shape-cells]")
+TEST_CASE("A turned box covers the columns whose centers are in it, and the cells it reaches into there", "[core][shape-cells]")
 {
     const double angleZ = GENERATE(0.0, 0.4, 0.8, 2.5);
     const double angleX = GENERATE(0.0, 0.3, -1.1);
@@ -195,17 +361,18 @@ TEST_CASE("A turned box covers the cells whose centers are in it", "[core][shape
     const WorldPos halfSize{ 2.9, 1.1, 0.7 };
     const std::vector<WorldPos> corners = MakeCorners(center, halfSize, angleZ, angleX);
 
-    const std::vector<CellCoord> expected = CellsWhere([&](const WorldPos& pos) {
-        // Turned back into the box
-        const WorldPos d = pos - center;
-        const double y = d.Y * std::cos(angleX) + d.Z * std::sin(angleX);
-        const double z = -d.Y * std::sin(angleX) + d.Z * std::cos(angleX);
-        const double localX = d.X * std::cos(angleZ) + y * std::sin(angleZ);
-        const double localY = -d.X * std::sin(angleZ) + y * std::cos(angleZ);
-        return std::abs(localX) <= halfSize.X && std::abs(localY) <= halfSize.Y && std::abs(z) <= halfSize.Z;
-    });
+    const auto getSolid = [&](double x, double y) { return FindSolidInBox(x, y, center, halfSize, angleZ, angleX); };
+    const std::vector<CellCoord> expected = CellsOfSolids(getSolid);
     REQUIRE(!expected.empty());
-    CHECK(CellsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::CellCenters) == expected);
+    const std::vector<Column> columns = ColumnsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::CellCenters);
+    CHECK(CellsOfColumns(columns) == expected);
+
+    // The top is the top of the box at the center of the column
+    for (const Column& column : columns)
+    {
+        const WorldPos columnCenter = CellToWorldCenter(Space, column.Cells.Max);
+        CHECK(std::abs(column.Top - getSolid(columnCenter.X, columnCenter.Y)->Max) < 1.0e-9);
+    }
 }
 
 TEST_CASE("A mirrored box covers the same cells", "[core][shape-cells]")
@@ -214,8 +381,15 @@ TEST_CASE("A mirrored box covers the same cells", "[core][shape-cells]")
     const WorldPos center{ 0.1, 0.2, 0.3 };
     const std::vector<WorldPos> corners = MakeCorners(center, WorldPos{ 1.6, 0.9, 1.2 });
     const std::vector<WorldPos> mirrored = MakeCorners(center, WorldPos{ -1.6, 0.9, 1.2 });
-    CHECK(CellsInShape(ConvexShape{ mirrored, BoxTriangles }, ShapeCoverage::CellCenters)
-        == CellsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::CellCenters));
+    const std::vector<Column> columns = ColumnsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::CellCenters);
+    const std::vector<Column> mirroredColumns = ColumnsInShape(ConvexShape{ mirrored, BoxTriangles }, ShapeCoverage::CellCenters);
+    REQUIRE(mirroredColumns.size() == columns.size());
+    for (std::size_t i = 0; i < columns.size(); ++i)
+    {
+        CHECK(mirroredColumns[i].Cells.Min == columns[i].Cells.Min);
+        CHECK(mirroredColumns[i].Cells.Max == columns[i].Cells.Max);
+        CHECK(mirroredColumns[i].Top == columns[i].Top);
+    }
 }
 
 TEST_CASE("TouchedCells does not cover the cells behind a boundary that the shape ends at", "[core][shape-cells]")
@@ -255,7 +429,8 @@ TEST_CASE("A wall thinner than a cell is only covered without holes by TouchedCe
     }
 }
 
-TEST_CASE("A sphere and a capsule cover the cells whose centers are within their radius", "[core][shape-cells]")
+TEST_CASE(
+    "A sphere and a capsule cover the columns whose centers are within their radius, and the cells they reach into there", "[core][shape-cells]")
 {
     const CapsuleShape shape = GENERATE(CapsuleShape{ { 0.1, 0.2, -0.3 }, { 0.1, 0.2, -0.3 }, 2.3 }, // A sphere
         CapsuleShape{ { -2.1, 0.2, 0.3 }, { 2.2, 0.2, 0.3 }, 1.2 },                                  // Along the rows
@@ -263,24 +438,33 @@ TEST_CASE("A sphere and a capsule cover the cells whose centers are within their
         CapsuleShape{ { -2.1, -1.3, -2.0 }, { 2.4, 1.6, 1.1 }, 1.1 },
         CapsuleShape{ { 2.4, -1.6, 1.1 }, { -2.1, 1.3, -2.0 }, 0.6 });
 
-    const std::vector<CellCoord> expected =
-        CellsWhere([&shape](const WorldPos& pos) { return DistanceToSegment(pos, shape.Start, shape.End) <= shape.Radius; });
+    const auto getSolid = [&shape](double x, double y) { return FindSolidNearSegment(x, y, shape.Start, shape.End, shape.Radius); };
+    const std::vector<CellCoord> expected = CellsOfSolids(getSolid);
     REQUIRE(!expected.empty());
-    CHECK(CellsInShape(shape, ShapeCoverage::CellCenters) == expected);
+    const std::vector<Column> columns = ColumnsInShape(shape, ShapeCoverage::CellCenters);
+    CHECK(CellsOfColumns(columns) == expected);
+
+    // The top is the top of the shape at the center of the column
+    for (const Column& column : columns)
+    {
+        const WorldPos columnCenter = CellToWorldCenter(Space, column.Cells.Max);
+        CHECK(std::abs(column.Top - getSolid(columnCenter.X, columnCenter.Y)->Max) < 1.0e-9);
+    }
 }
 
-TEST_CASE("TouchedCells covers every cell that a thin capsule goes through", "[core][shape-cells]")
+TEST_CASE("TouchedCells covers every column that a thin capsule goes over", "[core][shape-cells]")
 {
     const CapsuleShape shape{ { -3.1, -2.3, -2.0 }, { 3.4, 2.6, 1.1 }, 0.05 };
     const std::vector<CellCoord> cells = CellsInShape(shape, ShapeCoverage::TouchedCells);
     const WorldPos axis = shape.End - shape.Start;
     for (double t = 0.0; t <= 1.0; t += 0.001)
     {
-        REQUIRE(Contains(cells, WorldToCell(Space, shape.Start + WorldPos{ axis.X * t, axis.Y * t, axis.Z * t })));
+        const CellCoord onAxis = WorldToCell(Space, shape.Start + WorldPos{ axis.X * t, axis.Y * t, axis.Z * t });
+        REQUIRE(std::any_of(cells.begin(), cells.end(), [&onAxis](const CellCoord& cell) { return cell.X == onAxis.X && cell.Y == onAxis.Y; }));
     }
 
-    // No farther than the corner of a cell around the shape
-    const double farthest = shape.Radius + std::sqrt(3.0) * Space.CellSize / 2.0;
+    // No farther than the corner of a column around the shape (grown seen from above), and half a cell above or below it
+    const double farthest = shape.Radius + (std::sqrt(2.0) + 1.0) * Space.CellSize / 2.0;
     for (const CellCoord& cell : cells)
     {
         REQUIRE(DistanceToSegment(CellToWorldCenter(Space, cell), shape.Start, shape.End) <= farthest);
@@ -317,6 +501,47 @@ TEST_CASE("A slope too small to see in one cell still moves the far end of a lon
         const ConvexShape shape{ corners, BoxTriangles };
         CHECK_FALSE(covers(shape, CellCoord{ 900000, 0, 0 }));
         CHECK(covers(shape, CellCoord{ 1100000, 0, 0 }));
+    }
+}
+
+TEST_CASE("The top of a column is the height of the shape at its center, also with TouchedCells", "[core][shape-cells]")
+{
+    // A ramp that rises 1 m over 4 m along X, whose top at x is 0.25 * x + 1
+    const std::vector<WorldPos> corners{
+        WorldPos{ -4.0, -2.0, -1.0 },
+        WorldPos{ 4.0, -2.0, -1.0 },
+        WorldPos{ -4.0, 2.0, -1.0 },
+        WorldPos{ 4.0, 2.0, -1.0 },
+        WorldPos{ -4.0, -2.0, 0.0 },
+        WorldPos{ 4.0, -2.0, 2.0 },
+        WorldPos{ -4.0, 2.0, 0.0 },
+        WorldPos{ 4.0, 2.0, 2.0 },
+    };
+    const ShapeCoverage coverage = GENERATE(ShapeCoverage::CellCenters, ShapeCoverage::TouchedCells);
+    const std::vector<Column> columns = ColumnsInShape(ConvexShape{ corners, BoxTriangles }, coverage);
+    REQUIRE(!columns.empty());
+    for (const Column& column : columns)
+    {
+        const WorldPos columnCenter = CellToWorldCenter(Space, column.Cells.Max);
+        if (std::abs(columnCenter.X) < 4.0 && std::abs(columnCenter.Y) < 2.0)
+        {
+            CAPTURE(columnCenter);
+            CHECK(std::abs(column.Top - (0.25 * columnCenter.X + 1.0)) < 1.0e-9);
+        }
+    }
+}
+
+TEST_CASE("A column that a shape only reaches into from the side takes the top of the grown shape", "[core][shape-cells]")
+{
+    // A thin wall between the centers of two rows of columns, with a flat top
+    const std::vector<WorldPos> corners = MakeCorners(WorldPos{ 0.0, 0.1, 0.4 }, WorldPos{ 2.0, 0.05, 1.3 });
+    const std::vector<Column> columns = ColumnsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::TouchedCells);
+    REQUIRE(columns.size() == 8);
+    for (const Column& column : columns)
+    {
+        CHECK(column.Cells.Min.Z == -2);
+        CHECK(column.Cells.Max.Z == 3);
+        CHECK(std::abs(column.Top - 1.7) < 1.0e-12);
     }
 }
 
@@ -358,7 +583,8 @@ TEST_CASE("Only the cells inside the area are given", "[core][shape-cells]")
 TEST_CASE("Shapes that cannot be used are rejected", "[core][shape-cells]")
 {
     const auto getError = [](const auto& shape) {
-        const ValidationResult result = ForEachCellRowInShape(Space, shape, ShapeCoverage::TouchedCells, Area, [](const CellBox&) { FAIL(); });
+        const ValidationResult result =
+            ForEachCellColumnInShape(Space, shape, ShapeCoverage::TouchedCells, Area, [](const CellBox&, double) { FAIL(); });
         REQUIRE(result.HasError());
         return result.GetError().Code;
     };
@@ -406,33 +632,46 @@ TEST_CASE("Ground given as heights fills each column up to its height", "[core][
 {
     constexpr CellBox GroundArea{ CellCoord{ -1, 2, 0 }, CellCoord{ 1, 3, 3 } };
     const std::vector<double> heights{
-        0.25, // The center of the lowest cell
-        1.0,  // The top of the second cell
-        1.2,  // Below the center of the third cell
+        0.25,   // The middle of the lowest cell
+        1.0,    // The top of the second cell
+        1.0002, // Just above it, less than the part of a cell that is ignored
+        1.2,    // Into the third cell
         NoGroundHeight,
-        -5.0,     // Below the area
         Infinity, // Above the area
     };
-    std::vector<CellBox> columns;
-    const ValidationResult result =
-        ForEachCellColumnInGround(Space, GroundArea, heights, [&columns](const CellBox& column) { columns.push_back(column); });
-    REQUIRE(result.IsSuccess());
+    const std::vector<Column> columns =
+        GetColumns(GroundArea, [&](const auto& fn) { return ForEachCellColumnInGround(Space, GroundArea, heights, fn); });
 
-    REQUIRE(columns.size() == 4);
-    CHECK(columns[0].Min == CellCoord{ -1, 2, 0 });
-    CHECK(columns[0].Max == CellCoord{ -1, 2, 0 });
-    CHECK(columns[1].Min == CellCoord{ 0, 2, 0 });
-    CHECK(columns[1].Max == CellCoord{ 0, 2, 1 });
-    CHECK(columns[2].Min == CellCoord{ 1, 2, 0 });
-    CHECK(columns[2].Max == CellCoord{ 1, 2, 1 });
-    CHECK(columns[3].Min == CellCoord{ 1, 3, 0 });
-    CHECK(columns[3].Max == CellCoord{ 1, 3, 3 });
+    REQUIRE(columns.size() == 5);
+    CHECK(columns[0].Cells.Min == CellCoord{ -1, 2, 0 });
+    CHECK(columns[0].Cells.Max == CellCoord{ -1, 2, 0 });
+    CHECK(columns[0].Top == 0.25);
+    CHECK(columns[1].Cells.Min == CellCoord{ 0, 2, 0 });
+    CHECK(columns[1].Cells.Max == CellCoord{ 0, 2, 1 });
+    CHECK(columns[1].Top == 1.0);
+    CHECK(columns[2].Cells.Min == CellCoord{ 1, 2, 0 });
+    CHECK(columns[2].Cells.Max == CellCoord{ 1, 2, 1 });
+    CHECK(columns[2].Top == 1.0); // The top of its highest cell
+    CHECK(columns[3].Cells.Min == CellCoord{ -1, 3, 0 });
+    CHECK(columns[3].Cells.Max == CellCoord{ -1, 3, 2 });
+    CHECK(columns[3].Top == 1.2);
+    CHECK(columns[4].Cells.Min == CellCoord{ 1, 3, 0 });
+    CHECK(columns[4].Cells.Max == CellCoord{ 1, 3, 3 });
+    CHECK(columns[4].Top == 2.0);
+}
+
+TEST_CASE("Ground below the area fills nothing", "[core][shape-cells]")
+{
+    constexpr CellBox GroundArea{ CellCoord{ 0, 0, 0 }, CellCoord{ 0, 0, 3 } };
+    const double height = GENERATE(-5.0, 0.0, 0.0002);
+    const std::vector<double> heights{ height };
+    CHECK(GetColumns(GroundArea, [&](const auto& fn) { return ForEachCellColumnInGround(Space, GroundArea, heights, fn); }).empty());
 }
 
 TEST_CASE("Ground given as heights needs one height for each column", "[core][shape-cells]")
 {
     const auto fill = [](const CellBox& area, const std::vector<double>& heights) {
-        return ForEachCellColumnInGround(Space, area, heights, [](const CellBox&) { FAIL(); });
+        return ForEachCellColumnInGround(Space, area, heights, [](const CellBox&, double) { FAIL(); });
     };
     constexpr CellBox TwoByTwo{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 0 } };
     constexpr CellBox Everywhere{ CellCoord{ INT32_MIN, INT32_MIN, 0 }, CellCoord{ INT32_MAX, INT32_MAX, 0 } };
