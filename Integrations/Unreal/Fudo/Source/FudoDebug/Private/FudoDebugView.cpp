@@ -24,6 +24,8 @@ UInstancedStaticMeshComponent* AFudoDebugView::CreateCubes(UMaterialInterface* m
     component->SetStaticMesh(CubeMesh);
     component->SetMaterial(0, material);
     component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    // A debug view needs no shadows, which would draw every cube again for each shadow
+    component->SetCastShadow(false);
     component->SetupAttachment(RootComponent);
     component->RegisterComponent();
     return component;
