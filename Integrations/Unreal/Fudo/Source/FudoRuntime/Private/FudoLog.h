@@ -5,7 +5,7 @@
 
 #include "CoreMinimal.h"
 
-#include "fudo/core/Result.h"
+#include "fudo/core/base/Result.h"
 
 /** The log category of the FudoRuntime module. */
 DECLARE_LOG_CATEGORY_EXTERN(LogFudo, Log, All);

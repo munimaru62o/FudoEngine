@@ -5,7 +5,7 @@
 #include <span>
 #include <type_traits>
 
-#include "fudo/core/ShapeCells.h"
+#include "fudo/core/geometry/ShapeCells.h"
 
 // Compiles ShapeCells.h with the core settings (see tests/CMakeLists.txt).
 // Its templates are only compiled where they are called, and no core .cpp calls them, so they are called here.

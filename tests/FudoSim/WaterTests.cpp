@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
-#include "fudo/core/ColumnSpace.h"
-#include "fudo/core/Coord.h"
-#include "fudo/core/Result.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
 #include "water/WaterFlow.h"
@@ -201,7 +201,7 @@ TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e-41, 1e80, 0.0 },                             // FlowPerLevel is too large, and DepthPerFlow too small
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 });                            // FlowPerLevel is too small, so water would never flow
     CAPTURE(desc.StepSeconds, desc.PipeDepth);
-    REQUIRE(fudo::sim::detail::IsFlowStable(desc));
+    REQUIRE(fudo::sim::water::IsFlowStable(desc));
 
     const auto result = Water::Create(desc);
     REQUIRE(result.HasError());

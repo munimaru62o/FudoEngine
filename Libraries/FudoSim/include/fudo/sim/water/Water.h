@@ -6,12 +6,12 @@
 #include <cstdint>
 #include <span>
 
-#include "fudo/core/ChunkView.h"
-#include "fudo/core/ColumnSpace.h"
-#include "fudo/core/CommandQueue.h"
-#include "fudo/core/Coord.h"
-#include "fudo/core/DenseChunkedGrid.h"
-#include "fudo/core/Result.h"
+#include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/grid/ChunkView.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
 #include "fudo/sim/Api.h"
 #include "fudo/sim/water/WaterCommand.h"
 

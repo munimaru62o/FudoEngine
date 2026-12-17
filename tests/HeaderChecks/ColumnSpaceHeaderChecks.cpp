@@ -5,9 +5,9 @@
 #include <utility>
 
 // The grid before the space, the order in which the space's functions are declared after the grid's template
-#include "fudo/core/DenseChunkedGrid.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
 
-#include "fudo/core/ColumnSpace.h"
+#include "fudo/core/space/ColumnSpace.h"
 
 // Compiles ColumnSpace.h, and the grid and view of columns, with the core settings (see tests/CMakeLists.txt).
 

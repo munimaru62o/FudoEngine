@@ -1,0 +1,72 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include <cstdint>
+
+#include "fudo/core/space/Coord.h"
+
+namespace fudo::core
+{
+/**
+ * @struct CellBox
+ * @brief A box of cells from Min to Max, with both ends included.
+ *
+ * Both ends are included, so a box can end at the largest cell coordinate,
+ * and a box of one cell has Min == Max.
+ * A box with Min above Max on an axis has no cells (see IsEmpty).
+ * Functions that take a box say what they do with an empty one.
+ *
+ * Like CellCoord, which grid the box belongs to is not part of the type.
+ */
+struct CellBox
+{
+    CellCoord Min;
+    CellCoord Max;
+};
+
+/**
+ * A box with no cells, for a function to return when it has none to give.
+ * Only Min being above Max matters. The position means nothing, so check for an empty box with IsEmpty, not by comparing with this.
+ */
+inline constexpr CellBox EmptyCellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ -1, -1, -1 } };
+
+/** Whether the box has no cells: Min is above Max on some axis. */
+[[nodiscard]] constexpr bool IsEmpty(const CellBox& box)
+{
+    return box.Min.X > box.Max.X || box.Min.Y > box.Max.Y || box.Min.Z > box.Max.Z;
+}
+
+/**
+ * Whether the box has more cells than limit (e.g. to reject a box that would take too long to fill).
+ * Exact for any box, including one over the whole int32_t range, whose cell count does not fit in int64_t.
+ * An empty box has 0 cells.
+ */
+[[nodiscard]] constexpr bool HasMoreCellsThan(const CellBox& box, int64_t limit)
+{
+    if (IsEmpty(box))
+    {
+        return limit < 0;
+    }
+
+    // Each extent fits in int64_t (at most 2^32), but their product may not (up to 2^96).
+    // So each extent is checked against what is left of the limit before multiplying,
+    // which keeps the count at or below the limit and never overflows.
+    const int64_t extents[] = {
+        int64_t{ box.Max.X } - box.Min.X + 1,
+        int64_t{ box.Max.Y } - box.Min.Y + 1,
+        int64_t{ box.Max.Z } - box.Min.Z + 1,
+    };
+    int64_t count = 1;
+    for (const int64_t extent : extents)
+    {
+        if (extent > limit / count)
+        {
+            return true;
+        }
+        count *= extent;
+    }
+    return false;
+}
+} // namespace fudo::core

@@ -13,15 +13,15 @@
 #include <utility>
 #include <vector>
 
-#include "fudo/core/Assert.h"
-#include "fudo/core/ChangeTracker.h"
-#include "fudo/core/ChunkView.h"
-#include "fudo/core/CommandQueue.h"
-#include "fudo/core/Coord.h"
-#include "fudo/core/DenseChunkedGrid.h"
-#include "fudo/core/GridSpace.h"
-#include "fudo/core/Material.h"
-#include "fudo/core/Result.h"
+#include "fudo/core/base/Assert.h"
+#include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/grid/ChunkView.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/material/Material.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Api.h"
 #include "fudo/terrain/EditCommand.h"
 
@@ -252,7 +252,7 @@ class Terrain
      * The Z of the chunks that exist at each (X, Y), from the highest to the lowest.
      * The terrain has no height limit, so this tells where to look for the ground.
      */
-    std::unordered_map<core::ColumnChunkCoord, std::vector<int32_t>, core::detail::ChunkCoordHash> ChunkZsByColumn;
+    std::unordered_map<core::ColumnChunkCoord, std::vector<int32_t>, core::ChunkCoordHash> ChunkZsByColumn;
 
     core::ChangeTracker Changes;
     core::CommandQueue<EditCommand> Commands;
@@ -267,6 +267,6 @@ class Terrain
     std::vector<core::ChunkCoord> ChangedChunks;
 
     /** The same chunks, to tell quickly whether a chunk is already in ChangedChunks. */
-    std::unordered_set<core::ChunkCoord, core::detail::ChunkCoordHash> ChangedChunkSet;
+    std::unordered_set<core::ChunkCoord, core::ChunkCoordHash> ChangedChunkSet;
 };
 } // namespace fudo::terrain

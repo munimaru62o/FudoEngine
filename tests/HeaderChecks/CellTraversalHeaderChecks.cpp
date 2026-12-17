@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "fudo/core/CellTraversal.h"
+#include "fudo/core/geometry/CellTraversal.h"
 
 // Compiles CellTraversal.h with the core settings (see tests/CMakeLists.txt).
 // ForEachCellOnSegment is a template that is only compiled where it is called,

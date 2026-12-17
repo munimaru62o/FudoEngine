@@ -6,9 +6,9 @@
 #include "CoreMinimal.h"
 #include "FudoDebugView.h"
 
-#include "fudo/core/ChunkView.h"
-#include "fudo/core/Coord.h"
-#include "fudo/core/Material.h"
+#include "fudo/core/grid/ChunkView.h"
+#include "fudo/core/material/Material.h"
+#include "fudo/core/space/Coord.h"
 
 #include "FudoDebugTerrainView.generated.h"
 

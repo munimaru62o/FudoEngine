@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "fudo/core/Assert.h"
+#include "fudo/core/base/Assert.h"
 
 namespace fudo::test
 {

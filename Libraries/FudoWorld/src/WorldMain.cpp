@@ -9,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-#include "fudo/core/ColumnSpace.h"
+#include "fudo/core/space/ColumnSpace.h"
 #include "rules/WaterGroundUpdater.h"
 
 namespace fudo::world

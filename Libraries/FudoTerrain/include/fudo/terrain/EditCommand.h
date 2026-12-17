@@ -5,9 +5,9 @@
 
 #include <variant>
 
-#include "fudo/core/CellBox.h"
-#include "fudo/core/Coord.h"
-#include "fudo/core/Material.h"
+#include "fudo/core/material/Material.h"
+#include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/Coord.h"
 
 namespace fudo::terrain
 {

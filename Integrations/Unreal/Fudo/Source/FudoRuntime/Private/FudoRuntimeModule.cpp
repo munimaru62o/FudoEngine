@@ -4,7 +4,7 @@
 #include "FudoLog.h"
 #include "Modules/ModuleManager.h"
 
-#include "fudo/core/Assert.h"
+#include "fudo/core/base/Assert.h"
 
 DEFINE_LOG_CATEGORY(LogFudo);
 

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "fudo/core/Coord.h"
+#include "fudo/core/space/Coord.h"
 
 namespace fudo::sim
 {
