@@ -92,7 +92,13 @@ bool UFudoTerrainData::Bake(const UWorld& level)
 
     // --- Capture ---
     TArray<FFudoCaptureAreaDesc> areas = FudoLevelCapture::FindAreas(level);
-    FudoLevelCapture::Capture(level, areas, *world);
+    // A bake without an area would be used as if it were complete, even after the area is fixed:
+    // fixing e.g. the materials table does not change the areas that the bake is compared with
+    if (const int32 skippedCount = FudoLevelCapture::Capture(level, areas, *world); skippedCount > 0)
+    {
+        UE_LOG(LogFudo, Error, TEXT("Did not bake the terrain: %d of %d capture areas could not be captured"), skippedCount, areas.Num());
+        return false;
+    }
     // Applies the edits that were queued
     world->Step();
 

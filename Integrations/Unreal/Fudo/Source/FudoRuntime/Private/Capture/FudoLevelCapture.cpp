@@ -43,9 +43,10 @@ TArray<FFudoCaptureAreaDesc> FindAreas(const UWorld& level)
     return areas;
 }
 
-void Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, fudo::world::World& world)
+int32 Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, fudo::world::World& world)
 {
     const fudo::core::GridSpace space = world.GetTerrain()->GetSpace();
+    int32 skippedCount = 0;
     for (const FFudoCaptureAreaDesc& area : areas)
     {
         // --- Material ---
@@ -54,6 +55,7 @@ void Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, f
         {
             UE_LOG(
                 LogFudo, Error, TEXT("%s: the material ID %d is the empty material or is not in the materials table"), *area.Name, area.MaterialId);
+            ++skippedCount;
             continue;
         }
 
@@ -63,11 +65,13 @@ void Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, f
         if (cells.HasError())
         {
             LogFudoError(*area.Name, cells.GetError());
+            ++skippedCount;
             continue;
         }
         if (fudo::core::IsEmpty(*cells) || fudo::core::HasMoreCellsThan(*cells, MaxCaptureCells))
         {
             UE_LOG(LogFudo, Error, TEXT("%s: the box has no cell in it, or more than %lld cells"), *area.Name, MaxCaptureCells);
+            ++skippedCount;
             continue;
         }
 
@@ -89,5 +93,6 @@ void Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, f
             (FPlatformTime::Seconds() - startSeconds) * 1000.0);
         UE_CLOG(componentCount == 0, LogFudo, Warning, TEXT("%s: there is nothing to capture in the box"), *area.Name);
     }
+    return skippedCount;
 }
 } // namespace FudoLevelCapture

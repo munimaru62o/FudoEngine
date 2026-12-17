@@ -22,6 +22,7 @@ TArray<FFudoCaptureAreaDesc> FindAreas(const UWorld& level);
  * An area that cannot be captured (e.g. its material is not registered) is skipped, and logged.
  *
  * @param world Must have a terrain.
+ * @return The number of areas that were skipped.
  */
-void Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, fudo::world::World& world);
+int32 Capture(const UWorld& level, TConstArrayView<FFudoCaptureAreaDesc> areas, fudo::world::World& world);
 } // namespace FudoLevelCapture

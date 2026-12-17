@@ -57,7 +57,8 @@ class FUDORUNTIME_API UFudoTerrainData : public UObject
 #if WITH_EDITOR
     /**
      * Captures the level with the project settings, and replaces the data with it. Logs why and returns false if it fails,
-     * and the data is not changed then.
+     * and the data is not changed then. It fails if any capture area cannot be captured (e.g. its material is not registered),
+     * so a bake always has every area.
      *
      * @note In a level with World Partition, only what is loaded is captured.
      */
