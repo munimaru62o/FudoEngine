@@ -4,138 +4,31 @@
 #include "World/FudoWorldSubsystem.h"
 
 #include <algorithm>
-#include <string>
-#include <vector>
+#include <span>
 
-#include "Areas/FudoArea.h"
-#include "Areas/FudoCaptureArea.h"
 #include "Areas/FudoWaterArea.h"
-#include "Capture/FudoCollisionCapture.h"
+#include "Bake/FudoBakedTerrain.h"
+#include "Bake/FudoTerrainData.h"
+#include "Capture/FudoLevelCapture.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "FudoLog.h"
 #include "Grid/FudoConversion.h"
-#include "HAL/PlatformTime.h"
 #include "Settings/FudoMaterialRow.h"
 #include "Settings/FudoSettings.h"
+#include "Settings/FudoSettingsConversion.h"
 #include "World/FudoTerrain.h"
 #include "World/FudoWater.h"
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
-#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
-#include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/water/Water.h"
-#include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 
 namespace
 {
-/**
- * The materials of a DataTable, converted for the core.
- * Each MaterialDef's Name points into Names, so the two are kept together until the world is created.
- */
-struct FConvertedMaterials
-{
-    fudo::core::MaterialDef EmptyMaterial;
-    std::vector<fudo::core::MaterialDef> Materials;
-    std::vector<std::string> Names;
-};
-
-/** Loads the materials table of the project settings. Logs why and returns null if it cannot be loaded. */
-UDataTable* LoadMaterialsTable(const UFudoSettings& settings)
-{
-    if (settings.MaterialsTable.IsNull())
-    {
-        UE_LOG(LogFudo, Error, TEXT("Set the materials table in Project Settings > Plugins > Fudo"));
-        return nullptr;
-    }
-    UDataTable* table = settings.MaterialsTable.LoadSynchronous();
-    if (table == nullptr)
-    {
-        // The usual cause in a packaged build: the cook only follows references from assets, not from settings
-        UE_LOG(LogFudo,
-            Error,
-            TEXT("Could not load the materials table %s. In a packaged build, add its folder to Project Settings > Packaging > "
-                 "Additional Asset Directories to Cook"),
-            *settings.MaterialsTable.ToString());
-    }
-    return table;
-}
-
-/** Converts the rows of a materials table. Logs why and returns false if a row cannot be converted. */
-bool ConvertMaterials(const UDataTable& table, FConvertedMaterials& out)
-{
-    if (table.GetRowStruct() == nullptr || !table.GetRowStruct()->IsChildOf(FFudoMaterialRow::StaticStruct()))
-    {
-        UE_LOG(LogFudo, Error, TEXT("The materials table %s does not have FudoMaterialRow rows"), *table.GetPathName());
-        return false;
-    }
-
-    // The rows are collected first, so a bad row can stop the conversion (ForeachRow cannot stop partway)
-    TArray<TPair<FName, const FFudoMaterialRow*>> rows;
-    table.ForeachRow<FFudoMaterialRow>(
-        TEXT("ConvertMaterials"), [&rows](const FName& name, const FFudoMaterialRow& row) { rows.Emplace(name, &row); });
-
-    // Every name is stored before any MaterialDef points to one, so adding names never moves a string that is pointed to
-    out.Names.reserve(rows.Num());
-    for (const TPair<FName, const FFudoMaterialRow*>& row : rows)
-    {
-        out.Names.emplace_back(TCHAR_TO_UTF8(*row.Key.ToString()));
-    }
-
-    bool hasEmptyMaterial = false;
-    int32 index = 0;
-    for (const TPair<FName, const FFudoMaterialRow*>& row : rows)
-    {
-        const FFudoMaterialRow& material = *row.Value;
-        const TOptional<fudo::core::MaterialId> id = FudoConversion::ToFudoMaterialId(material.Id);
-        if (!id.IsSet())
-        {
-            UE_LOG(
-                LogFudo, Error, TEXT("The material %s has the ID %d, outside 0 to %d"), *row.Key.ToString(), material.Id, fudo::core::MaxMaterialId);
-            return false;
-        }
-        const fudo::core::MaterialDef def{ *id, out.Names[index].c_str(), material.bIsSolid };
-        ++index;
-
-        if (def.Id != fudo::core::EmptyMaterialId)
-        {
-            out.Materials.push_back(def);
-            continue;
-        }
-        if (hasEmptyMaterial)
-        {
-            UE_LOG(LogFudo, Error, TEXT("The material %s has the ID 0, which another row already has"), *row.Key.ToString());
-            return false;
-        }
-        out.EmptyMaterial = def;
-        hasEmptyMaterial = true;
-    }
-    if (!hasEmptyMaterial)
-    {
-        UE_LOG(LogFudo, Error, TEXT("The materials table %s needs a row with the ID 0 (the empty material)"), *table.GetPathName());
-        return false;
-    }
-    return true;
-}
-
-/** The box of an area placed in a level (cm). Logs a warning if it is rotated. */
-FBox GetUnrotatedBox(const AFudoArea& area)
-{
-    UE_CLOG(
-        !area.GetActorRotation().IsNearlyZero(), LogFudo, Warning, TEXT("%s: the box is rotated, but it is used as if it were not"), *area.GetName());
-    return area.GetBox();
-}
-
-/**
- * The most cells a capture area may have (2^27, or 1 km x 1 km x 16 m with cells of 0.5 m).
- * Every cell that is filled takes memory, so a box scaled by mistake could otherwise use it up.
- */
-constexpr int64 MaxCaptureCells = int64{ 1 } << 27;
-
 /**
  * The most columns the area of the water may have (2^22, or 1 km x 1 km with columns of 0.5 m).
  * Every column takes memory and is calculated at each step, so a box scaled by mistake could otherwise stall the game.
@@ -149,7 +42,7 @@ constexpr int64 MaxWaterColumns = int64{ 1 } << 22;
  */
 bool ConvertWaterArea(const AFudoWaterArea& area, const fudo::core::ColumnSpace& waterSpace, fudo::world::WaterAreaDesc& out)
 {
-    const FBox box = GetUnrotatedBox(area);
+    const FBox box = area.GetBox();
     const fudo::core::Result<fudo::core::ColumnChunkBox> chunks =
         fudo::core::WorldBoxToChunks(waterSpace, FudoConversion::ToFudo(box.Min), FudoConversion::ToFudo(box.Max));
     if (chunks.HasError())
@@ -177,16 +70,6 @@ bool ConvertWaterArea(const AFudoWaterArea& area, const fudo::core::ColumnSpace&
     out.MaxChunk = chunks->Max;
     out.FloorHeight = static_cast<float>(FudoConversion::ToFudoLength(box.Min.Z));
     return true;
-}
-
-/** Makes the desc of the terrain from the project settings. World::Create checks the values. */
-fudo::terrain::TerrainDesc MakeTerrainDesc(const UFudoSettings& settings)
-{
-    fudo::terrain::TerrainDesc desc;
-    desc.Space.CellSize = settings.TerrainCellSize;
-    desc.Space.ChunkShift = settings.TerrainChunkShift;
-    desc.MaxTrackedChunks = settings.TerrainMaxTrackedChunks;
-    return desc;
 }
 
 /** The water of a level, for fudo::world::WorldDesc. */
@@ -237,6 +120,48 @@ bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWat
     }
     out = descs;
     return true;
+}
+
+/**
+ * The terrain baked for a level, if it can be used with the capture areas the level has now.
+ * Logs why and returns null if there is a bake that cannot be used. A level without an AFudoBakedTerrain is not logged.
+ */
+const UFudoTerrainData* FindBakedTerrain(UWorld* level, TConstArrayView<FFudoCaptureAreaDesc> captureAreas)
+{
+    const AFudoBakedTerrain* bakedTerrain = nullptr;
+    for (TActorIterator<AFudoBakedTerrain> it(level); it; ++it)
+    {
+        if (bakedTerrain != nullptr)
+        {
+            UE_LOG(LogFudo,
+                Error,
+                TEXT("The level has more than one baked terrain (%s and %s), so neither is used"),
+                *bakedTerrain->GetName(),
+                *it->GetName());
+            return nullptr;
+        }
+        bakedTerrain = *it;
+    }
+    if (bakedTerrain == nullptr)
+    {
+        return nullptr;
+    }
+
+    const UFudoTerrainData* data = bakedTerrain->GetData();
+    if (data == nullptr || data->GetBytes().IsEmpty())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("%s: the terrain was not baked yet, so the level is captured"), *bakedTerrain->GetName());
+        return nullptr;
+    }
+    if (!data->HasSameCaptureAreas(captureAreas))
+    {
+        UE_LOG(LogFudo,
+            Warning,
+            TEXT("%s: the capture areas were changed since the bake, so the level is captured. Bake again"),
+            *bakedTerrain->GetName());
+        return nullptr;
+    }
+    return data;
 }
 } // namespace
 
@@ -327,9 +252,9 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     PendingSeconds = 0.0f;
 
     // --- Materials ---
-    UDataTable* table = LoadMaterialsTable(settings);
+    UDataTable* table = FudoSettingsConversion::LoadMaterialsTable(settings);
     FConvertedMaterials materials;
-    if (table == nullptr || !ConvertMaterials(*table, materials))
+    if (table == nullptr || !FudoSettingsConversion::ConvertMaterials(*table, materials))
     {
         return;
     }
@@ -338,7 +263,9 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         TEXT("CreateFudoWorld"), [this](const FName& name, const FFudoMaterialRow& row) { MaterialRowNames.Add(row.Id, name); });
 
     // --- Terrain ---
-    const fudo::terrain::TerrainDesc terrainDesc = MakeTerrainDesc(settings);
+    const fudo::terrain::TerrainDesc terrainDesc = FudoSettingsConversion::MakeTerrainDesc(settings);
+    const TArray<FFudoCaptureAreaDesc> captureAreas = FudoLevelCapture::FindAreas(*GetWorld());
+    const UFudoTerrainData* bakedTerrain = FindBakedTerrain(GetWorld(), captureAreas);
 
     // --- Water ---
     TOptional<FWaterDescs> waterDescs;
@@ -363,7 +290,25 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         worldDesc.Water = &waterDescs->Water;
         worldDesc.WaterArea = waterDescs->Area;
     }
+    if (bakedTerrain != nullptr)
+    {
+        const TConstArrayView<uint8> bytes = bakedTerrain->GetBytes();
+        worldDesc.TerrainData = std::as_bytes(std::span<const uint8>(bytes.GetData(), bytes.Num()));
+    }
     fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(worldDesc);
+    if (world.HasError() && bakedTerrain != nullptr && world.GetError().Code == fudo::core::ErrorCode::InvalidData)
+    {
+        // E.g. the terrain settings or the materials table were changed since the bake
+        const fudo::core::Error& error = world.GetError();
+        UE_LOG(LogFudo,
+            Warning,
+            TEXT("Could not read the baked terrain %s (%s), so the level is captured. Bake again"),
+            *bakedTerrain->GetPathName(),
+            error.Message != nullptr ? UTF8_TO_TCHAR(error.Message) : TEXT(""));
+        bakedTerrain = nullptr;
+        worldDesc.TerrainData = {};
+        world = fudo::world::World::Create(worldDesc);
+    }
     if (world.HasError())
     {
         LogFudoError(TEXT("Could not create the Fudo world"), world.GetError());
@@ -387,59 +332,12 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         FudoWorld->GetWater() != nullptr ? FudoWorld->GetWater()->GetChunkCount() : 0,
         settings.StepsPerSecond);
 
-    CaptureLevel();
-}
-
-void UFudoWorldSubsystem::CaptureLevel()
-{
-    const fudo::core::GridSpace space = FudoWorld->GetTerrain()->GetSpace();
-    for (TActorIterator<AFudoCaptureArea> it(GetWorld()); it; ++it)
+    if (bakedTerrain != nullptr)
     {
-        const AFudoCaptureArea& area = **it;
-
-        // --- Material ---
-        const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(area.GetMaterialId());
-        if (!material.IsSet() || *material == fudo::core::EmptyMaterialId || FindMaterialRow(area.GetMaterialId()) == nullptr)
-        {
-            UE_LOG(LogFudo,
-                Error,
-                TEXT("%s: the material ID %d is the empty material or is not in the materials table"),
-                *area.GetName(),
-                area.GetMaterialId());
-            continue;
-        }
-
-        // --- Cells ---
-        const FBox box = GetUnrotatedBox(area);
-        const fudo::core::Result<fudo::core::CellBox> cells =
-            fudo::core::WorldBoxToCells(space, FudoConversion::ToFudo(box.Min), FudoConversion::ToFudo(box.Max));
-        if (cells.HasError())
-        {
-            LogFudoError(*area.GetName(), cells.GetError());
-            continue;
-        }
-        if (fudo::core::IsEmpty(*cells) || fudo::core::HasMoreCellsThan(*cells, MaxCaptureCells))
-        {
-            UE_LOG(LogFudo, Error, TEXT("%s: the box has no cell in it, or more than %lld cells"), *area.GetName(), MaxCaptureCells);
-            continue;
-        }
-
-        // --- Capture ---
-        const double startSeconds = FPlatformTime::Seconds();
-        int64 editCount = 0;
-        const auto fill = [this, &material, &editCount](const fudo::core::CellBox& filledCells) {
-            // Cannot fail, since the material is registered and the box is not empty
-            verify(!FudoWorld->Enqueue(fudo::terrain::FillBoxCommand{ filledCells, *material }).HasError());
-            ++editCount;
-        };
-        const int32 componentCount = FudoCollisionCapture::ForEachCellBox(*GetWorld(), space, *cells, fill);
-        UE_LOG(LogFudo,
-            Log,
-            TEXT("%s: captured %d components as %lld terrain edits in %.1f ms"),
-            *area.GetName(),
-            componentCount,
-            editCount,
-            (FPlatformTime::Seconds() - startSeconds) * 1000.0);
-        UE_CLOG(componentCount == 0, LogFudo, Warning, TEXT("%s: there is nothing to capture in the box"), *area.GetName());
+        UE_LOG(LogFudo, Log, TEXT("Read the baked terrain %s (%d bytes)"), *bakedTerrain->GetPathName(), bakedTerrain->GetBytes().Num());
+    }
+    else
+    {
+        FudoLevelCapture::Capture(*GetWorld(), captureAreas, *FudoWorld);
     }
 }

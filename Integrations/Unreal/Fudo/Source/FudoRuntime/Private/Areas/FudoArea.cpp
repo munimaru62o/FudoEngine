@@ -4,6 +4,7 @@
 #include "Areas/FudoArea.h"
 
 #include "Components/BoxComponent.h"
+#include "FudoLog.h"
 
 namespace
 {
@@ -23,5 +24,6 @@ AFudoArea::AFudoArea()
 
 FBox AFudoArea::GetBox() const
 {
+    UE_CLOG(!GetActorRotation().IsNearlyZero(), LogFudo, Warning, TEXT("%s: the box is rotated, but it is used as if it were not"), *GetName());
     return FBox::BuildAABB(AreaBox->GetComponentLocation(), AreaBox->GetScaledBoxExtent());
 }

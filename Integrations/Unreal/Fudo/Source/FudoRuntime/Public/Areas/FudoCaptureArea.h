@@ -23,6 +23,8 @@
  * - Landscapes that are tilted (rotated around X or Y)
  * - Static meshes without simple collision, or set to use their complex collision as simple
  *
+ * To capture the level in the editor instead of when the game begins play, bake it with an AFudoBakedTerrain.
+ *
  * The terrain is a copy of the level at that time: digging it does not change the level, and moving a mesh later does not change the terrain.
  * If areas with different materials overlap, either material can end up in the cells they share.
  *
