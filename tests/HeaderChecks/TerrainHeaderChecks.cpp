@@ -2,6 +2,7 @@
 // See the LICENSE file for the license terms.
 
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "fudo/terrain/EditCommand.h"
@@ -28,6 +29,12 @@ static_assert(MakeTerrainCell(core::EmptyMaterialId, FullFill) == TerrainCell{})
 static_assert(MakeTerrainCell(1, 0) == TerrainCell{});
 static_assert(MakeTerrainCell(1, 7) == TerrainCell{ 1, 7 });
 static_assert(GetFillRatio(0) == 0.0 && GetFillRatio(FullFill) == 1.0);
+
+// A share of the cell's height is rounded to a fill, and anything above 0 keeps the cell filled
+static_assert(MakeFill(0.0) == 0 && MakeFill(-1.0) == 0 && MakeFill(std::numeric_limits<double>::quiet_NaN()) == 0);
+static_assert(MakeFill(1.0e-6) == 1);
+static_assert(MakeFill(0.5) == 128 && MakeFill(GetFillRatio(77)) == 77);
+static_assert(MakeFill(1.0) == FullFill && MakeFill(2.0) == FullFill);
 
 static_assert(std::is_nothrow_move_constructible_v<Terrain>);
 static_assert(std::is_nothrow_move_assignable_v<Terrain>);

@@ -55,4 +55,23 @@ struct TerrainCell
 {
     return static_cast<double>(fill) / FullFill;
 }
+
+/**
+ * The fill that reaches a share of the cell's height from its bottom (0 to 1, and clamped to it), rounded to the nearest.
+ * Any share above 0 gives at least 1, so a cell that something reaches into is not left empty. NaN gives 0.
+ */
+[[nodiscard]] constexpr uint8_t MakeFill(double ratio)
+{
+    // Written so that NaN gives 0 too
+    if (!(ratio > 0.0))
+    {
+        return 0;
+    }
+    if (ratio >= 1.0)
+    {
+        return FullFill;
+    }
+    const auto fill = static_cast<uint8_t>(ratio * FullFill + 0.5);
+    return fill > 0 ? fill : uint8_t{ 1 };
+}
 } // namespace fudo::terrain

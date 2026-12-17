@@ -23,6 +23,9 @@
  * - Landscapes that are tilted (rotated around X or Y)
  * - Static meshes without simple collision, or set to use their complex collision as simple
  *
+ * The highest cell of each column is filled only as high as the surface is at the center of the column
+ * (see fudo::terrain::TerrainCell), so slopes do not become steps of whole cells. The lowest cell of a shape is filled completely.
+ *
  * To capture the level in the editor instead of when the game begins play, bake it with an AFudoBakedTerrain.
  *
  * The terrain is a copy of the level at that time: digging it does not change the level, and moving a mesh later does not change the terrain.

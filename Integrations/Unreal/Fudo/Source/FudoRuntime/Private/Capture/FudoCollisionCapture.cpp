@@ -112,11 +112,12 @@ TOptional<double> FindLandscapeHeight(
 class FCollisionCapture
 {
   public:
-    FCollisionCapture(const fudo::core::GridSpace& space, const fudo::core::CellBox& area, TFunctionRef<void(const fudo::core::CellBox&)> addCells)
+    FCollisionCapture(
+        const fudo::core::GridSpace& space, const fudo::core::CellBox& area, TFunctionRef<void(const fudo::core::CellBox&, double)> addColumn)
         : Space(space)
         , Area(area)
         , AreaBounds(GetWorldBounds(space, area))
-        , AddCells(addCells)
+        , AddColumn(addColumn)
     {
     }
 
@@ -209,9 +210,9 @@ class FCollisionCapture
         }
 
         bool isCaptured = false;
-        const auto addColumn = [this, &isCaptured](const fudo::core::CellBox& column) {
+        const auto addColumn = [this, &isCaptured](const fudo::core::CellBox& column, double top) {
             isCaptured = true;
-            AddCells(column);
+            AddColumn(column, top);
         };
         const std::span<const double> heightSpan(heights.GetData(), static_cast<std::size_t>(heights.Num()));
         const fudo::core::ValidationResult result = fudo::core::ForEachCellColumnInGround(Space, columns, heightSpan, addColumn);
@@ -334,12 +335,12 @@ class FCollisionCapture
     bool CaptureShape(const UStaticMeshComponent& component, const Shape& shape)
     {
         bool isCaptured = false;
-        const auto addRow = [this, &isCaptured](const fudo::core::CellBox& row) {
+        const auto addColumn = [this, &isCaptured](const fudo::core::CellBox& column, double top) {
             isCaptured = true;
-            AddCells(row);
+            AddColumn(column, top);
         };
         const fudo::core::ValidationResult result =
-            fudo::core::ForEachCellRowInShape(Space, shape, fudo::core::ShapeCoverage::TouchedCells, Area, addRow);
+            fudo::core::ForEachCellColumnInShape(Space, shape, fudo::core::ShapeCoverage::TouchedCells, Area, addColumn);
         if (result.HasError())
         {
             WarnOnce(component.GetStaticMesh(), component, UTF8_TO_TCHAR(result.GetError().Message));
@@ -372,15 +373,15 @@ class FCollisionCapture
     /** Area in the world (cm). */
     FBox AreaBounds;
 
-    TFunctionRef<void(const fudo::core::CellBox&)> AddCells;
+    TFunctionRef<void(const fudo::core::CellBox&, double)> AddColumn;
 
     /** What WarnOnce already logged. */
     TSet<const UObject*> WarnedSources;
 };
 } // namespace
 
-int32 FudoCollisionCapture::ForEachCellBox(
-    const UWorld& level, const fudo::core::GridSpace& space, const fudo::core::CellBox& area, TFunctionRef<void(const fudo::core::CellBox&)> fn)
+int32 FudoCollisionCapture::ForEachCellColumn(const UWorld& level, const fudo::core::GridSpace& space, const fudo::core::CellBox& area,
+    TFunctionRef<void(const fudo::core::CellBox& column, double top)> fn)
 {
     FCollisionCapture capture(space, area, fn);
     int32 capturedCount = 0;
