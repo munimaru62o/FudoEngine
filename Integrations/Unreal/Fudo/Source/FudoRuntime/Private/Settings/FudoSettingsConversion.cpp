@@ -21,11 +21,11 @@ UDataTable* LoadMaterialsTable(const UFudoSettings& settings)
     UDataTable* table = settings.MaterialsTable.LoadSynchronous();
     if (table == nullptr)
     {
-        // The usual cause in a packaged build: the cook only follows references from assets, not from settings
+        // The usual cause in a packaged build: the table was not cooked, e.g. because the plugin's editor module was not loaded
         UE_LOG(LogFudo,
             Error,
-            TEXT("Could not load the materials table %s. In a packaged build, add its folder to Project Settings > Packaging > "
-                 "Additional Asset Directories to Cook"),
+            TEXT("Could not load the materials table %s. In a packaged build, check that it was cooked: "
+                 "the FudoEditor module of the Fudo plugin adds it to the cook"),
             *settings.MaterialsTable.ToString());
     }
     return table;
