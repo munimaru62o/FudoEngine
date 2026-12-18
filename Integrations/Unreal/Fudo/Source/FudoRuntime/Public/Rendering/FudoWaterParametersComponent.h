@@ -19,7 +19,8 @@
  *   R and G, and the size in B and A.
  * - FudoWaterFullyWetDepth (Scalar parameter): the depth (cm) from which a column counts fully as wet near the shore
  *   (fudo::sim::FullyWetDepth). Give it to the functions of FudoWater.ush that take a fullyWetDepth,
- *   so the shore that is drawn agrees with the water that UFudoWater::FindSurface gives (e.g. that things float on).
+ *   so the shore that is drawn counts a column as wet from the same depth as UFudoWater::FindSurface does.
+ *   Only this depth is shared: how the level near the shore is found differs, so the two can differ a little there.
  * The texture stays the same object while the water is updated, so the materials keep reading the latest water.
  *
  * The material reads the water with the functions of the shader file /Plugin/Fudo/FudoWater.ush, in a Custom node.

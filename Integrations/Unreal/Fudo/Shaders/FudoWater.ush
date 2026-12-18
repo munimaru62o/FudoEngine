@@ -10,7 +10,8 @@
 // - FudoWaterBounds: the area that the texture covers, seen from above (a Vector parameter, cm):
 //   xy is the corner with the smallest X and Y, and zw the size.
 // - FudoWaterFullyWetDepth: the depth (a Scalar parameter, cm) from which a column counts fully as wet near the shore,
-//   for the functions that take a fullyWetDepth. With it, the shore that is drawn agrees with the water that UFudoWater::FindSurface gives.
+//   for the functions that take a fullyWetDepth. With it, the shore counts a column as wet from the same depth as UFudoWater::FindSurface.
+//   Only this depth is shared: the level near the shore is found differently, so the drawn surface and FindSurface can differ there.
 //
 // Usage: add /Plugin/Fudo/FudoWater.ush to the Include File Paths of a Custom node, give it the parameters as inputs
 // (a Texture Object input named Surface also gives SurfaceSampler), and call the functions in its code:
@@ -124,7 +125,7 @@ float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, fl
  *
  * @param location The vertex, seen from above (cm), without the offset this gives it.
  * @param fullyWetDepth The depth (cm) from which a column counts as fully wet. Shallower columns count as partly wet.
- *                      Give it FudoWaterFullyWetDepth, so the shore agrees with the water that things float on.
+ *                      Give it FudoWaterFullyWetDepth, the same depth as UFudoWater::FindSurface uses.
  */
 FFudoWaterVertex FudoWaterGetVertex(Texture2D surface, SamplerState surfaceSampler, float2 location, float4 bounds, float fullyWetDepth)
 {

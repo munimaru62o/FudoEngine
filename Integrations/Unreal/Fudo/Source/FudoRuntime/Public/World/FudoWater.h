@@ -21,7 +21,10 @@ struct FUDORUNTIME_API FFudoWaterSurface
 {
     GENERATED_BODY()
 
-    /** The height of the water surface (cm). Where it is dry, the height that the water around it would be at. */
+    /**
+     * The height of the water surface (cm). Over dry ground near wet columns, the level of those columns.
+     * Toward the center of a dry column, it goes to the height of its ground.
+     */
     UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
     double Level = 0.0;
 
@@ -83,7 +86,8 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /**
      * The water at a location seen from above (its height is not used), blended from the columns around it,
      * so it changes smoothly as the location moves (e.g. for things that float on the water).
-     * The level stays flat up to the shore, and does not rise toward the ground of a dry place next to the water.
+     * Near the shore, the level is the level of the water most of the way across the dry column next to it,
+     * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
      * Returns false and leaves OutSurface as it was outside the area of the water, or after the game world has ended.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")

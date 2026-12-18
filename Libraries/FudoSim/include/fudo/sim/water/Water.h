@@ -37,7 +37,7 @@ inline constexpr float MinVelocityDepth = 0.001f;
  * A column this deep or deeper counts fully as wet near the shore (m).
  * Shallower columns count less, down to not at all when dry, so the shore does not jump when a column becomes wet or dry.
  * Used for the level of Water::FindSurface, and meant for drawing the shore too (e.g. given to materials),
- * so the water that is drawn and the water that things float on agree.
+ * so both count a column as wet from the same depth. How they find the level near the shore can still differ.
  */
 inline constexpr float FullyWetDepth = 0.005f;
 
@@ -57,7 +57,10 @@ struct WaterVelocity
  */
 struct WaterSurface
 {
-    /** The height of the water surface (m). Where it is dry, the height that the water around it would be at. */
+    /**
+     * The height of the water surface (m). Over dry ground near wet columns, the level of those columns.
+     * Toward the center of a dry column, it goes to the height of its ground (see Water::FindSurface).
+     */
     float Level = 0.0f;
 
     /** m. */
@@ -217,7 +220,8 @@ class Water
     /**
      * The water at a position seen from above (its Z is not used), blended from the columns around it,
      * so it changes smoothly as the position moves from column to column (e.g. for things that float on the water).
-     * The level stays flat up to the shore, and does not rise toward the ground of a dry column next to the water.
+     * Near the shore, the level is the level of the wet columns most of the way to the center of a dry column next to them,
+     * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
      * std::nullopt outside the chunks of the water, for any position (including NaN).
      */
     [[nodiscard]] FUDO_SIM_API std::optional<WaterSurface> FindSurface(const core::WorldPos& pos) const;
