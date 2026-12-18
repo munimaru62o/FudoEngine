@@ -7,6 +7,7 @@
 #include <span>
 
 #include "Areas/FudoWaterArea.h"
+#include "Areas/FudoWindArea.h"
 #include "Bake/FudoBakedTerrain.h"
 #include "Bake/FudoTerrainData.h"
 #include "Capture/FudoLevelCapture.h"
@@ -20,11 +21,15 @@
 #include "Settings/FudoSettingsConversion.h"
 #include "World/FudoTerrain.h"
 #include "World/FudoWater.h"
+#include "World/FudoWind.h"
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/water/Water.h"
+#include "fudo/sim/wind/Wind.h"
 #include "fudo/terrain/Terrain.h"
 
 namespace
@@ -135,6 +140,113 @@ bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, double gravity
 }
 
 /**
+ * The most cells the area of the wind may have (2^18, e.g. 64 x 64 x 64, or 256 m x 256 m x 256 m with cells of 4 m).
+ * Lower than for the water, since each cell is calculated many times per step to keep the air even.
+ */
+constexpr int64 MaxWindCells = int64{ 1 } << 18;
+
+/**
+ * The chunks of the wind area placed in a level. Logs why and returns false if the area cannot be used.
+ *
+ * @param windSpace Must have passed fudo::core::Validate().
+ */
+bool ConvertWindArea(const AFudoWindArea& area, const fudo::core::GridSpace& windSpace, fudo::world::WindAreaDesc& out)
+{
+    const FBox box = area.GetBox();
+    const fudo::core::Result<fudo::core::CellBox> cells =
+        fudo::core::WorldBoxToCells(windSpace, FudoConversion::ToFudo(box.Min), FudoConversion::ToFudo(box.Max));
+    if (cells.HasError())
+    {
+        LogFudoError(*area.GetName(), cells.GetError());
+        return false;
+    }
+    if (fudo::core::IsEmpty(*cells))
+    {
+        UE_LOG(LogFudo, Error, TEXT("%s: the box is thinner than a wind cell on some axis, so it has no wind"), *area.GetName());
+        return false;
+    }
+
+    const fudo::core::ChunkCoord minChunk = fudo::core::CellToChunk(windSpace, cells->Min);
+    const fudo::core::ChunkCoord maxChunk = fudo::core::CellToChunk(windSpace, cells->Max);
+    const int64 chunkCountX = int64{ maxChunk.X } - minChunk.X + 1;
+    const int64 chunkCountY = int64{ maxChunk.Y } - minChunk.Y + 1;
+    const int64 chunkCountZ = int64{ maxChunk.Z } - minChunk.Z + 1;
+    const int64 maxChunkCount = MaxWindCells / fudo::core::GetCellsPerChunk(windSpace);
+    // Divided instead of multiplied, so a huge area does not overflow
+    if (maxChunkCount == 0 || chunkCountX > maxChunkCount / chunkCountY / chunkCountZ)
+    {
+        UE_LOG(LogFudo,
+            Error,
+            TEXT("%s: the area of %lld x %lld x %lld wind chunks has more than %lld cells"),
+            *area.GetName(),
+            chunkCountX,
+            chunkCountY,
+            chunkCountZ,
+            MaxWindCells);
+        return false;
+    }
+    out.MinChunk = minChunk;
+    out.MaxChunk = maxChunk;
+    return true;
+}
+
+/** The wind of a level, for fudo::world::WorldDesc. */
+struct FWindDescs
+{
+    fudo::sim::WindDesc Wind;
+    fudo::world::WindAreaDesc Area;
+};
+
+/**
+ * Makes the descs of the wind from the project settings and the wind area placed in the level.
+ * Logs why and returns false if they cannot be used.
+ *
+ * @param out Left unset if the level has no wind area, which is not a failure.
+ */
+bool MakeWindDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWindDescs>& out)
+{
+    const AFudoWindArea* area = nullptr;
+    for (TActorIterator<AFudoWindArea> it(level); it; ++it)
+    {
+        if (area != nullptr)
+        {
+            UE_LOG(LogFudo, Error, TEXT("The level has more than one wind area (%s and %s)"), *area->GetName(), *it->GetName());
+            return false;
+        }
+        area = *it;
+    }
+    if (area == nullptr)
+    {
+        return true;
+    }
+
+    FWindDescs descs;
+    descs.Wind.Space.CellSize = settings.WindCellSize;
+    descs.Wind.Space.ChunkShift = settings.WindChunkShift;
+    descs.Wind.StepSeconds = 1.0 / settings.StepsPerSecond;
+    descs.Wind.PressureIterations = settings.WindPressureIterations;
+    const FVector ambientWind = area->GetAmbientWind();
+    descs.Wind.AmbientWind = fudo::sim::WindVelocity{
+        static_cast<float>(FudoConversion::ToFudoLength(ambientWind.X)),
+        static_cast<float>(FudoConversion::ToFudoLength(ambientWind.Y)),
+        static_cast<float>(FudoConversion::ToFudoLength(ambientWind.Z)),
+    };
+    // World::Create checks this too, but the area can only be converted with a valid size of the cells
+    if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Wind); valid.HasError())
+    {
+        LogFudoError(
+            TEXT("The wind settings in Project Settings > Plugins > Fudo, or the ambient wind of the wind area, are not valid"), valid.GetError());
+        return false;
+    }
+    if (!ConvertWindArea(*area, descs.Wind.Space, descs.Area))
+    {
+        return false;
+    }
+    out = descs;
+    return true;
+}
+
+/**
  * The terrain baked for a level, if it can be used with the capture areas the level has now.
  * Logs why and returns null if there is a bake that cannot be used. A level without an AFudoBakedTerrain is not logged.
  */
@@ -196,6 +308,11 @@ void UFudoWorldSubsystem::Deinitialize()
     {
         Water->Disconnect();
         Water = nullptr;
+    }
+    if (Wind != nullptr)
+    {
+        Wind->Disconnect();
+        Wind = nullptr;
     }
     FudoWorld.Reset();
     MaterialRowNames.Reset();
@@ -298,6 +415,13 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         TEXT("No material in %s is solid (bIsSolid), so the water falls through the terrain to the bottom of its area"),
         *table->GetPathName());
 
+    // --- Wind ---
+    TOptional<FWindDescs> windDescs;
+    if (!MakeWindDescs(settings, GetWorld(), windDescs))
+    {
+        return;
+    }
+
     // --- World ---
     fudo::world::WorldDesc worldDesc;
     worldDesc.EmptyMaterial = materials.EmptyMaterial;
@@ -308,6 +432,11 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     {
         worldDesc.Water = &waterDescs->Water;
         worldDesc.WaterArea = waterDescs->Area;
+    }
+    if (windDescs.IsSet())
+    {
+        worldDesc.Wind = &windDescs->Wind;
+        worldDesc.WindArea = windDescs->Area;
     }
     if (bakedTerrain != nullptr)
     {
@@ -342,13 +471,19 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         Water = NewObject<UFudoWater>(this);
         Water->Connect(*FudoWorld);
     }
+    if (FudoWorld->GetWind() != nullptr)
+    {
+        Wind = NewObject<UFudoWind>(this);
+        Wind->Connect(*FudoWorld);
+    }
 
     UE_LOG(LogFudo,
         Log,
-        TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d water chunks, %d steps per second"),
+        TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d water chunks, %d wind chunks, %d steps per second"),
         static_cast<int32>(materials.Materials.size()) + 1,
         terrainDesc.Space.CellSize,
         FudoWorld->GetWater() != nullptr ? FudoWorld->GetWater()->GetChunkCount() : 0,
+        FudoWorld->GetWind() != nullptr ? FudoWorld->GetWind()->GetChunkCount() : 0,
         settings.StepsPerSecond);
 
     if (bakedTerrain != nullptr)

@@ -7,6 +7,7 @@
 #include "FudoDebugTerrainView.h"
 #include "FudoDebugView.h"
 #include "FudoDebugWaterView.h"
+#include "FudoDebugWindView.h"
 #include "HAL/IConsoleManager.h"
 #include "World/FudoWorldSubsystem.h"
 
@@ -27,6 +28,13 @@ TAutoConsoleVariable<bool> CVarShowWater{
     TEXT("Shows the water of the Fudo world as blue boxes (1 to show, 0 to hide)."),
     ECVF_Cheat,
 };
+
+TAutoConsoleVariable<bool> CVarShowWind{
+    TEXT("Fudo.Debug.ShowWind"),
+    false,
+    TEXT("Shows the wind of the Fudo world as cones that point where the air goes, colored by speed (1 to show, 0 to hide)."),
+    ECVF_Cheat,
+};
 } // namespace
 
 void UFudoDebugSubsystem::SetShowTerrain(bool bShow)
@@ -37,6 +45,11 @@ void UFudoDebugSubsystem::SetShowTerrain(bool bShow)
 void UFudoDebugSubsystem::SetShowWater(bool bShow)
 {
     CVarShowWater->Set(bShow, ECVF_SetByCode);
+}
+
+void UFudoDebugSubsystem::SetShowWind(bool bShow)
+{
+    CVarShowWind->Set(bShow, ECVF_SetByCode);
 }
 
 void UFudoDebugSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -58,6 +71,7 @@ void UFudoDebugSubsystem::Deinitialize()
     }
     ShowView(false, nullptr, TerrainView);
     ShowView(false, nullptr, WaterView);
+    ShowView(false, nullptr, WindView);
     Super::Deinitialize();
 }
 
@@ -67,6 +81,7 @@ void UFudoDebugSubsystem::Tick(float DeltaTime)
 
     ShowView(CVarShowTerrain.GetValueOnGameThread(), AFudoDebugTerrainView::StaticClass(), TerrainView);
     ShowView(CVarShowWater.GetValueOnGameThread(), AFudoDebugWaterView::StaticClass(), WaterView);
+    ShowView(CVarShowWind.GetValueOnGameThread(), AFudoDebugWindView::StaticClass(), WindView);
 }
 
 TStatId UFudoDebugSubsystem::GetStatId() const
@@ -86,7 +101,7 @@ void UFudoDebugSubsystem::HandleStepped()
     {
         return;
     }
-    for (AFudoDebugView* view : { TerrainView.Get(), WaterView.Get() })
+    for (AFudoDebugView* view : { TerrainView.Get(), WaterView.Get(), WindView.Get() })
     {
         if (IsValid(view))
         {
