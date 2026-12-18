@@ -125,10 +125,11 @@ template <class Fn>
         detail::MakeSegmentAxis(from.Y, to.Y, firstCell->Y, lastCell->Y, space.CellSize),
         detail::MakeSegmentAxis(from.Z, to.Z, firstCell->Z, lastCell->Z, space.CellSize),
     };
-    int32_t cell[] = { firstCell->X, firstCell->Y, firstCell->Z };
+    CellCoord cell = *firstCell;
     while (true)
     {
-        const CellCoord current{ cell[0], cell[1], cell[2] };
+        // Through a const reference, so fn cannot move the traversal
+        const CellCoord& current = cell;
         if (!std::invoke(fn, current))
         {
             break;
@@ -138,7 +139,7 @@ template <class Fn>
         // The steps are counted instead of comparing positions,
         // so the traversal ends exactly at the cell of `to` even if the t values are rounded
         int32_t nextAxis = -1;
-        for (int32_t i = 0; i < 3; ++i)
+        for (int32_t i = 0; i < CellCoord::AxisCount; ++i)
         {
             if (axes[i].Remaining > 0 && (nextAxis < 0 || axes[i].NextT < axes[nextAxis].NextT))
             {

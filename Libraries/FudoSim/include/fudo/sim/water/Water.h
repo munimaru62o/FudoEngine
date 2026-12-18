@@ -41,15 +41,11 @@ inline constexpr float MinVelocityDepth = 0.001f;
  */
 inline constexpr float FullyWetDepth = 0.005f;
 
-/**
- * @struct WaterVelocity
- * @brief How fast the water in a column moves (m/s), along X and Y.
- */
-struct WaterVelocity
-{
-    float X = 0.0f;
-    float Y = 0.0f;
-};
+/** The tag of WaterVelocity. Never defined; only a name. */
+struct WaterVelocityTag;
+
+/** How fast the water in a column moves (m/s), along X and Y. */
+using WaterVelocity = core::Vec2<WaterVelocityTag, float>;
 
 /**
  * @struct WaterSurface

@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "fudo/core/base/Assert.h"
+
 namespace fudo::core
 {
 /**
@@ -39,12 +41,30 @@ struct Vec3
 
     using ValueType = T;
 
+    /** The number of components, for loops over the axes with operator[]. */
+    static constexpr int32_t AxisCount = 3;
+
     friend bool operator==(const Vec3&, const Vec3&) = default;
 
     /** Adds offsets, e.g. for visiting neighbor cells or chunks. */
     friend constexpr Vec3 operator+(const Vec3& a, const Vec3& b) { return Vec3{ a.X + b.X, a.Y + b.Y, a.Z + b.Z }; }
 
     friend constexpr Vec3 operator-(const Vec3& a, const Vec3& b) { return Vec3{ a.X - b.X, a.Y - b.Y, a.Z - b.Z }; }
+
+    // The component along an axis: 0 for X, 1 for Y and 2 for Z, e.g. to do the same along each axis in a loop.
+    // Another axis is a bug (asserts), and gives Z then.
+
+    [[nodiscard]] constexpr T& operator[](int32_t axis)
+    {
+        FUDO_ASSERT_MSG(axis >= 0 && axis < AxisCount, "the axis of a Vec3 must be 0, 1 or 2");
+        return axis == 0 ? X : (axis == 1 ? Y : Z);
+    }
+
+    [[nodiscard]] constexpr const T& operator[](int32_t axis) const
+    {
+        FUDO_ASSERT_MSG(axis >= 0 && axis < AxisCount, "the axis of a Vec3 must be 0, 1 or 2");
+        return axis == 0 ? X : (axis == 1 ? Y : Z);
+    }
 
     T X = T{};
     T Y = T{};
@@ -83,12 +103,29 @@ struct Vec2
 
     using ValueType = T;
 
+    /** The number of components, for loops over the axes with operator[]. */
+    static constexpr int32_t AxisCount = 2;
+
     friend bool operator==(const Vec2&, const Vec2&) = default;
 
     /** Adds offsets, e.g. for visiting neighbor columns or chunks. */
     friend constexpr Vec2 operator+(const Vec2& a, const Vec2& b) { return Vec2{ a.X + b.X, a.Y + b.Y }; }
 
     friend constexpr Vec2 operator-(const Vec2& a, const Vec2& b) { return Vec2{ a.X - b.X, a.Y - b.Y }; }
+
+    // The component along an axis: 0 for X and 1 for Y. Another axis is a bug (asserts), and gives Y then.
+
+    [[nodiscard]] constexpr T& operator[](int32_t axis)
+    {
+        FUDO_ASSERT_MSG(axis >= 0 && axis < AxisCount, "the axis of a Vec2 must be 0 or 1");
+        return axis == 0 ? X : Y;
+    }
+
+    [[nodiscard]] constexpr const T& operator[](int32_t axis) const
+    {
+        FUDO_ASSERT_MSG(axis >= 0 && axis < AxisCount, "the axis of a Vec2 must be 0 or 1");
+        return axis == 0 ? X : Y;
+    }
 
     T X = T{};
     T Y = T{};
