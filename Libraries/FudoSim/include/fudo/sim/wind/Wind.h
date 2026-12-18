@@ -1,0 +1,219 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridSpace.h"
+#include "fudo/sim/Api.h"
+#include "fudo/sim/wind/WindCommand.h"
+#include "fudo/sim/wind/WindVelocity.h"
+
+namespace fudo::sim
+{
+/**
+ * The fastest wind, along each axis (m/s). Far beyond any real wind,
+ * and far below the largest float, so nothing overflows in the calculation.
+ */
+inline constexpr float MaxWindSpeed = 1000.0f;
+
+/** The most times that one Step may refine the pressure. More would take far longer than a step of a game. */
+inline constexpr int32_t MaxPressureIterations = 1000;
+
+/**
+ * @struct WindDesc
+ * @brief The settings of the wind.
+ *
+ * The values come from external data (UE settings, test code, ...).
+ *
+ * @note The defaults are intentionally invalid, so a WindDesc whose values were never set fails Validate().
+ */
+struct WindDesc
+{
+    core::GridSpace Space;
+
+    /** The time that one Step advances (s). More than 0. */
+    double StepSeconds = 0.0;
+
+    /**
+     * How many times one Step refines the pressure that keeps the air from piling up or thinning out. 1 to MaxPressureIterations.
+     * More iterations keep it closer to even, e.g. around obstacles and when the ambient wind changes, and cost more.
+     * Each one reaches one cell further, so a region many cells across needs many to respond as a whole.
+     */
+    int32_t PressureIterations = 0;
+
+    /** The wind when the wind is created, until a SetAmbientWindCommand changes it. Each component within MaxWindSpeed. */
+    WindVelocity AmbientWind;
+};
+
+/** Fails with ErrorCode::InvalidArgument if a value breaks its rule. */
+[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WindDesc& desc);
+
+/**
+ * @class Wind
+ * @brief The wind: how fast the air moves in each cell of a 3D grid.
+ *
+ * Each step, the wind carries itself along (semi-Lagrangian advection),
+ * then the pressure pushes the air from where it piles up to where it thins out,
+ * so as much air flows into each cell as out of it (projection, as in the stable fluids of Jos Stam).
+ *
+ * - The velocities are on the faces between the cells: the X velocity of a cell is on its face toward +X, and so on.
+ * - Wind exists only in the chunks made with CreateChunk.
+ * - The cells with a missing neighbor on any side are the edge of the wind, and hold the ambient wind.
+ *   Where it blows into the region, the faces from the edge into the region hold it too, so it pushes the air in.
+ *   Where it blows out, the edge has no pressure, so the air flows out freely.
+ *   Make the chunks a little larger than the place to watch: the wind right next to the edge is less real.
+ * - The ambient wind is changed with Enqueue, and the next Step applies it.
+ *
+ * Usage:
+ * @code
+ * Result<Wind> wind = Wind::Create(desc);
+ * if (wind.HasError()) { ... }
+ *
+ * wind->CreateChunk(ChunkCoord{ 0, 0, 0 });
+ * wind->Enqueue(SetAmbientWindCommand{ WindVelocity{ 5.0f, 0.0f, 0.0f } });
+ * wind->Step();
+ * const WindVelocity velocity = wind->FindVelocity(pos);
+ * @endcode
+ */
+class Wind
+{
+  private:
+    using FloatGrid = core::DenseChunkedGrid<float, core::GridSpace>;
+    using FlagGrid = core::DenseChunkedGrid<std::uint8_t, core::GridSpace>;
+
+  public:
+    /** Fails if desc fails Validate. */
+    [[nodiscard]] static core::Result<Wind> Create(const WindDesc& desc);
+
+  public:
+    // Move-only like the grids, with noexcept moves so the wind can be stored in a Result
+    Wind(const Wind&) = delete;
+    Wind(Wind&&) noexcept = default;
+    ~Wind() = default;
+
+  private:
+    explicit Wind(const WindDesc& desc);
+
+  public:
+    Wind& operator=(const Wind&) = delete;
+    Wind& operator=(Wind&&) noexcept = default;
+
+  public:
+    [[nodiscard]] const core::GridSpace& GetSpace() const { return Desc.Space; }
+
+    // --- The region ---
+
+    /**
+     * Adds a chunk with the ambient wind in all of its cells. From the next Step, the wind moves between it and the chunks next to it.
+     * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::OutOfRange if its cells are outside the range of cell coordinates.
+     */
+    [[nodiscard]] core::ValidationResult CreateChunk(const core::ChunkCoord& chunk);
+
+    // --- Changing the wind ---
+
+    /**
+     * Queues a command. It changes nothing until the next Step.
+     * Fails (and queues nothing) with ErrorCode::InvalidArgument if a component of the wind is not within MaxWindSpeed (including NaN).
+     */
+    [[nodiscard]] core::ValidationResult Enqueue(const SetAmbientWindCommand& command);
+
+    /** Applies the queued commands, then advances the wind by StepSeconds. */
+    void Step();
+
+    // --- Reading ---
+
+    /** The ambient wind, as the last Step applied it. */
+    [[nodiscard]] WindVelocity GetAmbientWind() const { return AmbientWind; }
+
+    /**
+     * The wind at a position, blended from the faces around it, so it changes smoothly as the position moves (e.g. for leaves in the wind).
+     * The ambient wind outside the chunks of the wind, for any position (including NaN).
+     */
+    [[nodiscard]] FUDO_SIM_API WindVelocity FindVelocity(const core::WorldPos& pos) const;
+
+    // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the wind.
+
+    [[nodiscard]] int32_t GetChunkCount() const { return VelocitiesX.GetChunkCount(); }
+
+    [[nodiscard]] core::ChunkCoord GetChunkCoord(int32_t index) const { return VelocitiesX.GetChunkCoord(index); }
+
+    /**
+     * Writes the wind at the center of each cell of the i-th chunk, in the order of LocalToIndex, e.g. to draw it.
+     * It is the average of the velocities on the two faces of the cell along each axis.
+     * A face on the edge of the wind (with no cell beyond it) has the ambient wind.
+     *
+     * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
+     */
+    FUDO_SIM_API void GetVelocities(int32_t index, std::span<WindVelocity> velocities) const;
+
+  private:
+    // The parts of a Step, in order. Each visits every cell,
+    // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
+
+    void UpdateInteriors();
+    void ApplyCommands();
+    void Advect();
+    void SetEdges();
+    void UpdateDivergences();
+    void SolvePressures();
+    void SubtractPressureGradients();
+
+  private:
+    WindDesc Desc;
+
+    /** The ambient wind that the edges hold, from the WindDesc or the last SetAmbientWindCommand applied. */
+    WindVelocity AmbientWind;
+
+    core::CommandQueue<SetAmbientWindCommand> Commands;
+
+    /** Whether a chunk was created since the last Step, so Interiors has to be updated. */
+    bool HasNewChunks = false;
+
+    // One value per cell in each grid.
+    // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.
+
+    /** The velocity on the face of the cell toward +X (m/s). The face toward -X belongs to the cell before it. */
+    FloatGrid VelocitiesX;
+
+    /** The same toward +Y. */
+    FloatGrid VelocitiesY;
+
+    /** The same toward +Z. */
+    FloatGrid VelocitiesZ;
+
+    // The velocities after the advection of a Step, before they replace the ones above. Only used during a Step.
+
+    FloatGrid AdvectedVelocitiesX;
+    FloatGrid AdvectedVelocitiesY;
+    FloatGrid AdvectedVelocitiesZ;
+
+    /**
+     * How much more air flows out of the cell than into it, per second (1/s). Only used during a Step.
+     * 0 in the cells at the edge of the wind, which are not kept even.
+     */
+    FloatGrid Divergences;
+
+    /**
+     * The pressure of the cell, times StepSeconds and divided by the density of the air (m^2/s), so a Step subtracts its difference
+     * between two cells, divided by CellSize, from the velocity on their face.
+     * 0 in the cells at the edge of the wind. Kept between steps, so the next Step starts from it and needs fewer iterations.
+     */
+    FloatGrid Pressures;
+
+    /** The pressures of the next iteration, before they replace the ones above. Only used during a Step. */
+    FloatGrid NextPressures;
+
+    /**
+     * 1 if the cell has a neighbor on every side, and 0 at the edge of the wind. Updated at the next Step after a chunk is created.
+     * A cell never goes back to the edge, since chunks are never removed.
+     */
+    FlagGrid Interiors;
+};
+} // namespace fudo::sim

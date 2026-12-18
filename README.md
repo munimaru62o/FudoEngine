@@ -27,6 +27,7 @@ The only drawing Fudo has itself is a set of debug views.
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment
 - Water that flows on the surface, and follows the terrain as it is dug or built up
+- Wind in a 3D grid that keeps the air even, with an ambient wind that blows in from the edges (not yet in a world or in Unreal)
 - Unreal: capturing the collision of landscapes and static meshes into the terrain, so water flows along an ordinary level.
   The highest cell of each column is filled as high as the surface, so slopes do not become steps of whole cells
 - Unreal: baking that terrain in the editor, so the game does not capture the level when it starts
