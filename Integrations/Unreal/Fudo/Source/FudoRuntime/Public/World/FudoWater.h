@@ -13,6 +13,28 @@
 class UTexture2D;
 
 /**
+ * @struct FFudoWaterSurface
+ * @brief The water at a location seen from above, from UFudoWater::FindSurface.
+ */
+USTRUCT(BlueprintType)
+struct FUDORUNTIME_API FFudoWaterSurface
+{
+    GENERATED_BODY()
+
+    /** The height of the water surface (cm). Where it is dry, the height that the water around it would be at. */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    double Level = 0.0;
+
+    /** cm. */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    double Depth = 0.0;
+
+    /** How fast the water flows (cm/s). Only along X and Y: Z is always 0. */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    FVector Velocity = FVector::ZeroVector;
+};
+
+/**
  * @class UFudoWater
  * @brief The water of a Fudo world: adds water and reads it.
  *
@@ -57,6 +79,15 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Whether a location is in the water: at or above the ground and below the water level. False outside the area of the water. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     bool IsUnderwater(const FVector& Location) const;
+
+    /**
+     * The water at a location seen from above (its height is not used), blended from the columns around it,
+     * so it changes smoothly as the location moves (e.g. for things that float on the water).
+     * The level stays flat up to the shore, and does not rise toward the ground of a dry place next to the water.
+     * Returns false and leaves OutSurface as it was outside the area of the water, or after the game world has ended.
+     */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Water")
+    bool FindSurface(const FVector& Location, FFudoWaterSurface& OutSurface) const;
 
     /**
      * The water as a texture, to draw it (e.g. with a material that lifts a mesh to the water level).

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "fudo/core/base/CommandQueue.h"
@@ -33,6 +34,14 @@ inline constexpr float MaxAddedDepth = 1.0e6f;
 inline constexpr float MinVelocityDepth = 0.001f;
 
 /**
+ * A column this deep or deeper counts fully as wet near the shore (m).
+ * Shallower columns count less, down to not at all when dry, so the shore does not jump when a column becomes wet or dry.
+ * Used for the level of Water::FindSurface, and meant for drawing the shore too (e.g. given to materials),
+ * so the water that is drawn and the water that things float on agree.
+ */
+inline constexpr float FullyWetDepth = 0.005f;
+
+/**
  * @struct WaterVelocity
  * @brief How fast the water in a column moves (m/s), along X and Y.
  */
@@ -40,6 +49,21 @@ struct WaterVelocity
 {
     float X = 0.0f;
     float Y = 0.0f;
+};
+
+/**
+ * @struct WaterSurface
+ * @brief The water at a position seen from above, from Water::FindSurface.
+ */
+struct WaterSurface
+{
+    /** The height of the water surface (m). Where it is dry, the height that the water around it would be at. */
+    float Level = 0.0f;
+
+    /** m. */
+    float Depth = 0.0f;
+
+    WaterVelocity Velocity;
 };
 
 /**
@@ -190,6 +214,14 @@ class Water
      */
     [[nodiscard]] FUDO_SIM_API bool IsUnderwater(const core::WorldPos& pos) const;
 
+    /**
+     * The water at a position seen from above (its Z is not used), blended from the columns around it,
+     * so it changes smoothly as the position moves from column to column (e.g. for things that float on the water).
+     * The level stays flat up to the shore, and does not rise toward the ground of a dry column next to the water.
+     * std::nullopt outside the chunks of the water, for any position (including NaN).
+     */
+    [[nodiscard]] FUDO_SIM_API std::optional<WaterSurface> FindSurface(const core::WorldPos& pos) const;
+
     // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the water.
     // The i-th view of the depths and of the ground heights are of the same chunk.
 
@@ -221,6 +253,9 @@ class Water
   private:
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
     [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;
+
+    /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
+    [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
 
     // The parts of a Step, in order. Each visits every column,
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.

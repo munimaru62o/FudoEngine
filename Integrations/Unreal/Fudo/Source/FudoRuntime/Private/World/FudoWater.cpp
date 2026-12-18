@@ -4,6 +4,7 @@
 #include "World/FudoWater.h"
 
 #include <algorithm>
+#include <optional>
 #include <span>
 
 #include "Engine/Texture2D.h"
@@ -59,6 +60,23 @@ double UFudoWater::GetDepth(const FVector& Location) const
 bool UFudoWater::IsUnderwater(const FVector& Location) const
 {
     return FudoWorld != nullptr && FudoWorld->GetWater()->IsUnderwater(FudoConversion::ToFudo(Location));
+}
+
+bool UFudoWater::FindSurface(const FVector& Location, FFudoWaterSurface& OutSurface) const
+{
+    if (FudoWorld == nullptr)
+    {
+        return false;
+    }
+    const std::optional<fudo::sim::WaterSurface> surface = FudoWorld->GetWater()->FindSurface(FudoConversion::ToFudo(Location));
+    if (!surface.has_value())
+    {
+        return false;
+    }
+    OutSurface.Level = FudoConversion::FromFudoLength(surface->Level);
+    OutSurface.Depth = FudoConversion::FromFudoLength(surface->Depth);
+    OutSurface.Velocity = FVector(FudoConversion::FromFudoLength(surface->Velocity.X), FudoConversion::FromFudoLength(surface->Velocity.Y), 0.0);
+    return true;
 }
 
 UTexture2D* UFudoWater::GetSurfaceTexture()

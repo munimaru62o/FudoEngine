@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -35,6 +36,7 @@ using fudo::sim::MaxAddedDepth;
 using fudo::sim::MaxGroundHeight;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
+using fudo::sim::WaterSurface;
 using fudo::sim::WaterVelocity;
 using fudo::tests::EarthGravity;
 
@@ -556,4 +558,54 @@ TEST_CASE("The velocity does not depend on how the area is divided into chunks",
     CHECK(run(0) == expected);
     CHECK(run(1) == expected);
     CHECK(run(2) == expected);
+}
+
+TEST_CASE("The surface at the center of a column is the water of that column", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, RoughGround);
+    Add(water, ColumnCoord{ -4, 0 }, 6.0f);
+    Steps(water, 20);
+
+    const double size = ValidDesc.Space.CellSize;
+    for (const ColumnCoord column : { ColumnCoord{ -4, 0 }, ColumnCoord{ -3, 1 }, ColumnCoord{ 0, -1 }, ColumnCoord{ 6, 6 } })
+    {
+        CAPTURE(column.X, column.Y);
+        const std::optional<WaterSurface> surface = water.FindSurface(WorldPos{ (column.X + 0.5) * size, (column.Y + 0.5) * size, 0.0 });
+        REQUIRE(surface.has_value());
+        const float depth = water.GetDepth(column);
+        CHECK(surface->Depth == Approx(depth));
+        const WaterVelocity velocity = GetVelocity(water, column);
+        CHECK(surface->Velocity.X == Approx(velocity.X).margin(1e-6));
+        CHECK(surface->Velocity.Y == Approx(velocity.Y).margin(1e-6));
+        CHECK(surface->Level == Approx(*water.TryGetGroundHeight(column) + depth));
+    }
+}
+
+TEST_CASE("The surface between columns is blended from them", "[sim][water]")
+{
+    // A dry slope down along X: the level is the blend of the ground
+    Water water = MakeArea(ValidDesc, RoughGround);
+    const double size = ValidDesc.Space.CellSize;
+    const std::optional<WaterSurface> between = water.FindSurface(WorldPos{ -3.0 * size, 0.5 * size, 100.0 });
+    REQUIRE(between.has_value());
+    CHECK(between->Level == Approx((RoughGround(ColumnCoord{ -4, 0 }) + RoughGround(ColumnCoord{ -3, 0 })) / 2.0f));
+    CHECK(between->Depth == 0.0f);
+}
+
+TEST_CASE("The surface reaches the outer edge of the water, and not past it", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    Add(water, ColumnCoord{ AreaLast, AreaLast }, 1.0f);
+    water.Step();
+
+    // In the outer half of the last column, only the columns of the area are blended
+    const double size = ValidDesc.Space.CellSize;
+    const double outerHalf = (AreaLast + 0.9) * size;
+    const std::optional<WaterSurface> edge = water.FindSurface(WorldPos{ outerHalf, outerHalf, 0.0 });
+    REQUIRE(edge.has_value());
+    CHECK(edge->Depth == Approx(water.GetDepth(ColumnCoord{ AreaLast, AreaLast })));
+
+    const double past = (AreaLast + 1.1) * size;
+    CHECK_FALSE(water.FindSurface(WorldPos{ past, 0.0, 0.0 }).has_value());
+    CHECK_FALSE(water.FindSurface(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 }).has_value());
 }
