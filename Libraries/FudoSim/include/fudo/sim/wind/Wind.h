@@ -9,6 +9,7 @@
 #include "fudo/core/base/CommandQueue.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/Api.h"
@@ -79,6 +80,8 @@ struct WindDesc
  *   Where it blows into the region, the faces from the edge into the region hold it too, so it pushes the air in.
  *   Where it blows out, the edge has no pressure, so the air flows out freely.
  *   Make the chunks a little larger than the place to watch: the wind right next to the edge is less real.
+ * - Solid things (e.g. the terrain) can fill a share of each cell (SetSolidShares). A face between two cells is as open
+ *   as the fuller of them leaves it, and the air flows through only that much of it. A face that is fully closed has no wind.
  * - The ambient wind is changed with Enqueue, and the next Step applies it.
  *
  * Usage:
@@ -87,6 +90,7 @@ struct WindDesc
  * if (wind.HasError()) { ... }
  *
  * wind->CreateChunk(ChunkCoord{ 0, 0, 0 });
+ * wind->SetSolidShares(groundCells, groundShares);   // e.g. from the terrain
  * wind->Enqueue(SetAmbientWindCommand{ WindVelocity{ 5.0f, 0.0f, 0.0f } });
  * wind->Step();
  * const WindVelocity velocity = wind->FindVelocity(pos);
@@ -126,6 +130,18 @@ class Wind
      */
     [[nodiscard]] core::ValidationResult CreateChunk(const core::ChunkCoord& chunk);
 
+    /**
+     * Sets how much of each cell of a box solid things fill, from 0 (open) to 1 (solid), e.g. the terrain. It counts from the next Step.
+     * A new chunk starts with 0 in every cell.
+     *
+     * Fails (and sets nothing) with ErrorCode::InvalidArgument if the box is empty,
+     * if shares does not have one share for each cell of the box, or if a share is not from 0 to 1 (including NaN),
+     * or with ErrorCode::OutOfRange if a cell of the box is in no chunk.
+     *
+     * @param shares The shares of the cells of the box, along X first, then Y, then Z.
+     */
+    [[nodiscard]] FUDO_SIM_API core::ValidationResult SetSolidShares(const core::CellBox& cells, std::span<const float> shares);
+
     // --- Changing the wind ---
 
     /**
@@ -142,6 +158,9 @@ class Wind
     /** The ambient wind, as the last Step applied it. */
     [[nodiscard]] WindVelocity GetAmbientWind() const { return AmbientWind; }
 
+    /** How much of a cell is solid (see SetSolidShares), or nullptr if the cell is in no chunk. */
+    [[nodiscard]] const float* TryGetSolidShare(const core::CellCoord& cell) const { return SolidShares.TryGet(cell); }
+
     /**
      * The wind at a position, blended from the faces around it, so it changes smoothly as the position moves (e.g. for leaves in the wind).
      * The ambient wind outside the chunks of the wind, for any position (including NaN).
@@ -157,7 +176,7 @@ class Wind
     /**
      * Writes the wind at the center of each cell of the i-th chunk, in the order of LocalToIndex, e.g. to draw it.
      * It is the average of the velocities on the two faces of the cell along each axis.
-     * A face on the edge of the wind (with no cell beyond it) has the ambient wind.
+     * A face on the edge of the wind (with no cell beyond it) has the ambient wind, or none if it is closed.
      *
      * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      */
@@ -170,7 +189,7 @@ class Wind
     void UpdateInteriors();
     void ApplyCommands();
     void Advect();
-    void SetEdges();
+    void SetFixedFaces();
     void UpdateDivergences();
     void SolvePressures();
     void SubtractPressureGradients();
@@ -213,12 +232,16 @@ class Wind
     /**
      * The pressure of the cell, times StepSeconds and divided by the density of the air (m^2/s), so a Step subtracts its difference
      * between two cells, divided by CellSize, from the velocity on their face.
-     * 0 in the cells at the edge of the wind. Kept between steps, so the next Step starts from it and needs fewer iterations.
+     * 0 in the cells at the edge of the wind, and in the cells whose faces are all closed.
+     * Kept between steps, so the next Step starts from it and needs fewer iterations.
      */
     FloatGrid Pressures;
 
     /** The pressures of the next iteration, before they replace the ones above. Only used during a Step. */
     FloatGrid NextPressures;
+
+    /** How much of the cell solid things fill, from 0 (open) to 1 (solid). Set by SetSolidShares. */
+    FloatGrid SolidShares;
 
     /**
      * 1 if the cell has a neighbor on every side, and 0 at the edge of the wind. Updated at the next Step after a chunk is created.

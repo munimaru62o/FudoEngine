@@ -14,6 +14,7 @@
 
 #include "Support/CoreStringMakers.h"
 #include "fudo/core/base/Result.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/wind/Wind.h"
@@ -21,6 +22,8 @@
 #include "fudo/sim/wind/WindVelocity.h"
 
 using Catch::Approx;
+using fudo::core::CellBox;
+using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
@@ -86,6 +89,23 @@ std::vector<WindVelocity> GetChunkVelocities(const Wind& wind, const ChunkCoord&
     }
     FAIL("the chunk does not exist");
     return velocities;
+}
+
+/** Sets the same solid share in every cell of a box. */
+void SetSolidShare(Wind& wind, const CellBox& cells, float share)
+{
+    const std::size_t count = static_cast<std::size_t>(cells.Max.X - cells.Min.X + 1)
+        * static_cast<std::size_t>(cells.Max.Y - cells.Min.Y + 1)
+        * static_cast<std::size_t>(cells.Max.Z - cells.Min.Z + 1);
+    const std::vector<float> shares(count, share);
+    REQUIRE(wind.SetSolidShares(cells, shares).IsSuccess());
+}
+
+/** The wind at the center of a cell. */
+WindVelocity FindCellVelocity(const Wind& wind, const CellCoord& cell)
+{
+    const double cellSize = wind.GetSpace().CellSize;
+    return wind.FindVelocity(WorldPos{ (cell.X + 0.5) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize });
 }
 
 void CheckVelocity(const WindVelocity& actual, const WindVelocity& expected, float tolerance)
@@ -258,6 +278,9 @@ TEST_CASE("The wind does not depend on the order the chunks were created in", "[
     Wind alongZ = MakeWind(ValidDesc);
     CreateRegion(alongX, false);
     CreateRegion(alongZ, true);
+    const CellBox wall{ CellCoord{ 1, -4, -4 }, CellCoord{ 2, 7, 1 } };
+    SetSolidShare(alongX, wall, 0.75f);
+    SetSolidShare(alongZ, wall, 0.75f);
     const SetAmbientWindCommand command{ WindVelocity{ 4.0f, 1.0f, -0.5f } };
     REQUIRE(alongX.Enqueue(command).HasValue());
     REQUIRE(alongZ.Enqueue(command).HasValue());
@@ -277,4 +300,104 @@ TEST_CASE("The wind does not depend on the order the chunks were created in", "[
             CHECK(actual[cell] == expected[cell]);
         }
     }
+}
+
+TEST_CASE("SetSolidShares rejects a broken box or shares and sets nothing", "[sim][wind]")
+{
+    Wind wind = MakeWind(ValidDesc);
+    CreateRegion(wind);
+    const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 0, 0 } };
+    const std::vector<float> two(2, 1.0f);
+
+    const auto checkError = [&](const CellBox& cells, std::span<const float> shares, ErrorCode code) {
+        const fudo::core::ValidationResult result = wind.SetSolidShares(cells, shares);
+        REQUIRE(result.HasError());
+        CHECK(result.GetError().Code == code);
+    };
+    checkError(CellBox{ CellCoord{ 1, 0, 0 }, CellCoord{ 0, 0, 0 } }, {}, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<float>(1, 1.0f), ErrorCode::InvalidArgument);
+    checkError(box, std::vector<float>(3, 1.0f), ErrorCode::InvalidArgument);
+    checkError(box, std::vector<float>{ 1.0f, 1.5f }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<float>{ -0.5f, 1.0f }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<float>{ 1.0f, std::numeric_limits<float>::quiet_NaN() }, ErrorCode::InvalidArgument);
+    // From the last cell of the region into a missing chunk
+    checkError(CellBox{ CellCoord{ 7, 0, 0 }, CellCoord{ 8, 0, 0 } }, two, ErrorCode::OutOfRange);
+    // A box over the whole range of cell coordinates does not overflow when it is counted
+    constexpr int32_t First = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Last = std::numeric_limits<int32_t>::max();
+    checkError(CellBox{ CellCoord{ First, First, First }, CellCoord{ Last, Last, Last } }, two, ErrorCode::InvalidArgument);
+
+    // Nothing was set: the wind is the same as in a region where nothing was tried
+    Wind untouched = MakeWind(ValidDesc);
+    CreateRegion(untouched);
+    const SetAmbientWindCommand command{ WindVelocity{ 2.0f, 0.0f, 0.0f } };
+    REQUIRE(wind.Enqueue(command).HasValue());
+    REQUIRE(untouched.Enqueue(command).HasValue());
+    wind.Step();
+    untouched.Step();
+    for (const CellCoord& cell : { CellCoord{ 0, 0, 0 }, CellCoord{ 1, 0, 0 }, CellCoord{ 7, 0, 0 } })
+    {
+        CHECK(FindCellVelocity(wind, cell) == FindCellVelocity(untouched, cell));
+    }
+}
+
+TEST_CASE("No wind blows in a solid cell, even at the edge", "[sim][wind]")
+{
+    const WindVelocity ambient{ 3.0f, -1.0f, 0.5f };
+    WindDesc desc = ValidDesc;
+    desc.AmbientWind = ambient;
+    Wind wind = MakeWind(desc);
+    CreateRegion(wind);
+    // A solid cell in the interior and one at the corner of the region
+    const CellCoord inside{ 1, 1, 1 };
+    const CellCoord corner{ -4, -4, -4 };
+    SetSolidShare(wind, CellBox{ inside, inside }, 1.0f);
+    SetSolidShare(wind, CellBox{ corner, corner }, 1.0f);
+    wind.Step();
+
+    CheckVelocity(FindCellVelocity(wind, inside), WindVelocity{}, 0.0f);
+    // The first cell of the chunk at the corner of the region
+    CheckVelocity(GetChunkVelocities(wind, ChunkCoord{ -1, -1, -1 })[0], WindVelocity{}, 0.0f);
+}
+
+TEST_CASE("A wall slows the wind behind it and speeds it up above, and a partly solid wall slows it less", "[sim][wind]")
+{
+    WindDesc desc = ValidDesc;
+    // Enough for the wind to go around the wall in this small region, and few, so the test is quick
+    desc.PressureIterations = 60;
+    constexpr float AmbientSpeed = 5.0f;
+    desc.AmbientWind = WindVelocity{ AmbientSpeed, 0.0f, 0.0f };
+    // A wall across the whole region along Y, from the bottom up to the middle along Z
+    const CellBox wall{ CellCoord{ 1, -4, -4 }, CellCoord{ 1, 7, 1 } };
+    const CellCoord behind{ 2, 1, -2 };
+    const CellCoord above{ 1, 1, 3 };
+
+    // The speeds along X behind and above the wall, after 1.5 seconds
+    const auto blowPastWall = [&](float share) {
+        Wind wind = MakeWind(desc);
+        CreateRegion(wind);
+        SetSolidShare(wind, wall, share);
+        constexpr int32_t StepCount = 45;
+        for (int32_t step = 0; step < StepCount; ++step)
+        {
+            wind.Step();
+        }
+        return std::pair{ FindCellVelocity(wind, behind).X, FindCellVelocity(wind, above).X };
+    };
+    const auto [openBehind, openAbove] = blowPastWall(0.0f);
+    const auto [partlySolidBehind, partlySolidAbove] = blowPastWall(0.5f);
+    const auto [solidBehind, solidAbove] = blowPastWall(1.0f);
+    CAPTURE(openBehind, partlySolidBehind, solidBehind, openAbove, partlySolidAbove, solidAbove);
+
+    constexpr float Tolerance = 0.05f;
+    CHECK(openBehind == Approx(AmbientSpeed).margin(Tolerance));
+    CHECK(openAbove == Approx(AmbientSpeed).margin(Tolerance));
+    // Almost no wind right behind a solid wall. The air that it stops goes over it
+    CHECK(solidBehind < AmbientSpeed * 0.1f);
+    CHECK(solidAbove > AmbientSpeed + Tolerance);
+    // A partly solid wall lets some air through, so less goes over it
+    CHECK(solidBehind < partlySolidBehind);
+    CHECK(partlySolidBehind < openBehind);
+    CHECK(partlySolidAbove > openAbove + Tolerance);
+    CHECK(partlySolidAbove < solidAbove - Tolerance);
 }
