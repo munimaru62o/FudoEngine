@@ -18,9 +18,9 @@ namespace fudo::world
 namespace
 {
 /** Creates the water with every chunk of the area, on a flat ground at the floor of the area. */
-core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterAreaDesc& area)
+core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterAreaDesc& area, double gravity)
 {
-    core::Result<sim::Water> water = sim::Water::Create(desc);
+    core::Result<sim::Water> water = sim::Water::Create(desc, gravity);
     if (water.HasError())
     {
         return water;
@@ -81,7 +81,7 @@ core::Result<World> World::Create(const WorldDesc& desc)
     std::unique_ptr<sim::Water> waterModule;
     if (desc.Water != nullptr)
     {
-        core::Result<sim::Water> created = CreateWater(*desc.Water, desc.WaterArea);
+        core::Result<sim::Water> created = CreateWater(*desc.Water, desc.WaterArea, desc.Gravity);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };

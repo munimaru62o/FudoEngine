@@ -64,8 +64,9 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     int32 WaterChunkShift = 0;
 
     /**
-     * The typical depth of the water in the game, in meters. It decides how fast waves travel (about 3 m/s for 1 m),
-     * whatever the real depth of the water is. Larger values need smaller steps (a larger StepsPerSecond) or larger columns.
+     * The typical depth of the water in the game, in meters. With the gravity of the level, it decides how fast waves travel
+     * (about 3 m/s for 1 m with the gravity of the Earth), whatever the real depth of the water is.
+     * Larger values need smaller steps (a larger StepsPerSecond) or larger columns.
      */
     UPROPERTY(config, EditAnywhere, Category = "Water", meta = (Units = "Meters"))
     double WaterPipeDepth = 0.0;

@@ -85,6 +85,12 @@ struct WorldDesc
 
     /** Only used if Water is given. */
     WaterAreaDesc WaterArea;
+
+    /**
+     * The acceleration of gravity (m/s^2), pulling down along -Z. One value for every module that uses it, so they agree.
+     * Only used, and only checked to be more than 0, if a module that uses it is given (for now, the water).
+     */
+    double Gravity = 0.0;
 };
 
 // Only the functions implemented in the .cpp file are exported, not the whole class:

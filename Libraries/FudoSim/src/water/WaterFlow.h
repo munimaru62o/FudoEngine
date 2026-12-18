@@ -13,9 +13,7 @@ namespace fudo::sim::water
 {
 // The calculations of the virtual pipe method for one column or one side between two columns.
 // They only use their arguments. Water applies them to every column.
-
-/** The acceleration of gravity (m/s^2). */
-inline constexpr double Gravity = 9.81;
+// gravity is the acceleration of gravity (m/s^2), as Water::Create was given it.
 
 // The range of the factors of FlowSettings. Like the limits of the input in Water.h,
 // it is far beyond any real use, and keeps the products of the factors and the other values far below the largest float.
@@ -47,11 +45,11 @@ struct FlowSettings
 
 // The factors of FlowSettings, in double so that they can be checked before they become float
 
-[[nodiscard]] inline double GetFlowPerLevel(const WaterDesc& desc)
+[[nodiscard]] inline double GetFlowPerLevel(const WaterDesc& desc, double gravity)
 {
     // A pipe is as wide as a column and PipeDepth deep, and as long as the distance between two columns.
     // So gravity * (width * depth) / length * time is gravity * depth * time.
-    return Gravity * desc.PipeDepth * desc.StepSeconds;
+    return gravity * desc.PipeDepth * desc.StepSeconds;
 }
 
 [[nodiscard]] inline double GetFlowKept(const WaterDesc& desc)
@@ -68,18 +66,18 @@ struct FlowSettings
  * Whether the factors are from MinFlowFactor to MaxFlowFactor.
  * FlowKept is not checked, since it is always from 0 to 1, and 0 only means that no flow is kept.
  */
-[[nodiscard]] inline bool AreFactorsInRange(const WaterDesc& desc)
+[[nodiscard]] inline bool AreFactorsInRange(const WaterDesc& desc, double gravity)
 {
     // False for NaN too
     const auto isInRange = [](double factor) { return factor >= MinFlowFactor && factor <= MaxFlowFactor; };
-    return isInRange(GetFlowPerLevel(desc)) && isInRange(GetDepthPerFlow(desc));
+    return isInRange(GetFlowPerLevel(desc, gravity)) && isInRange(GetDepthPerFlow(desc));
 }
 
-/** @param desc Must have passed Validate(), which checks the range of the factors. */
-[[nodiscard]] inline FlowSettings MakeFlowSettings(const WaterDesc& desc)
+/** @param desc Must have passed Validate() with gravity, which checks the range of the factors. */
+[[nodiscard]] inline FlowSettings MakeFlowSettings(const WaterDesc& desc, double gravity)
 {
     return FlowSettings{
-        static_cast<float>(GetFlowPerLevel(desc)),
+        static_cast<float>(GetFlowPerLevel(desc, gravity)),
         static_cast<float>(GetFlowKept(desc)),
         static_cast<float>(GetDepthPerFlow(desc)),
     };
@@ -93,10 +91,10 @@ struct FlowSettings
  * The factor 8 is the 4 neighbors times 2, since a neighbor is as far below the average as the column is above it.
  * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4. StabilityMargin is applied to that.
  */
-[[nodiscard]] inline bool IsFlowStable(const WaterDesc& desc)
+[[nodiscard]] inline bool IsFlowStable(const WaterDesc& desc, double gravity)
 {
     // How many columns a wave crosses in one step
-    const double courant = std::sqrt(Gravity * desc.PipeDepth) * desc.StepSeconds / desc.Space.CellSize;
+    const double courant = std::sqrt(gravity * desc.PipeDepth) * desc.StepSeconds / desc.Space.CellSize;
     return courant * courant < StabilityMargin * (1.0 + GetFlowKept(desc)) / 4.0;
 }
 

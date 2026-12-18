@@ -59,7 +59,7 @@ struct WaterDesc
 
     /**
      * The depth of the pipes that join neighboring columns (m). More than 0.
-     * Waves travel at sqrt(Gravity * PipeDepth) m/s (Gravity is the acceleration of gravity), whatever the real depth of the water is,
+     * Waves travel at sqrt(gravity * PipeDepth) m/s (gravity is the acceleration of gravity), whatever the real depth of the water is,
      * so use the typical depth of the water in the game. Larger values need a shorter step (see Validate).
      */
     double PipeDepth = 0.0;
@@ -74,15 +74,19 @@ struct WaterDesc
 };
 
 /**
- * Fails with ErrorCode::InvalidArgument if a value breaks its rule, if StepSeconds is too long for the other values,
+ * Fails with ErrorCode::InvalidArgument if a value breaks its rule, if gravity is not more than 0,
+ * if StepSeconds is too long for the other values,
  * or if the values are so large or small that the calculation could overflow.
  *
  * With too long a step the water overshoots the level it moves toward, by more at each step, and never calms down.
  * The limit depends only on the settings and not on the state of the water, so water that passes here stays stable.
- * It is at most about 0.7 * CellSize / sqrt(Gravity * PipeDepth) seconds, and shorter with strong damping.
+ * It is at most about 0.7 * CellSize / sqrt(gravity * PipeDepth) seconds, and shorter with strong damping.
  * With the gravity of the Earth, that is 0.22 s for a CellSize and a PipeDepth of 1 m.
+ *
+ * @param gravity The acceleration of gravity (m/s^2), pulling down along -Z.
+ *                Not in WaterDesc, since a world has one gravity for everything that uses it (see world::WorldDesc::Gravity).
  */
-[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WaterDesc& desc);
+[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WaterDesc& desc, double gravity);
 
 /**
  * @class Water
@@ -100,7 +104,7 @@ struct WaterDesc
  *
  * Usage:
  * @code
- * Result<Water> water = Water::Create(desc);
+ * Result<Water> water = Water::Create(desc, 9.81);
  * if (water.HasError()) { ... }
  *
  * const std::vector<float> ground(GetCellsPerChunk(desc.Space), 0.0f);
@@ -119,8 +123,8 @@ class Water
     using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
 
   public:
-    /** Fails if desc fails Validate. */
-    [[nodiscard]] static core::Result<Water> Create(const WaterDesc& desc);
+    /** Fails if desc and gravity fail Validate. */
+    [[nodiscard]] static core::Result<Water> Create(const WaterDesc& desc, double gravity);
 
   public:
     // Move-only like the grids, with noexcept moves so the water can be stored in a Result
@@ -129,7 +133,7 @@ class Water
     ~Water() = default;
 
   private:
-    explicit Water(const WaterDesc& desc);
+    Water(const WaterDesc& desc, double gravity);
 
   public:
     Water& operator=(const Water&) = delete;
@@ -229,6 +233,10 @@ class Water
 
   private:
     WaterDesc Desc;
+
+    /** The acceleration of gravity (m/s^2) given to Create. */
+    double Gravity = 0.0;
+
     core::CommandQueue<AddWaterCommand> Commands;
 
     // One value per column in each grid.

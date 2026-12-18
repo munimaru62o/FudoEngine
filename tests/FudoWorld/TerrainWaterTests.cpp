@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
+#include "Support/Gravity.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
@@ -45,6 +46,7 @@ using fudo::sim::WaterDesc;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
+using fudo::tests::EarthGravity;
 using fudo::world::WaterAreaDesc;
 using fudo::world::World;
 using fudo::world::WorldDesc;
@@ -81,6 +83,7 @@ WorldDesc MakeDesc(const TerrainDesc* terrain, const WaterDesc* water, const Wat
     desc.Terrain = terrain;
     desc.Water = water;
     desc.WaterArea = area;
+    desc.Gravity = EarthGravity;
     return desc;
 }
 
@@ -227,6 +230,28 @@ TEST_CASE("Create fails for invalid water", "[world][water]")
     const fudo::core::Result<World> world = World::Create(MakeDesc(&terrain, &water, area));
     REQUIRE(world.HasError());
     CHECK(world.GetError().Code == ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("The world gives its gravity to the water", "[world][water]")
+{
+    WorldDesc desc = MakeDesc(&TerrainSettings, &WaterSettings);
+    SECTION("No gravity")
+    {
+        desc.Gravity = 0.0;
+    }
+    SECTION("Gravity too strong for the step of the water")
+    {
+        // Waves are faster with stronger gravity, and cross more than a column in one step
+        desc.Gravity = 100.0 * EarthGravity;
+    }
+    const fudo::core::Result<World> world = World::Create(desc);
+    REQUIRE(world.HasError());
+    CHECK(world.GetError().Code == ErrorCode::InvalidArgument);
+
+    // A world without anything that uses gravity does not need one
+    WorldDesc withoutWater = MakeDesc(&TerrainSettings, nullptr);
+    withoutWater.Gravity = 0.0;
+    CHECK(World::Create(withoutWater).HasValue());
 }
 
 TEST_CASE("The area can reach the last cells of the terrain", "[world][water]")
