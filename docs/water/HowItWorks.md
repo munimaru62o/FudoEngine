@@ -53,7 +53,7 @@ flowchart TB
 
 The water is a 2D grid seen from above. Each cell of it is a **column**, from the ground up to the water level.
 
-![Columns of water](images/columns.svg)
+<img src="images/columns.svg" alt="Columns of water" width="480">
 
 | Value | Unit | Meaning |
 |---|---|---|
@@ -165,7 +165,7 @@ Things that float, or effects on the water, need the water at any position, not 
 If they took the value of the column they are in, it would jump when they cross from one column to the next.
 So the water at a position is blended from the four columns whose centers are around it.
 
-![Blending the four columns around a position](images/surface-blend.svg)
+<img src="images/surface-blend.svg" alt="Blending the four columns around a position" width="390">
 
 | Value | How it is blended |
 |---|---|
@@ -196,7 +196,7 @@ The way it finds the level near the shore is different (it looks at the column o
 `UFudoBuoyancyComponent` makes a physics body float and drift with the flow.
 The box around the mesh is divided into parts (2 × 2 × 2 by default), and each part has a point at its center.
 
-![Points of a floating body](images/buoyancy-points.svg)
+<img src="images/buoyancy-points.svg" alt="Points of a floating body" width="420">
 
 Every frame, before physics, each point asks the water at its position, and the body gets two forces at that point:
 
