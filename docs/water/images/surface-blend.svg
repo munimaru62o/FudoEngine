@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="380" viewBox="0 0 520 380" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="520" height="380" fill="#ffffff"/>
+  <!-- Four columns seen from above, 140 px each. The one at the top right is dry. -->
+  <rect x="60" y="40" width="140" height="140" fill="#aed6f1" stroke="#555"/>
+  <rect x="200" y="40" width="140" height="140" fill="#d5b895" stroke="#555"/>
+  <rect x="60" y="180" width="140" height="140" fill="#aed6f1" stroke="#555"/>
+  <rect x="200" y="180" width="140" height="140" fill="#aed6f1" stroke="#555"/>
+  <!-- Centers of the columns -->
+  <g fill="#1b4f72">
+    <circle cx="130" cy="110" r="5"/>
+    <circle cx="270" cy="110" r="5"/>
+    <circle cx="130" cy="250" r="5"/>
+    <circle cx="270" cy="250" r="5"/>
+  </g>
+  <!-- The square between the centers, where the position is -->
+  <rect x="130" y="110" width="140" height="140" fill="none" stroke="#1b4f72" stroke-dasharray="5 4"/>
+  <!-- The position -->
+  <circle cx="220" cy="150" r="7" fill="#c0392b"/>
+  <text x="232" y="146" fill="#c0392b">position</text>
+  <g stroke="#c0392b" stroke-dasharray="3 3">
+    <line x1="130" y1="150" x2="220" y2="150"/>
+    <line x1="220" y1="110" x2="220" y2="150"/>
+  </g>
+  <text x="175" y="168" text-anchor="middle" fill="#c0392b" font-size="12">fraction X</text>
+  <text x="100" y="66" font-size="12">wet</text>
+  <text x="240" y="66" font-size="12">dry</text>
+  <text x="100" y="300" font-size="12">wet</text>
+  <text x="240" y="300" font-size="12">wet</text>
+  <!-- Notes -->
+  <text x="360" y="70">Depth, velocity:</text>
+  <text x="360" y="88" font-size="12">all four, by nearness</text>
+  <text x="360" y="120">Water level:</text>
+  <text x="360" y="138" font-size="12">wet columns only,</text>
+  <text x="360" y="154" font-size="12">by nearness x wetness</text>
+  <text x="360" y="186">Missing column:</text>
+  <text x="360" y="204" font-size="12">no weight</text>
+  <text x="260" y="355" text-anchor="middle" fill="#333">The water at a position is blended from the four columns whose centers are around it.</text>
+</svg>
