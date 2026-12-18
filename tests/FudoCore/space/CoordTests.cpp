@@ -2,16 +2,20 @@
 // See the LICENSE file for the license terms.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
 #include <type_traits>
 
+#include "Fakes/AssertSpy.h"
 #include "Support/CoreStringMakers.h"
+#include "fudo/core/base/Assert.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
+using fudo::core::ColumnCoord;
 using fudo::core::GridSpace;
 using fudo::core::WorldPos;
 
@@ -93,3 +97,44 @@ TEST_CASE("Positions have a dot and a cross product", "[core][coord]")
     STATIC_REQUIRE(HasProducts<WorldPos>);
     STATIC_REQUIRE_FALSE(HasProducts<CellCoord>);
 }
+
+TEST_CASE("operator[] reads and writes the component along each axis", "[core][coord]")
+{
+    CellCoord cell{ 1, 2, 3 };
+    for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
+    {
+        cell[axis] += 10 * (axis + 1);
+    }
+    CHECK(cell == CellCoord{ 11, 22, 33 });
+    const CellCoord& constCell = cell;
+    CHECK(constCell[0] == 11);
+    CHECK(constCell[1] == 22);
+    CHECK(constCell[2] == 33);
+
+    ColumnCoord column{ 4, 5 };
+    for (int32_t axis = 0; axis < ColumnCoord::AxisCount; ++axis)
+    {
+        column[axis] = -column[axis];
+    }
+    CHECK(column == ColumnCoord{ -4, -5 });
+}
+
+#if FUDO_ENABLE_ASSERTS
+TEST_CASE("operator[] of Vec3 catches an axis that does not exist with an assert", "[core][coord]")
+{
+    const int32_t axis = GENERATE(-1, 3);
+    const fudo::test::ScopedAssertSpy spy;
+    const WorldPos pos{ 1.0, 2.0, 3.0 };
+    CHECK(pos[axis] == pos.Z);
+    CHECK(spy.GetFailureCount() == 1);
+}
+
+TEST_CASE("operator[] of Vec2 catches an axis that does not exist with an assert", "[core][coord]")
+{
+    const int32_t axis = GENERATE(-1, 2);
+    const fudo::test::ScopedAssertSpy spy;
+    const ColumnCoord column{ 1, 2 };
+    CHECK(column[axis] == column.Y);
+    CHECK(spy.GetFailureCount() == 1);
+}
+#endif

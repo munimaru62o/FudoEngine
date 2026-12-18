@@ -14,6 +14,8 @@ namespace
 {
 // Commands are plain data
 static_assert(std::is_trivially_copyable_v<AddWaterCommand>);
+static_assert(std::is_trivially_copyable_v<WaterVelocity>);
+static_assert(std::is_trivially_copyable_v<WaterSurface>);
 
 static_assert(std::is_nothrow_move_constructible_v<Water>);
 static_assert(std::is_nothrow_move_assignable_v<Water>);
