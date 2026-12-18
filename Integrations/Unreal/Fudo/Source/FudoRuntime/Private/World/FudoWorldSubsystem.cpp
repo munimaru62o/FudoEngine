@@ -83,9 +83,10 @@ struct FWaterDescs
  * Makes the descs of the water from the project settings and the water area placed in the level.
  * Logs why and returns false if they cannot be used.
  *
+ * @param gravity The gravity of the Fudo world (m/s^2), which the water is checked with.
  * @param out Left unset if the level has no water area, which is not a failure.
  */
-bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWaterDescs>& out)
+bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, double gravity, TOptional<FWaterDescs>& out)
 {
     const AFudoWaterArea* area = nullptr;
     for (TActorIterator<AFudoWaterArea> it(level); it; ++it)
@@ -102,6 +103,17 @@ bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWat
         return true;
     }
 
+    // Checked here for a clearer message than the one of the water settings below
+    if (gravity <= 0.0)
+    {
+        UE_LOG(LogFudo,
+            Error,
+            TEXT("The gravity of the level (%f cm/s^2 along Z, from World Settings or Project Settings > Physics) has to pull down for the water to "
+                 "flow"),
+            level->GetGravityZ());
+        return false;
+    }
+
     FWaterDescs descs;
     descs.Water.Space.CellSize = settings.WaterCellSize;
     descs.Water.Space.ChunkShift = settings.WaterChunkShift;
@@ -109,7 +121,7 @@ bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWat
     descs.Water.PipeDepth = settings.WaterPipeDepth;
     descs.Water.FlowDamping = settings.WaterFlowDamping;
     // World::Create checks this too, but the area can only be converted with a valid size of the columns
-    if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Water); valid.HasError())
+    if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Water, gravity); valid.HasError())
     {
         LogFudoError(TEXT("The water settings in Project Settings > Plugins > Fudo are not valid"), valid.GetError());
         return false;
@@ -272,8 +284,10 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     const UFudoTerrainData* bakedTerrain = FindBakedTerrain(GetWorld(), captureAreas);
 
     // --- Water ---
+    // The gravity of the level, which Chaos uses too, so things that the water moves (e.g. floating ones) and the water agree
+    const double gravity = FudoConversion::ToFudoGravity(GetWorld()->GetGravityZ());
     TOptional<FWaterDescs> waterDescs;
-    if (!MakeWaterDescs(settings, GetWorld(), waterDescs))
+    if (!MakeWaterDescs(settings, GetWorld(), gravity, waterDescs))
     {
         return;
     }
@@ -289,6 +303,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     worldDesc.EmptyMaterial = materials.EmptyMaterial;
     worldDesc.Materials = materials.Materials;
     worldDesc.Terrain = &terrainDesc;
+    worldDesc.Gravity = gravity;
     if (waterDescs.IsSet())
     {
         worldDesc.Water = &waterDescs->Water;

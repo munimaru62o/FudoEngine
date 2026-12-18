@@ -7,6 +7,7 @@
 
 #include <cmath>
 
+#include "Support/Gravity.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/sim/water/Water.h"
 #include "water/WaterFlow.h"
@@ -17,6 +18,7 @@ using fudo::sim::WaterDesc;
 using fudo::sim::WaterVelocity;
 using fudo::sim::water::ColumnFlows;
 using fudo::sim::water::FlowSettings;
+using fudo::tests::EarthGravity;
 
 namespace
 {
@@ -25,8 +27,8 @@ constexpr WaterDesc Desc{ ColumnSpace{ 2.0, 2 }, 0.05, 1.5, 0.5 };
 
 TEST_CASE("The flow settings follow from the description", "[sim][water-flow]")
 {
-    const FlowSettings settings = fudo::sim::water::MakeFlowSettings(Desc);
-    CHECK(settings.FlowPerLevel == Approx(fudo::sim::water::Gravity * Desc.PipeDepth * Desc.StepSeconds));
+    const FlowSettings settings = fudo::sim::water::MakeFlowSettings(Desc, EarthGravity);
+    CHECK(settings.FlowPerLevel == Approx(EarthGravity * Desc.PipeDepth * Desc.StepSeconds));
     CHECK(settings.FlowKept == Approx(std::exp(-Desc.FlowDamping * Desc.StepSeconds)));
     CHECK(settings.DepthPerFlow == Approx(Desc.StepSeconds / (Desc.Space.CellSize * Desc.Space.CellSize)));
 }
@@ -93,11 +95,11 @@ TEST_CASE("The velocity is the average flow through the water of the column", "[
 
 TEST_CASE("The limit of the step gets shorter with damping", "[sim][water-flow]")
 {
-    // With a 1 m column, courant = StepSeconds * sqrt(Gravity * PipeDepth), and the limit is sqrt((1 + kept) / 4).
+    // With a 1 m column, courant = StepSeconds * sqrt(gravity * PipeDepth), and the limit is sqrt((1 + kept) / 4).
     // A little less is allowed, because of StabilityMargin.
     const auto isStable = [](double courant, double damping) {
-        const double stepSeconds = courant / std::sqrt(fudo::sim::water::Gravity);
-        return fudo::sim::water::IsFlowStable(WaterDesc{ ColumnSpace{ 1.0, 2 }, stepSeconds, 1.0, damping });
+        const double stepSeconds = courant / std::sqrt(EarthGravity);
+        return fudo::sim::water::IsFlowStable(WaterDesc{ ColumnSpace{ 1.0, 2 }, stepSeconds, 1.0, damping }, EarthGravity);
     };
     CHECK(isStable(0.70, 0.0));
     CHECK_FALSE(isStable(std::sqrt(0.5) * 0.999, 0.0)); // Below the limit, but inside the margin

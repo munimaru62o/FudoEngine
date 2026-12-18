@@ -30,6 +30,15 @@ inline constexpr double CentimetersPerMeter = 100.0;
     return meters * CentimetersPerMeter;
 }
 
+/**
+ * The gravity of the core (m/s^2, the strength of the pull down along -Z) from the gravity of UE along Z (cm/s^2, e.g. UWorld::GetGravityZ),
+ * which is negative when it pulls down.
+ */
+[[nodiscard]] inline double ToFudoGravity(double gravityZ)
+{
+    return -gravityZ / CentimetersPerMeter;
+}
+
 [[nodiscard]] inline fudo::core::WorldPos ToFudo(const FVector& location)
 {
     return fudo::core::WorldPos{ ToFudoLength(location.X), ToFudoLength(location.Y), ToFudoLength(location.Z) };

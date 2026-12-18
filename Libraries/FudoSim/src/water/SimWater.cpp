@@ -120,7 +120,7 @@ void ForEachColumn(const core::ColumnSpace& space, Fn&& fn)
 }
 } // namespace
 
-core::ValidationResult Validate(const WaterDesc& desc)
+core::ValidationResult Validate(const WaterDesc& desc, double gravity)
 {
     if (const core::ValidationResult space = core::Validate(desc.Space); space.HasError())
     {
@@ -138,28 +138,35 @@ core::ValidationResult Validate(const WaterDesc& desc)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::FlowDamping must be 0 or more");
     }
-    if (!water::AreFactorsInRange(desc))
+    if (!std::isfinite(gravity) || gravity <= 0.0)
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "CellSize, StepSeconds or PipeDepth of the WaterDesc is too large or too small");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the gravity of the water must be more than 0");
     }
-    if (!water::IsFlowStable(desc))
+    if (!water::AreFactorsInRange(desc, gravity))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::StepSeconds is too long for CellSize, PipeDepth and FlowDamping");
+        return core::MakeError(
+            core::ErrorCode::InvalidArgument, "CellSize, StepSeconds or PipeDepth of the WaterDesc, or the gravity, is too large or too small");
+    }
+    if (!water::IsFlowStable(desc, gravity))
+    {
+        return core::MakeError(
+            core::ErrorCode::InvalidArgument, "WaterDesc::StepSeconds is too long for CellSize, PipeDepth, FlowDamping and the gravity");
     }
     return core::MakeSuccess();
 }
 
-core::Result<Water> Water::Create(const WaterDesc& desc)
+core::Result<Water> Water::Create(const WaterDesc& desc, double gravity)
 {
-    if (const core::ValidationResult valid = Validate(desc); valid.HasError())
+    if (const core::ValidationResult valid = Validate(desc, gravity); valid.HasError())
     {
         return core::Unexpected{ valid.GetError() };
     }
-    return Water(desc);
+    return Water(desc, gravity);
 }
 
-Water::Water(const WaterDesc& desc)
+Water::Water(const WaterDesc& desc, double gravity)
     : Desc(desc)
+    , Gravity(gravity)
     , GroundHeights(desc.Space)
     , Depths(desc.Space)
     , FlowsX(desc.Space)
@@ -261,7 +268,7 @@ void Water::ApplyCommands()
 
 void Water::UpdateFlows()
 {
-    const water::FlowSettings settings = water::MakeFlowSettings(Desc);
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
@@ -289,7 +296,7 @@ void Water::UpdateFlows()
 
 void Water::UpdateOutflowScales()
 {
-    const water::FlowSettings settings = water::MakeFlowSettings(Desc);
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
@@ -327,7 +334,7 @@ void Water::LimitFlows()
 
 void Water::MoveWater()
 {
-    const water::FlowSettings settings = water::MakeFlowSettings(Desc);
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
     {
         const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);

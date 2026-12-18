@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
+#include "Support/Gravity.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
@@ -35,6 +36,7 @@ using fudo::sim::MaxGroundHeight;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterVelocity;
+using fudo::tests::EarthGravity;
 
 namespace
 {
@@ -52,7 +54,7 @@ constexpr double VolumeTolerance = 1e-4;
 
 Water MakeWater(const WaterDesc& desc)
 {
-    Result<Water> water = Water::Create(desc);
+    Result<Water> water = Water::Create(desc, EarthGravity);
     REQUIRE(water.HasValue());
     return std::move(*water);
 }
@@ -193,7 +195,7 @@ double GetTotalDepth(const Water& water)
 
 TEST_CASE("Water is created only from valid settings", "[sim][water]")
 {
-    CHECK(Water::Create(ValidDesc).HasValue());
+    CHECK(Water::Create(ValidDesc, EarthGravity).HasValue());
 
     const double bad = GENERATE(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity());
     CAPTURE(bad);
@@ -205,23 +207,26 @@ TEST_CASE("Water is created only from valid settings", "[sim][water]")
     pipe.PipeDepth = bad;
     WaterDesc damping = ValidDesc;
     damping.FlowDamping = bad;
-    CHECK(Validate(space).HasError());
-    CHECK(Validate(step).HasError());
-    CHECK(Validate(pipe).HasError());
-    CHECK(Validate(damping).HasError() == (bad != 0.0)); // Only no damping at all is allowed
-    CHECK(Validate(WaterDesc{}).HasError());
+    CHECK(Validate(space, EarthGravity).HasError());
+    CHECK(Validate(step, EarthGravity).HasError());
+    CHECK(Validate(pipe, EarthGravity).HasError());
+    CHECK(Validate(damping, EarthGravity).HasError() == (bad != 0.0)); // Only no damping at all is allowed
+    CHECK(Validate(ValidDesc, bad).HasError());
+    CHECK(Validate(WaterDesc{}, EarthGravity).HasError());
 }
 
 TEST_CASE("A step that is too long for the settings is rejected", "[sim][water]")
 {
     WaterDesc desc = ValidDesc;
     desc.StepSeconds = 0.25;
-    const auto result = Water::Create(desc);
+    const auto result = Water::Create(desc, EarthGravity);
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 
     desc.Space.CellSize = 2.0; // Larger columns allow a longer step
-    CHECK(Water::Create(desc).HasValue());
+    CHECK(Water::Create(desc, EarthGravity).HasValue());
+    // Stronger gravity makes waves faster, so it needs a shorter step
+    CHECK(Water::Create(desc, 4.0 * EarthGravity).HasError());
 }
 
 TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
@@ -231,9 +236,9 @@ TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e-41, 1e80, 0.0 },                             // FlowPerLevel is too large, and DepthPerFlow too small
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 });                            // FlowPerLevel is too small, so water would never flow
     CAPTURE(desc.StepSeconds, desc.PipeDepth);
-    REQUIRE(fudo::sim::water::IsFlowStable(desc));
+    REQUIRE(fudo::sim::water::IsFlowStable(desc, EarthGravity));
 
-    const auto result = Water::Create(desc);
+    const auto result = Water::Create(desc, EarthGravity);
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
 }
@@ -251,7 +256,7 @@ TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][wate
     {
         const double middle = (valid + invalid) / 2.0;
         desc.StepSeconds = middle;
-        (Validate(desc).IsSuccess() ? valid : invalid) = middle;
+        (Validate(desc, EarthGravity).IsSuccess() ? valid : invalid) = middle;
     }
     desc.StepSeconds = valid;
 
