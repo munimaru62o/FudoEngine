@@ -12,6 +12,8 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/wind/Wind.h"
+#include "fudo/sim/wind/WindCommand.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/Api.h"
@@ -21,6 +23,7 @@ namespace fudo::world
 namespace rules
 {
 class WaterGroundUpdater;
+class WindObstacleUpdater;
 } // namespace rules
 
 /**
@@ -44,6 +47,23 @@ struct WaterAreaDesc
      * It is the ground where the terrain has nothing solid above this height, e.g. where nothing was placed or everything was dug away.
      */
     float FloorHeight = 0.0f;
+};
+
+/**
+ * @struct WindAreaDesc
+ * @brief Where the wind of a world is calculated.
+ *
+ * The area is a box of wind chunks, and all of them are created with the world,
+ * so the memory and the time of a step depend on the size of the area.
+ * The cells at the sides of the area hold the ambient wind (see sim::Wind), so make it a little larger than the place to watch.
+ *
+ * @note The default area is intentionally empty, so a WindAreaDesc whose values were never set fails World::Create.
+ */
+struct WindAreaDesc
+{
+    /** The first and last chunks of the area, both included, in the chunks of sim::WindDesc::Space. */
+    core::ChunkCoord MinChunk{ 0, 0, 0 };
+    core::ChunkCoord MaxChunk{ -1, -1, -1 };
 };
 
 /**
@@ -87,6 +107,19 @@ struct WorldDesc
     WaterAreaDesc WaterArea;
 
     /**
+     * The wind, or nullptr for a world without wind.
+     * With a terrain too, the terrain blocks the wind, and Space.CellSize must not be smaller than the terrain's.
+     * With water too, StepSeconds must be the same as the water's, since Step advances both once.
+     *
+     * @note When the terrain changes, how much of each wind cell over it is solid is calculated again from the terrain cells in it.
+     *       So with larger wind cells, an edit costs about as much as the terrain chunks it touches, or a whole wind cell if that is larger.
+     */
+    const sim::WindDesc* Wind = nullptr;
+
+    /** Only used if Wind is given. */
+    WindAreaDesc WindArea;
+
+    /**
      * The acceleration of gravity (m/s^2), pulling down along -Z. One value for every module that uses it, so they agree.
      * Only used, and only checked to be more than 0, if a module that uses it is given (for now, the water).
      */
@@ -109,7 +142,7 @@ struct WorldDesc
  *   (e.g. the shape of the terrain to the water, so water flows into a hole that was dug).
  * - Edits go through the world (Enqueue), so they are checked in one place
  *   (e.g. that a material is registered) before they are queued.
- *   The modules are given out read-only (GetTerrain and GetWater return const pointers).
+ *   The modules are given out read-only (GetTerrain, GetWater and GetWind return const pointers).
  * - Each module is kept at a fixed address, so a pointer to a module stays valid when the world is moved
  *   (e.g. out of the Result that Create returns): the module moves to the destination with the world.
  *
@@ -139,20 +172,22 @@ class World
      * Fails with the first error found: the error of MaterialRegistry::Create / Register or of a module's Create,
      * ErrorCode::InvalidData if TerrainData cannot be used (see terrain::Deserialize),
      * or ErrorCode::InvalidArgument if WaterArea is empty or outside the range of the coordinates,
-     * if its FloorHeight is outside the limit, or if the water is finer than the terrain.
+     * if its FloorHeight is outside the limit, or if the water is finer than the terrain,
+     * and the same for WindArea and the wind, or if the water and the wind have different StepSeconds.
      */
     [[nodiscard]] FUDO_WORLD_API static core::Result<World> Create(const WorldDesc& desc);
 
   public:
     // Move-only. The modules stay at the same addresses when the world is moved, and move to the destination.
-    // Defined in the .cpp file, where rules::WaterGroundUpdater is a complete type.
+    // Defined in the .cpp file, where the rules are complete types.
     World(const World&) = delete;
     FUDO_WORLD_API World(World&&) noexcept;
     FUDO_WORLD_API ~World();
 
   private:
     World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
-        std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater);
+        std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
+        std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater);
 
   public:
     // Move assignment releases the modules the destination had.
@@ -162,9 +197,10 @@ class World
   public:
     /**
      * Advances the world by one fixed time step:
-     * applies the queued terrain edits, gives the new shape of the terrain to the water, then advances the water.
+     * applies the queued terrain edits, gives the new shape of the terrain to the water and the wind,
+     * then advances the water and the wind.
      *
-     * @note The water advances by sim::WaterDesc::StepSeconds, so the host calls Step once per that time.
+     * @note The water and the wind advance by their StepSeconds (the same if both exist), so the host calls Step once per that time.
      */
     FUDO_WORLD_API void Step();
 
@@ -184,6 +220,12 @@ class World
      * (e.g. ErrorCode::OutOfRange for a position outside the area of the water). Nothing is queued then.
      */
     [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::AddWaterCommand& command);
+
+    /**
+     * Queues a change of the ambient wind for the next Step.
+     * Fails with ErrorCode::InvalidArgument if the world has no wind, or with the error of sim::Wind::Enqueue. Nothing is queued then.
+     */
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::SetAmbientWindCommand& command);
 
     // --- Reading ---
 
@@ -206,6 +248,13 @@ class World
      */
     [[nodiscard]] const sim::Water* GetWater() const { return Water.get(); }
 
+    /**
+     * The wind, or nullptr if the world has none.
+     *
+     * @warning The pointer is valid as long as one from GetTerrain.
+     */
+    [[nodiscard]] const sim::Wind* GetWind() const { return Wind.get(); }
+
   private:
     core::MaterialRegistry Materials;
 
@@ -215,9 +264,15 @@ class World
     /** On the heap for the same reason. nullptr if the world has no water. */
     std::unique_ptr<sim::Water> Water;
 
+    /** On the heap for the same reason. nullptr if the world has no wind. */
+    std::unique_ptr<sim::Wind> Wind;
+
     // The coupling rules. Each is nullptr unless the world has both of its modules.
 
     /** Keeps the ground of the water in step with the terrain. */
     std::unique_ptr<rules::WaterGroundUpdater> WaterGroundUpdater;
+
+    /** Keeps how much of each wind cell is solid in step with the terrain. */
+    std::unique_ptr<rules::WindObstacleUpdater> WindObstacleUpdater;
 };
 } // namespace fudo::world

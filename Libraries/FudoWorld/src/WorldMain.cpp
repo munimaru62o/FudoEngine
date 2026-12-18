@@ -12,6 +12,7 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/terrain/Serialization.h"
 #include "rules/WaterGroundUpdater.h"
+#include "rules/WindObstacleUpdater.h"
 
 namespace fudo::world
 {
@@ -48,6 +49,41 @@ core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterArea
         }
     }
     return water;
+}
+
+/** Creates the wind with every chunk of the area. */
+core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc& area)
+{
+    core::Result<sim::Wind> wind = sim::Wind::Create(desc);
+    if (wind.HasError())
+    {
+        return wind;
+    }
+    if (area.MinChunk.X > area.MaxChunk.X || area.MinChunk.Y > area.MaxChunk.Y || area.MinChunk.Z > area.MaxChunk.Z)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the WindAreaDesc has MinChunk above MaxChunk on an axis");
+    }
+    if (!core::IsChunkInCellRange(desc.Space, area.MinChunk) || !core::IsChunkInCellRange(desc.Space, area.MaxChunk))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the WindAreaDesc reaches outside the range of cell coordinates");
+    }
+
+    // int64_t, since the last chunk can be the largest int32_t
+    for (int64_t z = area.MinChunk.Z; z <= area.MaxChunk.Z; ++z)
+    {
+        for (int64_t y = area.MinChunk.Y; y <= area.MaxChunk.Y; ++y)
+        {
+            for (int64_t x = area.MinChunk.X; x <= area.MaxChunk.X; ++x)
+            {
+                const core::ChunkCoord chunk{ static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) };
+                if (const core::ValidationResult created = wind->CreateChunk(chunk); created.HasError())
+                {
+                    return core::Unexpected{ created.GetError() };
+                }
+            }
+        }
+    }
+    return wind;
 }
 } // namespace
 
@@ -89,6 +125,22 @@ core::Result<World> World::Create(const WorldDesc& desc)
         waterModule = std::make_unique<sim::Water>(std::move(*created));
     }
 
+    std::unique_ptr<sim::Wind> windModule;
+    if (desc.Wind != nullptr)
+    {
+        // Step advances both once, so they have to advance by the same time
+        if (desc.Water != nullptr && desc.Water->StepSeconds != desc.Wind->StepSeconds)
+        {
+            return core::MakeError(core::ErrorCode::InvalidArgument, "the water and the wind must have the same StepSeconds");
+        }
+        core::Result<sim::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
+        if (created.HasError())
+        {
+            return core::Unexpected{ created.GetError() };
+        }
+        windModule = std::make_unique<sim::Wind>(std::move(*created));
+    }
+
     std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater;
     if (terrainModule != nullptr && waterModule != nullptr)
     {
@@ -101,15 +153,35 @@ core::Result<World> World::Create(const WorldDesc& desc)
         waterGroundUpdater = std::make_unique<rules::WaterGroundUpdater>(std::move(*created));
     }
 
-    return World(std::move(*materials), std::move(terrainModule), std::move(waterModule), std::move(waterGroundUpdater));
+    std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater;
+    if (terrainModule != nullptr && windModule != nullptr)
+    {
+        core::Result<rules::WindObstacleUpdater> created =
+            rules::WindObstacleUpdater::Create(terrainModule->GetSpace(), windModule->GetSpace(), desc.WindArea);
+        if (created.HasError())
+        {
+            return core::Unexpected{ created.GetError() };
+        }
+        windObstacleUpdater = std::make_unique<rules::WindObstacleUpdater>(std::move(*created));
+    }
+
+    return World(std::move(*materials),
+        std::move(terrainModule),
+        std::move(waterModule),
+        std::move(windModule),
+        std::move(waterGroundUpdater),
+        std::move(windObstacleUpdater));
 }
 
 World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
-    std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater)
+    std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
+    std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater)
     : Materials(std::move(materials))
     , Terrain(std::move(terrainModule))
     , Water(std::move(waterModule))
+    , Wind(std::move(windModule))
     , WaterGroundUpdater(std::move(waterGroundUpdater))
+    , WindObstacleUpdater(std::move(windObstacleUpdater))
 {
 }
 
@@ -130,11 +202,19 @@ void World::Step()
     {
         WaterGroundUpdater->Update(*Terrain, Materials, *Water);
     }
+    if (WindObstacleUpdater != nullptr)
+    {
+        WindObstacleUpdater->Update(*Terrain, Materials, *Wind);
+    }
 
     // 3. Advance the simulations
     if (Water != nullptr)
     {
         Water->Step();
+    }
+    if (Wind != nullptr)
+    {
+        Wind->Step();
     }
 }
 
@@ -160,5 +240,14 @@ core::ValidationResult World::Enqueue(const sim::AddWaterCommand& command)
         return core::MakeError(core::ErrorCode::InvalidArgument, "the world has no water");
     }
     return Water->Enqueue(command);
+}
+
+core::ValidationResult World::Enqueue(const sim::SetAmbientWindCommand& command)
+{
+    if (Wind == nullptr)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the world has no wind");
+    }
+    return Wind->Enqueue(command);
 }
 } // namespace fudo::world

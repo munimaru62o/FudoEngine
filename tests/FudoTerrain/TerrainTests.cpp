@@ -1,6 +1,7 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -23,6 +24,7 @@
 #include "fudo/terrain/Terrain.h"
 #include "fudo/terrain/TerrainCell.h"
 
+using Catch::Approx;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChangeReadResult;
@@ -594,6 +596,48 @@ TEST_CASE("The ground can be at the smallest and largest cell coordinates", "[te
     CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(First) + 1.0) * TerrainSpace.CellSize);
     SetAndApply(terrain, CellCoord{ First, Last, Last }, Stone);
     CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(Last) + 1.0) * TerrainSpace.CellSize);
+}
+
+TEST_CASE("The solid share counts the solid cells of a box by their fill", "[terrain]")
+{
+    constexpr uint8_t PartFill = 51;
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+    // 2 x 2 x 2 cells across a corner of eight chunks, so each cell is in its own chunk
+    const CellBox box{ CellCoord{ -1, -1, -1 }, CellCoord{ 0, 0, 0 } };
+    constexpr double CellCount = 8.0;
+
+    // No chunks, then one full solid cell
+    CHECK(terrain.GetSolidShare(box, materials) == 0.0);
+    SetAndApply(terrain, CellCoord{ -1, -1, -1 }, Stone);
+    CHECK(terrain.GetSolidShare(box, materials) == Approx(1.0 / CellCount));
+
+    // A partly filled cell counts by its fill. A material that is not solid does not count
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Sand, PartFill });
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, -1, 0 }, Leaves });
+    terrain.ApplyCommands();
+    CHECK(terrain.GetSolidShare(box, materials) == Approx((1.0 + GetFillRatio(PartFill)) / CellCount));
+
+    // Cells outside the box do not count
+    SetAndApply(terrain, CellCoord{ 1, 0, 0 }, Stone);
+    CHECK(terrain.GetSolidShare(box, materials) == Approx((1.0 + GetFillRatio(PartFill)) / CellCount));
+
+    // A box that solid cells fill to the top gives exactly 1, also a box of one cell
+    FillAndApply(terrain, box, Stone);
+    CHECK(terrain.GetSolidShare(box, materials) == 1.0);
+    CHECK(terrain.GetSolidShare(CellBox{ box.Min, box.Min }, materials) == 1.0);
+}
+
+TEST_CASE("The solid share of a box can reach the smallest and largest cell coordinates", "[terrain]")
+{
+    constexpr int32_t First = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Last = std::numeric_limits<int32_t>::max();
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+
+    SetAndApply(terrain, CellCoord{ First, Last, First }, Stone);
+    const CellBox box{ CellCoord{ First, Last - 1, First }, CellCoord{ First + 1, Last, First + 1 } };
+    CHECK(terrain.GetSolidShare(box, materials) == Approx(1.0 / 8.0));
 }
 
 TEST_CASE("Trace finds the first filled cell and the cell before it", "[terrain]")

@@ -21,6 +21,7 @@
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/material/Material.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Api.h"
@@ -183,6 +184,18 @@ class Terrain
     [[nodiscard]] std::optional<double> FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const;
 
     /**
+     * The share of a box of cells that solid materials (MaterialDef::IsSolid) fill, from 0 to 1,
+     * e.g. how much of a coarser cell of another grid the terrain blocks.
+     * A partly filled cell counts by its TerrainCell::Fill. Cells in no chunk are empty.
+     * Exactly 1 if every cell of the box is solid and filled up to its top.
+     *
+     * @param cells     Must not be empty (asserts, and gives 0).
+     * @param materials Tells which materials are solid. Every material in the box must be registered in it.
+     * @note The time grows with the number of cells in the box that are in chunks, and with the number of chunks the box touches.
+     */
+    [[nodiscard]] double GetSolidShare(const core::CellBox& cells, const core::MaterialRegistry& materials) const;
+
+    /**
      * The first filled cell (any material but EmptyMaterialId) on the segment between two world positions,
      * e.g. to pick the cell the player looks at.
      * std::nullopt if there is none, or if an end is outside the range of cell coordinates (including NaN and infinity).
@@ -249,8 +262,8 @@ class Terrain
     /** Creates a chunk of empty cells and returns its cells. The chunk must not exist. */
     std::span<TerrainCell> CreateChunk(const core::ChunkCoord& chunk);
 
-    /** Sets the cells of a chunk that are inside a box to a valid cell. The chunk must overlap the box. */
-    void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, const TerrainCell& value);
+    /** Sets the cells of a chunk from local.Min to local.Max (in the chunk's own coordinates) to a valid cell. */
+    void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& local, const TerrainCell& value);
 
     /** Remembers a chunk changed by the edits being applied, once per chunk, in the order of their first change. */
     void NoteChanged(const core::ChunkCoord& chunk);

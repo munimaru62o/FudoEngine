@@ -11,6 +11,7 @@
 #include <variant>
 
 #include "fudo/core/geometry/CellTraversal.h"
+#include "fudo/core/space/BoxChunks.h"
 #include "fudo/core/space/CellBox.h"
 
 namespace fudo::terrain
@@ -31,25 +32,6 @@ core::ValidationResult CheckEdit(const FillBoxCommand& command)
         return core::MakeError(core::ErrorCode::InvalidArgument, "the box of the edit has Min above Max on an axis");
     }
     return core::MakeSuccess();
-}
-
-/**
- * @struct LocalRange
- * @brief The cells of one axis of a chunk that are inside a box, in the chunk's local coordinates (both ends included).
- */
-struct LocalRange
-{
-    int32_t First;
-    int32_t Last;
-};
-
-/** The part of [boxMin, boxMax] in a chunk that starts at chunkOrigin and ends at the local coordinate lastLocal. */
-LocalRange ClipToChunk(int32_t boxMin, int32_t boxMax, int32_t chunkOrigin, int32_t lastLocal)
-{
-    // In int64_t, since a box can reach far from the chunk and the difference may not fit in int32_t
-    const int64_t first = std::max<int64_t>(int64_t{ boxMin } - chunkOrigin, 0);
-    const int64_t last = std::min<int64_t>(int64_t{ boxMax } - chunkOrigin, lastLocal);
-    return LocalRange{ static_cast<int32_t>(first), static_cast<int32_t>(last) };
 }
 } // namespace
 
@@ -131,6 +113,48 @@ std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column,
     return std::nullopt;
 }
 
+double Terrain::GetSolidShare(const core::CellBox& cells, const core::MaterialRegistry& materials) const
+{
+    FUDO_ASSERT_MSG(!core::IsEmpty(cells), "the box must have cells");
+    if (core::IsEmpty(cells))
+    {
+        return 0.0;
+    }
+    const core::GridSpace& space = Cells.GetSpace();
+    // The fills are summed as integers, so a box that solid cells fill to the top gives exactly 1
+    uint64_t solidFillSum = 0;
+    core::ForEachChunkInBox(space, cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+        const std::span<const TerrainCell> chunkCells = Cells.FindChunkData(chunk);
+        if (chunkCells.empty())
+        {
+            return;
+        }
+        for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
+        {
+            for (int32_t y = local.Min.Y; y <= local.Max.Y; ++y)
+            {
+                // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
+                std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.Min.X, y, z }));
+                for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++index)
+                {
+                    const TerrainCell& cell = chunkCells[index];
+                    if (materials.Get(cell.Material).IsSolid)
+                    {
+                        solidFillSum += cell.Fill;
+                    }
+                }
+            }
+        }
+    });
+    // In double, since the number of cells can be beyond int64_t for a huge box
+    double cellCount = 1.0;
+    for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
+    {
+        cellCount *= static_cast<double>(int64_t{ cells.Max[axis] } - cells.Min[axis] + 1);
+    }
+    return static_cast<double>(solidFillSum) / (cellCount * FullFill);
+}
+
 std::optional<TerrainHit> Terrain::Trace(const core::WorldPos& from, const core::WorldPos& to) const
 {
     std::optional<TerrainHit> hit;
@@ -183,28 +207,11 @@ void Terrain::Apply(const FillBoxCommand& command)
 {
     FUDO_ASSERT_MSG(!core::IsEmpty(command.Box), "Enqueue rejects empty boxes");
     const TerrainCell value = MakeTerrainCell(command.Material, command.Fill);
-    const core::GridSpace& space = Cells.GetSpace();
-    const core::ChunkCoord firstChunk = core::CellToChunk(space, command.Box.Min);
-    const core::ChunkCoord lastChunk = core::CellToChunk(space, command.Box.Max);
-    // The counters are int64_t, so a box that ends at the largest chunk coordinate does not overflow them
-    for (int64_t z = firstChunk.Z; z <= lastChunk.Z; ++z)
-    {
-        for (int64_t y = firstChunk.Y; y <= lastChunk.Y; ++y)
-        {
-            for (int64_t x = firstChunk.X; x <= lastChunk.X; ++x)
-            {
-                const core::ChunkCoord chunk{
-                    static_cast<int32_t>(x),
-                    static_cast<int32_t>(y),
-                    static_cast<int32_t>(z),
-                };
-                FillChunk(chunk, command.Box, value);
-            }
-        }
-    }
+    core::ForEachChunkInBox(
+        Cells.GetSpace(), command.Box, [&](const core::ChunkCoord& chunk, const core::CellBox& local) { FillChunk(chunk, local, value); });
 }
 
-void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box, const TerrainCell& value)
+void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& local, const TerrainCell& value)
 {
     FUDO_ASSERT_MSG(IsValid(value), "the cells of the terrain must stay valid");
     std::span<TerrainCell> cells = Cells.FindChunkData(chunk);
@@ -219,20 +226,14 @@ void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& box,
     }
 
     const core::GridSpace& space = Cells.GetSpace();
-    const core::CellCoord origin = core::ChunkToCell(space, chunk);
-    const int32_t lastLocal = core::GetChunkSizeInCells(space) - 1;
-    const LocalRange xs = ClipToChunk(box.Min.X, box.Max.X, origin.X, lastLocal);
-    const LocalRange ys = ClipToChunk(box.Min.Y, box.Max.Y, origin.Y, lastLocal);
-    const LocalRange zs = ClipToChunk(box.Min.Z, box.Max.Z, origin.Z, lastLocal);
-
     bool hasChanged = false;
-    for (int32_t z = zs.First; z <= zs.Last; ++z)
+    for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
     {
-        for (int32_t y = ys.First; y <= ys.Last; ++y)
+        for (int32_t y = local.Min.Y; y <= local.Max.Y; ++y)
         {
             // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
-            std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ xs.First, y, z }));
-            for (int32_t x = xs.First; x <= xs.Last; ++x, ++index)
+            std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.Min.X, y, z }));
+            for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++index)
             {
                 if (cells[index] != value)
                 {

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 
 namespace fudo::sim::wind
@@ -27,26 +28,39 @@ namespace fudo::sim::wind
 }
 
 /**
+ * How much of a face is open to the air (0 to 1): what the fuller of the two cells on its sides leaves open.
+ * A face on the edge of the wind, with no cell beyond it, takes the same cell for both sides.
+ *
+ * @param lowerSolidShare How much of the cell on the side toward - of the face is solid (0 to 1). The same for upperSolidShare.
+ */
+[[nodiscard]] inline float GetOpenShare(float lowerSolidShare, float upperSolidShare)
+{
+    return 1.0f - std::max(lowerSolidShare, upperSolidShare);
+}
+
+/**
  * How much more air flows out of a cell than into it, per second (1/s).
  *
- * @param velocitiesOut The velocities on its faces toward +X, +Y and +Z (m/s).
- * @param velocitiesIn  The velocities on its faces toward -X, -Y and -Z (m/s), positive into the cell.
+ * @param flowsOut The velocities on its faces toward +X, +Y and +Z (m/s), each times how open the face is (GetOpenShare).
+ * @param flowsIn  The same on its faces toward -X, -Y and -Z, with the velocities positive into the cell.
  */
-[[nodiscard]] inline float GetDivergence(const std::array<float, 3>& velocitiesOut, const std::array<float, 3>& velocitiesIn, float cellSize)
+[[nodiscard]] inline float GetDivergence(const std::array<float, 3>& flowsOut, const std::array<float, 3>& flowsIn, float cellSize)
 {
-    return (velocitiesOut[0] - velocitiesIn[0] + velocitiesOut[1] - velocitiesIn[1] + velocitiesOut[2] - velocitiesIn[2]) / cellSize;
+    return (flowsOut[0] - flowsIn[0] + flowsOut[1] - flowsIn[1] + flowsOut[2] - flowsIn[2]) / cellSize;
 }
 
 /**
  * One iteration of the pressure of a cell (Jacobi): the pressure that would make its divergence 0
  * if the pressures of its neighbors stayed as they are. The pressures are as in Wind (m^2/s).
+ * A face that is more open lets the pressure of its neighbor count for more.
  *
- * @param neighborPressureSum The sum of the pressures of the neighbors across the faces that the pressure changes.
- * @param neighborCount       How many those neighbors are (1 to 6). The other faces hold their velocity.
+ * @param openNeighborPressureSum The sum of the pressures of the neighbors across the faces that the pressure changes,
+ *                                each times how open the face is (GetOpenShare).
+ * @param openShareSum            The sum of how open those faces are. More than 0.
  */
-[[nodiscard]] inline float RelaxPressure(float neighborPressureSum, int neighborCount, float divergence, float cellSize)
+[[nodiscard]] inline float RelaxPressure(float openNeighborPressureSum, float openShareSum, float divergence, float cellSize)
 {
-    return (neighborPressureSum - cellSize * cellSize * divergence) / static_cast<float>(neighborCount);
+    return (openNeighborPressureSum - cellSize * cellSize * divergence) / openShareSum;
 }
 
 /**

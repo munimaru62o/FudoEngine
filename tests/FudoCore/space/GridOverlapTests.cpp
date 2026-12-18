@@ -9,11 +9,13 @@
 #include <limits>
 
 #include "Support/CoreStringMakers.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridOverlap.h"
 #include "fudo/core/space/GridSpace.h"
 
+using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ColumnBox;
@@ -117,4 +119,85 @@ TEST_CASE("GetColumnChunksOver works for sizes whose ratio is infinite in double
     const ColumnChunkBox box = GetColumnChunksOver(cells, ChunkCoord{ -5, 5, 0 }, columns);
     CHECK(box.Min == ColumnChunkCoord{ -1, 0 });
     CHECK(box.Max == ColumnChunkCoord{ -1, 0 });
+}
+
+TEST_CASE("GetCellsInCell gives the fine cells that a coarse cell covers", "[core][grid-overlap]")
+{
+    const GridSpace fine{ 0.5, 4 };
+
+    SECTION("The same size")
+    {
+        const CellBox box = GetCellsInCell(GridSpace{ 0.5, 2 }, CellCoord{ -3, 7, 0 }, fine);
+        CHECK(box.Min == CellCoord{ -3, 7, 0 });
+        CHECK(box.Max == CellCoord{ -3, 7, 0 });
+    }
+    SECTION("Coarse cells of 4 fine cells")
+    {
+        const CellBox box = GetCellsInCell(GridSpace{ 2.0, 2 }, CellCoord{ -1, 2, 0 }, fine);
+        CHECK(box.Min == CellCoord{ -4, 8, 0 });
+        CHECK(box.Max == CellCoord{ -1, 11, 3 });
+    }
+}
+
+TEST_CASE("IsCellInCellRange tells whether every fine cell of a coarse cell exists", "[core][grid-overlap]")
+{
+    const GridSpace fine{ 0.5, 4 };
+    CHECK(IsCellInCellRange(GridSpace{ 0.5, 4 }, CellCoord{ Lowest, Highest, Lowest }, fine));
+
+    // Coarse cells of 2 fine cells reach twice as far as the fine cells
+    const GridSpace coarse{ 1.0, 4 };
+    CHECK(IsCellInCellRange(coarse, CellCoord{ Lowest / 2, Highest / 2, Lowest / 2 }, fine));
+    CHECK_FALSE(IsCellInCellRange(coarse, CellCoord{ Lowest / 2 - 1, 0, 0 }, fine));
+    CHECK_FALSE(IsCellInCellRange(coarse, CellCoord{ 0, Highest / 2 + 1, 0 }, fine));
+    CHECK_FALSE(IsCellInCellRange(coarse, CellCoord{ 0, 0, Highest / 2 + 1 }, fine));
+    const CellBox last = GetCellsInCell(coarse, CellCoord{ Lowest / 2, Highest / 2, Highest / 2 }, fine);
+    CHECK(last.Min == CellCoord{ Lowest, Highest - 1, Highest - 1 });
+    CHECK(last.Max == CellCoord{ Lowest + 1, Highest, Highest });
+
+    // A ratio that is infinite in double
+    CHECK_FALSE(IsCellInCellRange(GridSpace{ 0x1p992, 0 }, CellCoord{ 0, 0, 0 }, GridSpace{ 0x1p-1000, 0 }));
+}
+
+TEST_CASE("GetCellsOverChunk gives the coarse cells over the fine cells of a chunk, for any sizes", "[core][grid-overlap]")
+{
+    const int32_t fineChunkShift = GENERATE(0, 2, 5);
+    const double coarseSize = GENERATE(0.5, 1.0, 4.0, 64.0);
+    const GridSpace fine{ 0.5, fineChunkShift };
+    const GridSpace coarse{ coarseSize, 2 };
+    CAPTURE(fineChunkShift, coarseSize);
+
+    for (int32_t i = -5; i <= 5; ++i)
+    {
+        const ChunkCoord chunk{ i, 2 * i + 1, -i };
+        const CellBox box = GetCellsOverChunk(fine, chunk, coarse);
+
+        // The slow and simple way: find the coarse cell over each fine cell from its position
+        const auto getCellOver = [&](const CellCoord& local) {
+            return WorldToCell(coarse, CellToWorldCenter(fine, ChunkToCell(fine, chunk) + local));
+        };
+        const int32_t last = GetChunkSizeInCells(fine) - 1;
+        CHECK(box.Min == getCellOver(CellCoord{ 0, 0, 0 }));
+        CHECK(box.Max == getCellOver(CellCoord{ last, last, last }));
+    }
+}
+
+TEST_CASE("GetCellsOverChunk works at the smallest and largest cell coordinates", "[core][grid-overlap]")
+{
+    const GridSpace fine{ 0.5, 4 };
+    const CellBox box = GetCellsOverChunk(fine, ChunkCoord{ Lowest >> 4, Highest >> 4, Lowest >> 4 }, GridSpace{ 0.5, 0 });
+    CHECK(box.Min == CellCoord{ Lowest, Highest - 15, Lowest });
+    CHECK(box.Max == CellCoord{ Lowest + 15, Highest, Lowest + 15 });
+}
+
+TEST_CASE("GetCellsOverChunk works for sizes whose ratio is infinite in double", "[core][grid-overlap]")
+{
+    const GridSpace fine{ 0x1p-1000, 0 };
+    const GridSpace coarse{ 0x1p992, 0 };
+    REQUIRE(Validate(fine).IsSuccess());
+    REQUIRE(Validate(coarse).IsSuccess());
+
+    // Every fine cell below 0 is in the coarse cell before 0, however small it is
+    const CellBox box = GetCellsOverChunk(fine, ChunkCoord{ -5, 5, 0 }, coarse);
+    CHECK(box.Min == CellCoord{ -1, 0, 0 });
+    CHECK(box.Max == CellCoord{ -1, 0, 0 });
 }
