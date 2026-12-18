@@ -26,11 +26,17 @@ class UPrimitiveComponent;
  *
  * @note A round body (a log, a ball) floats a little higher than its shape would,
  *       since the corners of its box, which are outside of it, count as part of it.
+ *       A body turned at an angle (not upright, on its side or upside down) floats a little deeper,
+ *       since each point stands for the height of its part from bottom to top, which is more than its shape at an angle.
  */
 UCLASS(ClassGroup = (Fudo), meta = (BlueprintSpawnableComponent))
 class FUDORUNTIME_API UFudoBuoyancyComponent : public UActorComponent
 {
     GENERATED_BODY()
+
+  public:
+    /** The most points along each axis, so a value set from Blueprint or C++ cannot stall the frame (at most 512 points). */
+    static constexpr int32 MaxPointsPerAxis = 8;
 
   public:
     UFudoBuoyancyComponent();
@@ -61,7 +67,10 @@ class FUDORUNTIME_API UFudoBuoyancyComponent : public UActorComponent
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fudo|Buoyancy", meta = (ClampMin = "0"))
     float WaterDrag = 1.0f;
 
-    /** How many points along X, Y and Z of the box around the mesh. More points follow the water more closely, and cost more. */
+    /**
+     * How many points along X, Y and Z of the box around the mesh. More points follow the water more closely, and cost more.
+     * Values outside 1 to MaxPointsPerAxis are used as the nearest of them (ClampMax is the same as MaxPointsPerAxis).
+     */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fudo|Buoyancy", meta = (ClampMin = "1", ClampMax = "8"))
     FIntVector PointCounts = FIntVector(2, 2, 2);
 };

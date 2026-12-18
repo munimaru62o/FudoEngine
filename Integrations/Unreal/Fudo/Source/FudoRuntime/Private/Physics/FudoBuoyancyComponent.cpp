@@ -50,7 +50,10 @@ void UFudoBuoyancyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     }
 
     // --- The share of each point ---
-    const FIntVector counts(FMath::Max(PointCounts.X, 1), FMath::Max(PointCounts.Y, 1), FMath::Max(PointCounts.Z, 1));
+    // ClampMax of the property only limits the details panel, so a value set from Blueprint or C++ is limited here
+    const FIntVector counts(FMath::Clamp(PointCounts.X, 1, MaxPointsPerAxis),
+        FMath::Clamp(PointCounts.Y, 1, MaxPointsPerAxis),
+        FMath::Clamp(PointCounts.Z, 1, MaxPointsPerAxis));
     const int32 pointCount = counts.X * counts.Y * counts.Z;
     const double massShare = body->GetMass() / pointCount;
     const double weightShare = massShare * -GetWorld()->GetGravityZ();
@@ -60,13 +63,19 @@ void UFudoBuoyancyComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     const FBox box = body->CalcLocalBounds().GetBox();
     const FVector partSize = box.GetSize() / FVector(counts);
     const FTransform& transform = body->GetComponentTransform();
-    // The height that a point stands for, upright. A leaning body is treated as if its parts stood upright
-    const double pointHeight = partSize.Z * FMath::Abs(transform.GetScale3D().Z);
+    // The edges of the part of a point in the world, turned and scaled with the body
+    const FVector partEdgeX = transform.TransformVector(FVector(partSize.X, 0.0, 0.0));
+    const FVector partEdgeY = transform.TransformVector(FVector(0.0, partSize.Y, 0.0));
+    const FVector partEdgeZ = transform.TransformVector(FVector(0.0, 0.0, partSize.Z));
     // A flat mesh (e.g. a plane) has no volume to float with
-    if (pointHeight <= 0.0)
+    if (partEdgeX.IsNearlyZero() || partEdgeY.IsNearlyZero() || partEdgeZ.IsNearlyZero())
     {
         return;
     }
+    // The height that a point stands for: from the bottom to the top of its part as it is turned,
+    // so the parts of a body lying on its side are as high as they are now, not as they would be standing.
+    // A part turned at an angle stands for a little more than its shape, which keeps the height continuous as it turns
+    const double pointHeight = FMath::Abs(partEdgeX.Z) + FMath::Abs(partEdgeY.Z) + FMath::Abs(partEdgeZ.Z);
     for (int32 z = 0; z < counts.Z; ++z)
     {
         for (int32 y = 0; y < counts.Y; ++y)
