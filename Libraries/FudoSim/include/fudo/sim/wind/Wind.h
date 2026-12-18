@@ -26,6 +26,15 @@ inline constexpr float MaxWindSpeed = 1000.0f;
 /** The most times that one Step may refine the pressure. More would take far longer than a step of a game. */
 inline constexpr int32_t MaxPressureIterations = 1000;
 
+// The range of the cell size of the wind (m), narrower than the one of every GridSpace,
+// since the wind is calculated in float with the cell size and its square.
+// Within it, even with MaxWindSpeed on every face, the divergence (up to 6 * MaxWindSpeed / CellSize),
+// the square of the cell size and the pressure (up to about 6 * MaxWindSpeed * CellSize) all stay far below the largest float,
+// and far above the smallest one. Wind cells are meant to be a few meters.
+
+inline constexpr double MinWindCellSize = 1.0 / 1024.0;
+inline constexpr double MaxWindCellSize = 1024.0;
+
 /**
  * @struct WindDesc
  * @brief The settings of the wind.
@@ -36,6 +45,7 @@ inline constexpr int32_t MaxPressureIterations = 1000;
  */
 struct WindDesc
 {
+    /** Its CellSize from MinWindCellSize to MaxWindCellSize. */
     core::GridSpace Space;
 
     /** The time that one Step advances (s). More than 0. */
@@ -52,7 +62,7 @@ struct WindDesc
     WindVelocity AmbientWind;
 };
 
-/** Fails with ErrorCode::InvalidArgument if a value breaks its rule. */
+/** Fails with ErrorCode::InvalidArgument if a value breaks its rule, including a cell size outside MinWindCellSize to MaxWindCellSize. */
 [[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WindDesc& desc);
 
 /**

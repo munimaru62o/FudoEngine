@@ -150,6 +150,13 @@ void ForEachCell(const core::GridSpace& space, Fn&& fn)
  */
 [[nodiscard]] float SampleFaces(const FloatGrid& grid, int32_t axis, const core::WorldPos& pos, float outside)
 {
+    // Outside the chunks the wind is the ambient one, even right next to them, where faces of a chunk are among the corners.
+    // TryWorldToCell fails for NaN and for positions outside the range of cell coordinates too
+    const core::Result<core::CellCoord> cell = core::TryWorldToCell(grid.GetSpace(), pos);
+    if (cell.HasError() || !grid.HasChunk(core::CellToChunk(grid.GetSpace(), *cell)))
+    {
+        return outside;
+    }
     // Beyond this many cells from 0 a position is outside the range of cell coordinates, and has no chunk
     constexpr double MaxCellDistance = 4.0e9;
     const double cellSize = grid.GetSpace().CellSize;
@@ -193,6 +200,10 @@ core::ValidationResult Validate(const WindDesc& desc)
     if (const core::ValidationResult space = core::Validate(desc.Space); space.HasError())
     {
         return space;
+    }
+    if (desc.Space.CellSize < MinWindCellSize || desc.Space.CellSize > MaxWindCellSize)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the CellSize of WindDesc::Space must be from MinWindCellSize to MaxWindCellSize");
     }
     if (!std::isfinite(desc.StepSeconds) || desc.StepSeconds <= 0.0)
     {

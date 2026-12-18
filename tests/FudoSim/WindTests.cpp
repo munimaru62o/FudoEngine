@@ -27,7 +27,9 @@ using fudo::core::GridSpace;
 using fudo::core::Result;
 using fudo::core::WorldPos;
 using fudo::sim::MaxPressureIterations;
+using fudo::sim::MaxWindCellSize;
 using fudo::sim::MaxWindSpeed;
+using fudo::sim::MinWindCellSize;
 using fudo::sim::SetAmbientWindCommand;
 using fudo::sim::Wind;
 using fudo::sim::WindDesc;
@@ -102,6 +104,14 @@ TEST_CASE("Validate accepts a valid WindDesc and rejects broken values", "[sim][
     SECTION("an invalid space")
     {
         desc.Space.CellSize = 0.3;
+    }
+    SECTION("a cell too large for the float calculation")
+    {
+        desc.Space.CellSize = MaxWindCellSize * 2.0;
+    }
+    SECTION("a cell too small for the float calculation")
+    {
+        desc.Space.CellSize = MinWindCellSize / 2.0;
     }
     SECTION("a step that is not more than 0")
     {
@@ -196,6 +206,25 @@ TEST_CASE("FindVelocity gives the ambient wind outside the chunks and for NaN", 
     CheckVelocity(wind.FindVelocity(WorldPos{ 100.0, 0.0, 0.0 }), ambient, 0.0f);
     CheckVelocity(wind.FindVelocity(WorldPos{ 0.0, 0.0, -1.0e12 }), ambient, 0.0f);
     CheckVelocity(wind.FindVelocity(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 }), ambient, 0.0f);
+}
+
+TEST_CASE("FindVelocity gives the ambient wind in a missing chunk next to the faces of other chunks", "[sim][wind]")
+{
+    // An L of three chunks. The missing one at (1, 1, 0) touches cell (3, 3, z) of chunk (0, 0, 0) at a corner,
+    // and that cell has a neighbor on every side, so its faces are not ones that hold the ambient wind
+    Wind wind = MakeWind(ValidDesc);
+    REQUIRE(wind.CreateChunk(ChunkCoord{ 0, 0, 0 }).HasValue());
+    REQUIRE(wind.CreateChunk(ChunkCoord{ 1, 0, 0 }).HasValue());
+    REQUIRE(wind.CreateChunk(ChunkCoord{ 0, 1, 0 }).HasValue());
+
+    // Right after the ambient wind changes, the air inside has not caught up with it
+    const WindVelocity ambient{ 5.0f, 5.0f, 0.0f };
+    REQUIRE(wind.Enqueue(SetAmbientWindCommand{ ambient }).HasValue());
+    wind.Step();
+    const WorldPos nearCorner{ 4.2, 4.2, 2.0 };
+    CheckVelocity(wind.FindVelocity(nearCorner), ambient, 0.0f);
+    const WorldPos insideNearCorner{ 3.8, 3.8, 2.0 };
+    CHECK_FALSE(wind.FindVelocity(insideNearCorner) == ambient);
 }
 
 TEST_CASE("A new ambient wind blows through the whole region", "[sim][wind]")
