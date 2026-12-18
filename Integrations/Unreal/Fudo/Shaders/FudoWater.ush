@@ -9,6 +9,9 @@
 //   B and A the velocity along X and Y (cm/s).
 // - FudoWaterBounds: the area that the texture covers, seen from above (a Vector parameter, cm):
 //   xy is the corner with the smallest X and Y, and zw the size.
+// - FudoWaterFullyWetDepth: the depth (a Scalar parameter, cm) from which a column counts fully as wet near the shore,
+//   for the functions that take a fullyWetDepth. With it, the shore counts a column as wet from the same depth as UFudoWater::FindSurface.
+//   Only this depth is shared: the level near the shore is found differently, so the drawn surface and FindSurface can differ there.
 //
 // Usage: add /Plugin/Fudo/FudoWater.ush to the Include File Paths of a Custom node, give it the parameters as inputs
 // (a Texture Object input named Surface also gives SurfaceSampler), and call the functions in its code:
@@ -69,10 +72,10 @@ FFudoWaterColumn FudoWaterSample(Texture2D surface, SamplerState surfaceSampler,
     return column;
 }
 
-/** How wet a column is, from 0 (no water) to 1 (dryDepth or deeper). */
-float FudoWaterGetWetness(float depth, float dryDepth)
+/** How wet a column is, from 0 (no water) to 1 (fullyWetDepth or deeper). */
+float FudoWaterGetWetness(float depth, float fullyWetDepth)
 {
-    return saturate(depth / dryDepth);
+    return saturate(depth / fullyWetDepth);
 }
 
 /**
@@ -85,10 +88,10 @@ float FudoWaterGetWetness(float depth, float dryDepth)
  * @param texel The size of a column in UV (1 / the size of the texture).
  * @param visibility How much the column is drawn: how wet the wettest of it and the columns around it is.
  */
-float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, float2 uv, float2 texel, float dryDepth, out float visibility)
+float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, float2 uv, float2 texel, float fullyWetDepth, out float visibility)
 {
     const float4 column = Texture2DSampleLevel(surface, surfaceSampler, uv, 0);
-    const float wetness = FudoWaterGetWetness(column.g, dryDepth);
+    const float wetness = FudoWaterGetWetness(column.g, fullyWetDepth);
     float weightedLevels = 0.0;
     float totalWeight = 0.0;
     visibility = wetness;
@@ -101,7 +104,7 @@ float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, fl
                 continue;
             }
             const float4 neighbor = Texture2DSampleLevel(surface, surfaceSampler, uv + float2(x, y) * texel, 0);
-            const float weight = FudoWaterGetWetness(neighbor.g, dryDepth);
+            const float weight = FudoWaterGetWetness(neighbor.g, fullyWetDepth);
             weightedLevels += weight * neighbor.r;
             totalWeight += weight;
             visibility = max(visibility, weight);
@@ -121,9 +124,10 @@ float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, fl
  * The level is from FudoWaterGetLevelToDraw, and the slope from the levels to draw at the columns on both sides.
  *
  * @param location The vertex, seen from above (cm), without the offset this gives it.
- * @param dryDepth The depth (cm) from which a column counts as fully wet. Shallower columns count as partly wet.
+ * @param fullyWetDepth The depth (cm) from which a column counts as fully wet. Shallower columns count as partly wet.
+ *                      Give it FudoWaterFullyWetDepth, the same depth as UFudoWater::FindSurface uses.
  */
-FFudoWaterVertex FudoWaterGetVertex(Texture2D surface, SamplerState surfaceSampler, float2 location, float4 bounds, float dryDepth)
+FFudoWaterVertex FudoWaterGetVertex(Texture2D surface, SamplerState surfaceSampler, float2 location, float4 bounds, float fullyWetDepth)
 {
     float width;
     float height;
@@ -134,14 +138,14 @@ FFudoWaterVertex FudoWaterGetVertex(Texture2D surface, SamplerState surfaceSampl
     const float2 uv = FudoWaterGetUV(location, bounds);
 
     FFudoWaterVertex vertex;
-    vertex.Level = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv, texel, dryDepth, vertex.Visibility);
+    vertex.Level = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv, texel, fullyWetDepth, vertex.Visibility);
 
     // The visibility of the columns next to it is not needed
     float neighborVisibility;
-    const float nextX = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv + float2(texel.x, 0), texel, dryDepth, neighborVisibility);
-    const float previousX = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv - float2(texel.x, 0), texel, dryDepth, neighborVisibility);
-    const float nextY = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv + float2(0, texel.y), texel, dryDepth, neighborVisibility);
-    const float previousY = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv - float2(0, texel.y), texel, dryDepth, neighborVisibility);
+    const float nextX = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv + float2(texel.x, 0), texel, fullyWetDepth, neighborVisibility);
+    const float previousX = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv - float2(texel.x, 0), texel, fullyWetDepth, neighborVisibility);
+    const float nextY = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv + float2(0, texel.y), texel, fullyWetDepth, neighborVisibility);
+    const float previousY = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv - float2(0, texel.y), texel, fullyWetDepth, neighborVisibility);
     vertex.Slope = float2(nextX - previousX, nextY - previousY) / (2.0 * columnSize);
     return vertex;
 }

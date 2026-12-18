@@ -17,6 +17,10 @@
  * - FudoWaterSurface (Texture Object parameter): the surface texture of the water (UFudoWater::GetSurfaceTexture).
  * - FudoWaterBounds (Vector parameter): the area the texture covers, seen from above (cm): the corner with the smallest X and Y in
  *   R and G, and the size in B and A.
+ * - FudoWaterFullyWetDepth (Scalar parameter): the depth (cm) from which a column counts fully as wet near the shore
+ *   (fudo::sim::FullyWetDepth). Give it to the functions of FudoWater.ush that take a fullyWetDepth,
+ *   so the shore that is drawn counts a column as wet from the same depth as UFudoWater::FindSurface does.
+ *   Only this depth is shared: how the level near the shore is found differs, so the two can differ a little there.
  * The texture stays the same object while the water is updated, so the materials keep reading the latest water.
  *
  * The material reads the water with the functions of the shader file /Plugin/Fudo/FudoWater.ush, in a Custom node.
@@ -40,6 +44,7 @@ class FUDORUNTIME_API UFudoWaterParametersComponent : public UActorComponent
   public:
     static const FName SurfaceParameterName;
     static const FName BoundsParameterName;
+    static const FName FullyWetDepthParameterName;
 
   public:
     UFudoWaterParametersComponent();

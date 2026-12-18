@@ -4,15 +4,18 @@
 #include "fudo/sim/water/Water.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 
 #include "WaterFlow.h"
+#include "WaterSurfaceBlend.h"
 #include "fudo/core/base/Assert.h"
 
 namespace fudo::sim
@@ -20,6 +23,14 @@ namespace fudo::sim
 namespace
 {
 using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
+
+/** Whether a coordinate of a column or a chunk, in int64_t since it can be one past int32_t, is within int32_t. */
+bool IsInInt32Range(int64_t x, int64_t y)
+{
+    constexpr int64_t First = std::numeric_limits<int32_t>::min();
+    constexpr int64_t Last = std::numeric_limits<int32_t>::max();
+    return x >= First && x <= Last && y >= First && y <= Last;
+}
 
 /**
  * @class ChunkReader
@@ -57,9 +68,7 @@ class ChunkReader
     /** The values of a chunk, or an empty span if it does not exist. The coordinates are int64_t, since they can be one past int32_t. */
     [[nodiscard]] static std::span<const float> FindChunk(const FloatGrid& grid, int64_t x, int64_t y)
     {
-        constexpr int64_t First = std::numeric_limits<int32_t>::min();
-        constexpr int64_t Last = std::numeric_limits<int32_t>::max();
-        if (x < First || x > Last || y < First || y > Last)
+        if (!IsInInt32Range(x, y))
         {
             return {};
         }
@@ -101,6 +110,16 @@ water::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& 
         flowsX.Get(x, y),
         flowsY.Get(x, y),
     };
+}
+
+/** The value of a column, or nullptr if its chunk does not exist. The coordinates are int64_t, since they can be one past int32_t. */
+const float* TryGetAt(const FloatGrid& grid, int64_t x, int64_t y)
+{
+    if (!IsInInt32Range(x, y))
+    {
+        return nullptr;
+    }
+    return grid.TryGet(core::ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
 }
 
 /** Calls fn(index, x, y) for every column of a chunk, in the order of LocalToIndex. */
@@ -365,6 +384,19 @@ void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) co
     });
 }
 
+WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
+{
+    // Nothing flows through the edge of the water, as in GetColumnFlows
+    const auto flowOrZero = [](const float* flow) { return flow != nullptr ? *flow : 0.0f; };
+    const water::ColumnFlows flows{
+        flowOrZero(TryGetAt(FlowsX, int64_t{ column.X } - 1, column.Y)),
+        flowOrZero(TryGetAt(FlowsY, column.X, int64_t{ column.Y } - 1)),
+        FlowsX.Get(column),
+        FlowsY.Get(column),
+    };
+    return water::GetVelocity(flows, Depths.Get(column), static_cast<float>(Desc.Space.CellSize));
+}
+
 float Water::GetDepth(const core::ColumnCoord& column) const
 {
     const float* depth = Depths.TryGet(column);
@@ -374,6 +406,38 @@ float Water::GetDepth(const core::ColumnCoord& column) const
 const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
 {
     return GroundHeights.TryGet(column);
+}
+
+std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
+{
+    const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
+    if (column.HasError() || !Depths.HasChunk(core::CellToChunk(Desc.Space, *column)))
+    {
+        return std::nullopt;
+    }
+    // The position in columns from the center of column 0, so the four columns around it start at the floor of it
+    const double x = pos.X / Desc.Space.CellSize - 0.5;
+    const double y = pos.Y / Desc.Space.CellSize - 0.5;
+    const double firstX = std::floor(x);
+    const double firstY = std::floor(y);
+
+    std::array<water::ColumnWater, 4> waters;
+    std::array<const water::ColumnWater*, 4> columns{};
+    for (std::size_t i = 0; i < columns.size(); ++i)
+    {
+        // In the order of BlendColumns: along X first, then along Y. A column past int32_t has no chunk
+        const int64_t columnX = static_cast<int64_t>(firstX) + static_cast<int64_t>(i % 2);
+        const int64_t columnY = static_cast<int64_t>(firstY) + static_cast<int64_t>(i / 2);
+        const float* groundHeight = TryGetAt(GroundHeights, columnX, columnY);
+        if (groundHeight == nullptr)
+        {
+            continue;
+        }
+        const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
+        waters[i] = water::ColumnWater{ *groundHeight, Depths.Get(around), GetColumnVelocity(around) };
+        columns[i] = &waters[i];
+    }
+    return water::BlendColumns(columns, static_cast<float>(x - firstX), static_cast<float>(y - firstY));
 }
 
 bool Water::IsUnderwater(const core::WorldPos& pos) const

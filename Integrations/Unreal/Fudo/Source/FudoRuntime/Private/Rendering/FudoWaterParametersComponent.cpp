@@ -8,12 +8,16 @@
 #include "Engine/World.h"
 #include "FudoLog.h"
 #include "GameFramework/Actor.h"
+#include "Grid/FudoConversion.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "World/FudoWater.h"
 #include "World/FudoWorldSubsystem.h"
 
+#include "fudo/sim/water/Water.h"
+
 const FName UFudoWaterParametersComponent::SurfaceParameterName(TEXT("FudoWaterSurface"));
 const FName UFudoWaterParametersComponent::BoundsParameterName(TEXT("FudoWaterBounds"));
+const FName UFudoWaterParametersComponent::FullyWetDepthParameterName(TEXT("FudoWaterFullyWetDepth"));
 
 UFudoWaterParametersComponent::UFudoWaterParametersComponent()
 {
@@ -32,6 +36,7 @@ int32 UFudoWaterParametersComponent::UpdateMaterials()
     }
     const FBox2D bounds = water->GetSurfaceBounds();
     const FLinearColor boundsValue(bounds.Min.X, bounds.Min.Y, bounds.GetSize().X, bounds.GetSize().Y);
+    const float fullyWetDepth = static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
 
     int32 updatedCount = 0;
     TInlineComponentArray<UMeshComponent*> meshes(GetOwner());
@@ -49,6 +54,7 @@ int32 UFudoWaterParametersComponent::UpdateMaterials()
             UMaterialInstanceDynamic* materialInstance = mesh->CreateDynamicMaterialInstance(index);
             materialInstance->SetTextureParameterValue(SurfaceParameterName, texture);
             materialInstance->SetVectorParameterValue(BoundsParameterName, boundsValue);
+            materialInstance->SetScalarParameterValue(FullyWetDepthParameterName, fullyWetDepth);
             ++updatedCount;
         }
     }
