@@ -27,7 +27,8 @@ The only drawing Fudo has itself is a set of debug views.
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment
 - Water that flows on the surface, and follows the terrain as it is dug or built up
-- Wind in a 3D grid that keeps the air even, with an ambient wind that blows in from the edges (not yet in a world or in Unreal)
+- Wind in a 3D grid that keeps the air even, with an ambient wind that blows in from the edges,
+  and the terrain blocking it in a world (not yet in Unreal)
 - Unreal: capturing the collision of landscapes and static meshes into the terrain, so water flows along an ordinary level.
   The highest cell of each column is filled as high as the surface, so slopes do not become steps of whole cells
 - Unreal: baking that terrain in the editor, so the game does not capture the level when it starts
@@ -39,20 +40,27 @@ The only drawing Fudo has itself is a set of debug views.
 
 ## Planned
 
-1. Heat
-2. Wind and fire
+1. Wind in Unreal: debug views, and handing the water and the wind to Niagara
+2. Heat, updrafts and fire
 3. Rain and erosion
+
+## Documentation
+
+| Topic | For users | How it works |
+|---|---|---|
+| Water | [Using the water](docs/water/Usage.md) | [How the water works](docs/water/HowItWorks.md) |
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
 | `Libraries/FudoCore` | Coordinates, chunked grids, change tracking, command queue, materials |
-| `Libraries/FudoSim` | The simulations. For now, water flowing on the surface |
+| `Libraries/FudoSim` | The simulations: water flowing on the surface, and wind |
 | `Libraries/FudoTerrain` | The terrain, its edit commands, and storing it as bytes |
 | `Libraries/FudoWorld` | The entry point for a host: creates the modules, advances them step by step, and passes changes between them |
 | `Integrations/Unreal/Fudo` | The Unreal Engine plugin |
 | `tests` | Tests of the core (Catch2) |
+| `docs` | Documentation: how to use each part, and how it works |
 
 Dependencies only go down: `FudoWorld` uses `FudoSim` and `FudoTerrain`, and all of them use `FudoCore`. `FudoSim` and `FudoTerrain` do not know each other.
 
