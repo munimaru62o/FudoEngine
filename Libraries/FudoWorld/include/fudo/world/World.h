@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 
+#include "fudo/core/base/Profiler.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/Coord.h"
@@ -133,6 +134,14 @@ struct WorldDesc
      * Only used, and only checked to be more than 0, if a module that uses it is given (for now, the water).
      */
     double Gravity = 0.0;
+
+    /**
+     * Told where the time of each Step goes: the whole Step, each module, and the parts of the water and the wind.
+     * Nothing is told by default.
+     *
+     * @warning Unlike the rest of the desc, the world keeps it: its functions and Context must stay valid while the world exists.
+     */
+    core::Profiler Profiler;
 };
 
 // Only the functions implemented in the .cpp file are exported, not the whole class:
@@ -197,7 +206,7 @@ class World
   private:
     World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
         std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
-        std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval);
+        std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval, const core::Profiler& profiler);
 
   public:
     // Move assignment releases the modules the destination had.
@@ -288,6 +297,9 @@ class World
     std::unique_ptr<rules::WindObstacleUpdater> WindObstacleUpdater;
 
   private:
+    /** From WorldDesc::Profiler. The modules have copies of it. */
+    core::Profiler Profiler;
+
     /** The wind advances once every this many Steps (WindDesc::StepSeconds / WorldDesc::StepSeconds). 1 without wind. */
     int32_t WindStepInterval = 1;
 

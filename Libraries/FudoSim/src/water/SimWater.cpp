@@ -268,10 +268,16 @@ core::ValidationResult Water::Enqueue(const AddWaterCommand& command)
 void Water::Step()
 {
     ApplyCommands();
-    UpdateFlows();
-    UpdateOutflowScales();
-    LimitFlows();
-    MoveWater();
+    {
+        const core::ProfileScope scope(Profiler, "Fudo Water Flows");
+        UpdateFlows();
+        UpdateOutflowScales();
+        LimitFlows();
+    }
+    {
+        const core::ProfileScope scope(Profiler, "Fudo Water Move");
+        MoveWater();
+    }
 }
 
 void Water::ApplyCommands()

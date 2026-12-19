@@ -494,12 +494,24 @@ void Wind::Step()
 {
     UpdateInteriors();
     ApplyCommands();
-    Advect();
-    SetFixedFaces();
-    UpdateDivergences();
-    UpdatePressureWeights();
-    SolvePressures();
-    SubtractPressureGradients();
+    {
+        const core::ProfileScope scope(Profiler, "Fudo Wind Advect");
+        Advect();
+    }
+    {
+        const core::ProfileScope scope(Profiler, "Fudo Wind Divergences");
+        SetFixedFaces();
+        UpdateDivergences();
+        UpdatePressureWeights();
+    }
+    {
+        const core::ProfileScope scope(Profiler, "Fudo Wind Pressure");
+        SolvePressures();
+    }
+    {
+        const core::ProfileScope scope(Profiler, "Fudo Wind Velocities");
+        SubtractPressureGradients();
+    }
 }
 
 void Wind::UpdateInteriors()

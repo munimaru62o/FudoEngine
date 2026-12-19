@@ -16,6 +16,7 @@
 #include "EngineUtils.h"
 #include "FudoLog.h"
 #include "Grid/FudoConversion.h"
+#include "Profiling/FudoProfiler.h"
 #include "Settings/FudoMaterialRow.h"
 #include "Settings/FudoSettings.h"
 #include "Settings/FudoSettingsConversion.h"
@@ -429,6 +430,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     worldDesc.Terrain = &terrainDesc;
     worldDesc.StepSeconds = 1.0 / settings.StepsPerSecond;
     worldDesc.Gravity = gravity;
+    worldDesc.Profiler = FudoProfiler::Get();
     if (waterDescs.IsSet())
     {
         worldDesc.Water = &waterDescs->Water;
