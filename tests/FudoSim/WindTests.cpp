@@ -3,6 +3,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -34,6 +35,7 @@ using fudo::core::WorldPos;
 using fudo::sim::MaxPressureIterations;
 using fudo::sim::MaxWindCellSize;
 using fudo::sim::MaxWindSpeed;
+using fudo::sim::MinOpenShare;
 using fudo::sim::MinWindCellSize;
 using fudo::sim::SetAmbientWindCommand;
 using fudo::sim::Wind;
@@ -361,6 +363,41 @@ TEST_CASE("A face closed by a thin solid thing stops the wind, though the cells 
     const WorldPos face{ (cell.X + 1.0) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
     CHECK(wind.FindVelocity(face).X == Approx(0.0f).margin(1.0e-4f));
     CHECK(FindCellVelocity(wind, cell).X > 0.0f);
+}
+
+TEST_CASE("A face open by almost nothing is closed, so the wind stays finite", "[sim][wind]")
+{
+    const float tinyShare = GENERATE(1.0e-40f, MinOpenShare / 2.0f);
+    WindDesc desc = ValidDesc;
+    desc.AmbientWind = WindVelocity{ 5.0f, 0.0f, 0.0f };
+    Wind wind = MakeWind(desc);
+    CreateRegion(wind);
+    // A cell next to the edge where the ambient wind blows in, so its face from the edge holds the ambient wind,
+    // and its other faces almost closed (with the faces toward it of the cells before it along Y and Z):
+    // the faces that the pressure changes add up to almost nothing
+    const CellCoord cell{ -3, 0, 0 };
+    const CellBox cells{ CellCoord{ -3, -1, -1 }, cell };
+    const std::vector<WindObstacle> almostClosed(4, WindObstacle{ 0.0f, { tinyShare, tinyShare, tinyShare } });
+    REQUIRE(wind.SetObstacles(cells, almostClosed).IsSuccess());
+    CHECK(*wind.TryGetNextOpenShare(cell, 0) == 0.0f);
+    constexpr int32_t StepCount = 5;
+    for (int32_t step = 0; step < StepCount; ++step)
+    {
+        wind.Step();
+    }
+    for (int32_t i = 0; i < wind.GetChunkCount(); ++i)
+    {
+        for (const WindVelocity& velocity : GetChunkVelocities(wind, wind.GetChunkCoord(i)))
+        {
+            REQUIRE(std::isfinite(velocity.X));
+            REQUIRE(std::isfinite(velocity.Y));
+            REQUIRE(std::isfinite(velocity.Z));
+        }
+    }
+
+    // A face open by MinOpenShare stays open
+    REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 0.0f, { MinOpenShare, 1.0f, 1.0f } } }).IsSuccess());
+    CHECK(*wind.TryGetNextOpenShare(cell, 0) == MinOpenShare);
 }
 
 TEST_CASE("No wind blows in a solid cell, even at the edge", "[sim][wind]")

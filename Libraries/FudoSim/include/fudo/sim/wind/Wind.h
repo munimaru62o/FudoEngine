@@ -40,6 +40,13 @@ inline constexpr double MinWindCellSize = 1.0 / 1024.0;
 inline constexpr double MaxWindCellSize = 1024.0;
 
 /**
+ * Faces less open than this are closed (see Wind::SetObstacles).
+ * The pressure of a cell is divided by how open its faces are, so a face open by almost nothing would make it overflow.
+ * With this, the pressure stays within about 1000 times the bound above, far below the largest float.
+ */
+inline constexpr float MinOpenShare = 0.001f;
+
+/**
  * @struct WindDesc
  * @brief The settings of the wind.
  *
@@ -172,6 +179,7 @@ class Wind
      *
      * @param obstacles The obstacles of the cells of the box, along X first, then Y, then Z.
      * @note The faces toward -X, -Y and -Z of the box belong to the cells before it, and are not changed.
+     * @note A face less open than MinOpenShare is kept closed (0), e.g. a gap of a few terrain cells in a large wall.
      */
     [[nodiscard]] core::ValidationResult SetObstacles(const core::CellBox& cells, std::span<const WindObstacle> obstacles);
 

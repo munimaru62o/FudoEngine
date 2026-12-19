@@ -508,7 +508,8 @@ core::ValidationResult Wind::SetObstacles(const core::CellBox& cells, std::span<
                     solidShares[to] = obstacle.SolidShare;
                     for (int32_t axis = 0; axis < AxisCount; ++axis)
                     {
-                        openShares[axis][to] = obstacle.NextOpenShares[axis];
+                        const float openShare = obstacle.NextOpenShares[axis];
+                        openShares[axis][to] = openShare >= MinOpenShare ? openShare : 0.0f;
                     }
                 }
             }

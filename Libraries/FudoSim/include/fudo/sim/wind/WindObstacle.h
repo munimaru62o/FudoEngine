@@ -22,6 +22,7 @@ struct WindObstacle
 
     /**
      * How open the faces of the cell toward +X, +Y and +Z are, from 0 (closed) to 1 (open), by the index of the axis.
+     * Less than MinOpenShare is closed.
      * The air flows through only that much of a face. The faces toward -X, -Y and -Z are those of the cells before it.
      */
     std::array<float, 3> NextOpenShares{ 1.0f, 1.0f, 1.0f };

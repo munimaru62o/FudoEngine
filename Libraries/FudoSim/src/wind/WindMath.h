@@ -44,7 +44,7 @@ namespace fudo::sim::wind
  *
  * @param openNeighborPressureSum The sum of the pressures of the neighbors across the faces that the pressure changes,
  *                                each times how open the face is (see Wind::SetObstacles).
- * @param openShareSum            The sum of how open those faces are. More than 0.
+ * @param openShareSum            The sum of how open those faces are. At least MinOpenShare, so the pressure does not overflow.
  */
 [[nodiscard]] inline float RelaxPressure(float openNeighborPressureSum, float openShareSum, float divergence, float cellSize)
 {
