@@ -50,7 +50,7 @@ namespace fudo::sim::wind
 }
 
 /**
- * One iteration of the pressure of a cell (Jacobi): the pressure that would make its divergence 0
+ * One refinement of the pressure of a cell: the pressure that would make its divergence 0
  * if the pressures of its neighbors stayed as they are. The pressures are as in Wind (m^2/s).
  * A face that is more open lets the pressure of its neighbor count for more.
  *

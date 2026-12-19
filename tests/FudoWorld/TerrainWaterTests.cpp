@@ -81,6 +81,7 @@ WorldDesc MakeDesc(const TerrainDesc* terrain, const WaterDesc* water, const Wat
     desc.EmptyMaterial = MaterialDef{ EmptyMaterialId, "Air", false };
     desc.Materials = Materials;
     desc.Terrain = terrain;
+    desc.StepSeconds = WaterSettings.StepSeconds;
     desc.Water = water;
     desc.WaterArea = area;
     desc.Gravity = EarthGravity;

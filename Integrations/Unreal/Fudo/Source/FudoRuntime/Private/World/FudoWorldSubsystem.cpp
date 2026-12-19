@@ -427,6 +427,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     worldDesc.EmptyMaterial = materials.EmptyMaterial;
     worldDesc.Materials = materials.Materials;
     worldDesc.Terrain = &terrainDesc;
+    worldDesc.StepSeconds = 1.0 / settings.StepsPerSecond;
     worldDesc.Gravity = gravity;
     if (waterDescs.IsSet())
     {
