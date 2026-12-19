@@ -640,6 +640,50 @@ TEST_CASE("The solid share of a box can reach the smallest and largest cell coor
     CHECK(terrain.GetSolidShare(box, materials) == Approx(1.0 / 8.0));
 }
 
+TEST_CASE("The blocked share sees a box through along an axis, and a partly filled cell blocks the lower part of its side", "[terrain]")
+{
+    constexpr uint8_t LowFill = 51;
+    constexpr uint8_t HighFill = 153;
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+    // 2 x 2 x 2 cells across a corner of eight chunks, so the cells of each line are in two chunks
+    const CellBox box{ CellCoord{ -1, -1, -1 }, CellCoord{ 0, 0, 0 } };
+    constexpr double LineCount = 4.0;
+    constexpr int32_t X = 0;
+    constexpr int32_t Y = 1;
+    constexpr int32_t Z = 2;
+
+    // No chunks
+    for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
+    {
+        CHECK(terrain.GetBlockedShare(box, axis, materials) == 0.0);
+    }
+
+    // One full solid cell blocks one line along every axis, wherever it is on the line
+    SetAndApply(terrain, CellCoord{ 0, -1, -1 }, Stone);
+    for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
+    {
+        CHECK(terrain.GetBlockedShare(box, axis, materials) == Approx(1.0 / LineCount));
+    }
+
+    // Two partly filled cells on one line along X: the fuller one blocks it. Along Z, each blocks its line completely
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ -1, 0, 0 }, Sand, LowFill });
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Sand, HighFill });
+    terrain.ApplyCommands();
+    CHECK(terrain.GetBlockedShare(box, X, materials) == Approx((1.0 + GetFillRatio(HighFill)) / LineCount));
+    CHECK(terrain.GetBlockedShare(box, Z, materials) == Approx(3.0 / LineCount));
+
+    // A material that is not solid does not block, and cells outside the box do not count
+    SetAndApply(terrain, CellCoord{ -1, -1, 0 }, Leaves);
+    SetAndApply(terrain, CellCoord{ -1, -1, 1 }, Stone);
+    CHECK(terrain.GetBlockedShare(box, Z, materials) == Approx(3.0 / LineCount));
+
+    // A wall one cell thick across the lines along Y closes them exactly, even though the box is only half solid
+    FillAndApply(terrain, CellBox{ CellCoord{ -1, 0, -1 }, CellCoord{ 0, 0, 0 } }, Stone);
+    CHECK(terrain.GetBlockedShare(box, Y, materials) == 1.0);
+    CHECK(terrain.GetSolidShare(box, materials) < 1.0);
+}
+
 TEST_CASE("Trace finds the first filled cell and the cell before it", "[terrain]")
 {
     Terrain terrain = MakeTerrain();

@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
 
 namespace fudo::sim::wind
@@ -28,20 +27,9 @@ namespace fudo::sim::wind
 }
 
 /**
- * How much of a face is open to the air (0 to 1): what the fuller of the two cells on its sides leaves open.
- * A face on the edge of the wind, with no cell beyond it, takes the same cell for both sides.
- *
- * @param lowerSolidShare How much of the cell on the side toward - of the face is solid (0 to 1). The same for upperSolidShare.
- */
-[[nodiscard]] inline float GetOpenShare(float lowerSolidShare, float upperSolidShare)
-{
-    return 1.0f - std::max(lowerSolidShare, upperSolidShare);
-}
-
-/**
  * How much more air flows out of a cell than into it, per second (1/s).
  *
- * @param flowsOut The velocities on its faces toward +X, +Y and +Z (m/s), each times how open the face is (GetOpenShare).
+ * @param flowsOut The velocities on its faces toward +X, +Y and +Z (m/s), each times how open the face is (see Wind::SetObstacles).
  * @param flowsIn  The same on its faces toward -X, -Y and -Z, with the velocities positive into the cell.
  */
 [[nodiscard]] inline float GetDivergence(const std::array<float, 3>& flowsOut, const std::array<float, 3>& flowsIn, float cellSize)
@@ -55,7 +43,7 @@ namespace fudo::sim::wind
  * A face that is more open lets the pressure of its neighbor count for more.
  *
  * @param openNeighborPressureSum The sum of the pressures of the neighbors across the faces that the pressure changes,
- *                                each times how open the face is (GetOpenShare).
+ *                                each times how open the face is (see Wind::SetObstacles).
  * @param openShareSum            The sum of how open those faces are. More than 0.
  */
 [[nodiscard]] inline float RelaxPressure(float openNeighborPressureSum, float openShareSum, float divergence, float cellSize)

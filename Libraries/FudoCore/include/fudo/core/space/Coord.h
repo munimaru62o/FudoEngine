@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -64,6 +65,16 @@ struct Vec3
     {
         FUDO_ASSERT_MSG(axis >= 0 && axis < AxisCount, "the axis of a Vec3 must be 0, 1 or 2");
         return axis == 0 ? X : (axis == 1 ? Y : Z);
+    }
+
+    /**
+     * The two axes other than an axis, in increasing order (e.g. Y and Z for X), such as the axes across lines along it.
+     * Another axis is a bug (asserts), and gives X and Z then.
+     */
+    [[nodiscard]] static constexpr std::array<int32_t, 2> GetOtherAxes(int32_t axis)
+    {
+        FUDO_ASSERT_MSG(axis >= 0 && axis < AxisCount, "the axis of a Vec3 must be 0, 1 or 2");
+        return std::array<int32_t, 2>{ axis == 0 ? 1 : 0, axis == 2 ? 1 : 2 };
     }
 
     T X = T{};

@@ -13,12 +13,14 @@
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
+#include "Support/WindObstacles.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/wind/Wind.h"
 #include "fudo/sim/wind/WindCommand.h"
+#include "fudo/sim/wind/WindObstacle.h"
 #include "fudo/sim/wind/WindVelocity.h"
 
 using Catch::Approx;
@@ -36,7 +38,9 @@ using fudo::sim::MinWindCellSize;
 using fudo::sim::SetAmbientWindCommand;
 using fudo::sim::Wind;
 using fudo::sim::WindDesc;
+using fudo::sim::WindObstacle;
 using fudo::sim::WindVelocity;
+using fudo::tests::SetSolidBox;
 
 namespace
 {
@@ -89,16 +93,6 @@ std::vector<WindVelocity> GetChunkVelocities(const Wind& wind, const ChunkCoord&
     }
     FAIL("the chunk does not exist");
     return velocities;
-}
-
-/** Sets the same solid share in every cell of a box. */
-void SetSolidShare(Wind& wind, const CellBox& cells, float share)
-{
-    const std::size_t count = static_cast<std::size_t>(cells.Max.X - cells.Min.X + 1)
-        * static_cast<std::size_t>(cells.Max.Y - cells.Min.Y + 1)
-        * static_cast<std::size_t>(cells.Max.Z - cells.Min.Z + 1);
-    const std::vector<float> shares(count, share);
-    REQUIRE(wind.SetSolidShares(cells, shares).IsSuccess());
 }
 
 /** The wind at the center of a cell. */
@@ -279,8 +273,8 @@ TEST_CASE("The wind does not depend on the order the chunks were created in", "[
     CreateRegion(alongX, false);
     CreateRegion(alongZ, true);
     const CellBox wall{ CellCoord{ 1, -4, -4 }, CellCoord{ 2, 7, 1 } };
-    SetSolidShare(alongX, wall, 0.75f);
-    SetSolidShare(alongZ, wall, 0.75f);
+    SetSolidBox(alongX, wall, 0.75f);
+    SetSolidBox(alongZ, wall, 0.75f);
     const SetAmbientWindCommand command{ WindVelocity{ 4.0f, 1.0f, -0.5f } };
     REQUIRE(alongX.Enqueue(command).HasValue());
     REQUIRE(alongZ.Enqueue(command).HasValue());
@@ -302,24 +296,29 @@ TEST_CASE("The wind does not depend on the order the chunks were created in", "[
     }
 }
 
-TEST_CASE("SetSolidShares rejects a broken box or shares and sets nothing", "[sim][wind]")
+TEST_CASE("SetObstacles rejects a broken box or obstacles and sets nothing", "[sim][wind]")
 {
     Wind wind = MakeWind(ValidDesc);
     CreateRegion(wind);
     const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 0, 0 } };
-    const std::vector<float> two(2, 1.0f);
+    const WindObstacle solid{ 1.0f, { 0.0f, 0.0f, 0.0f } };
+    const std::vector<WindObstacle> two(2, solid);
+    constexpr float NaN = std::numeric_limits<float>::quiet_NaN();
 
-    const auto checkError = [&](const CellBox& cells, std::span<const float> shares, ErrorCode code) {
-        const fudo::core::ValidationResult result = wind.SetSolidShares(cells, shares);
+    const auto checkError = [&](const CellBox& cells, std::span<const WindObstacle> obstacles, ErrorCode code) {
+        const fudo::core::ValidationResult result = wind.SetObstacles(cells, obstacles);
         REQUIRE(result.HasError());
         CHECK(result.GetError().Code == code);
     };
     checkError(CellBox{ CellCoord{ 1, 0, 0 }, CellCoord{ 0, 0, 0 } }, {}, ErrorCode::InvalidArgument);
-    checkError(box, std::vector<float>(1, 1.0f), ErrorCode::InvalidArgument);
-    checkError(box, std::vector<float>(3, 1.0f), ErrorCode::InvalidArgument);
-    checkError(box, std::vector<float>{ 1.0f, 1.5f }, ErrorCode::InvalidArgument);
-    checkError(box, std::vector<float>{ -0.5f, 1.0f }, ErrorCode::InvalidArgument);
-    checkError(box, std::vector<float>{ 1.0f, std::numeric_limits<float>::quiet_NaN() }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>(1, solid), ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>(3, solid), ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>{ solid, WindObstacle{ 1.5f } }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>{ WindObstacle{ -0.5f }, solid }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>{ solid, WindObstacle{ NaN } }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>{ solid, WindObstacle{ 0.0f, { 1.0f, 1.5f, 1.0f } } }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>{ solid, WindObstacle{ 0.0f, { 1.0f, 1.0f, -0.5f } } }, ErrorCode::InvalidArgument);
+    checkError(box, std::vector<WindObstacle>{ WindObstacle{ 0.0f, { NaN, 1.0f, 1.0f } }, solid }, ErrorCode::InvalidArgument);
     // From the last cell of the region into a missing chunk
     checkError(CellBox{ CellCoord{ 7, 0, 0 }, CellCoord{ 8, 0, 0 } }, two, ErrorCode::OutOfRange);
     // A box over the whole range of cell coordinates does not overflow when it is counted
@@ -341,6 +340,29 @@ TEST_CASE("SetSolidShares rejects a broken box or shares and sets nothing", "[si
     }
 }
 
+TEST_CASE("A face closed by a thin solid thing stops the wind, though the cells beside it are almost open", "[sim][wind]")
+{
+    WindDesc desc = ValidDesc;
+    constexpr float AmbientSpeed = 5.0f;
+    desc.AmbientWind = WindVelocity{ AmbientSpeed, 0.0f, 0.0f };
+    Wind wind = MakeWind(desc);
+    CreateRegion(wind);
+    // A wall a quarter of a cell thick in the cells at X 1, across the whole region along Y and Z,
+    // so it closes their faces toward +X and fills a quarter of them
+    const CellBox wall{ CellCoord{ 1, -4, -4 }, CellCoord{ 1, 7, 7 } };
+    const int64_t wallCellCount = int64_t{ wall.Max.Y - wall.Min.Y + 1 } * (wall.Max.Z - wall.Min.Z + 1);
+    const std::vector<WindObstacle> obstacles(static_cast<std::size_t>(wallCellCount), WindObstacle{ 0.25f, { 0.0f, 1.0f, 1.0f } });
+    REQUIRE(wind.SetObstacles(wall, obstacles).IsSuccess());
+    wind.Step();
+
+    // The faces of the wall have no wind. In the cells, which are not solid, it is still blended from the face before them
+    const double cellSize = desc.Space.CellSize;
+    const CellCoord cell{ 1, 1, 1 };
+    const WorldPos face{ (cell.X + 1.0) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
+    CHECK(wind.FindVelocity(face).X == Approx(0.0f).margin(1.0e-4f));
+    CHECK(FindCellVelocity(wind, cell).X > 0.0f);
+}
+
 TEST_CASE("No wind blows in a solid cell, even at the edge", "[sim][wind]")
 {
     const WindVelocity ambient{ 3.0f, -1.0f, 0.5f };
@@ -351,8 +373,8 @@ TEST_CASE("No wind blows in a solid cell, even at the edge", "[sim][wind]")
     // A solid cell in the interior and one at the corner of the region
     const CellCoord inside{ 1, 1, 1 };
     const CellCoord corner{ -4, -4, -4 };
-    SetSolidShare(wind, CellBox{ inside, inside }, 1.0f);
-    SetSolidShare(wind, CellBox{ corner, corner }, 1.0f);
+    SetSolidBox(wind, CellBox{ inside, inside }, 1.0f);
+    SetSolidBox(wind, CellBox{ corner, corner }, 1.0f);
     wind.Step();
 
     CheckVelocity(FindCellVelocity(wind, inside), WindVelocity{}, 0.0f);
@@ -368,7 +390,7 @@ TEST_CASE("FindVelocity gives no wind anywhere in a solid cell, even next to an 
     Wind wind = MakeWind(desc);
     CreateRegion(wind);
     const CellCoord solid{ 1, 1, 1 };
-    SetSolidShare(wind, CellBox{ solid, solid }, 1.0f);
+    SetSolidBox(wind, CellBox{ solid, solid }, 1.0f);
     wind.Step();
 
     const double cellSize = desc.Space.CellSize;
@@ -380,7 +402,7 @@ TEST_CASE("FindVelocity gives no wind anywhere in a solid cell, even next to an 
     CHECK(wind.FindVelocity(nearOpen) == WindVelocity{});
     // A partly solid cell is blended as before
     const CellCoord partly{ 3, 1, 1 };
-    SetSolidShare(wind, CellBox{ partly, partly }, 0.5f);
+    SetSolidBox(wind, CellBox{ partly, partly }, 0.5f);
     wind.Step();
     CHECK(wind.FindVelocity(WorldPos{ (partly.X + 0.5) * cellSize, (partly.Y + 0.5) * cellSize, (partly.Z + 0.5) * cellSize }).X > 0.0f);
 }
@@ -401,7 +423,7 @@ TEST_CASE("A wall slows the wind behind it and speeds it up above, and a partly 
     const auto blowPastWall = [&](float share) {
         Wind wind = MakeWind(desc);
         CreateRegion(wind);
-        SetSolidShare(wind, wall, share);
+        SetSolidBox(wind, wall, share);
         constexpr int32_t StepCount = 45;
         for (int32_t step = 0; step < StepCount; ++step)
         {

@@ -4,11 +4,10 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstddef>
 #include <cstdint>
 #include <utility>
-#include <vector>
 
+#include "Support/WindObstacles.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
@@ -67,11 +66,7 @@ TEST_CASE("A step of the wind in a region the size of a small level", "[.][bench
     const CellBox wall{ CellCoord{ 4, -4, 0 }, CellCoord{ 4, 3, 2 } };
     for (const CellBox& box : { ground, wall })
     {
-        const std::size_t count = static_cast<std::size_t>(box.Max.X - box.Min.X + 1)
-            * static_cast<std::size_t>(box.Max.Y - box.Min.Y + 1)
-            * static_cast<std::size_t>(box.Max.Z - box.Min.Z + 1);
-        const std::vector<float> shares(count, 1.0f);
-        REQUIRE(wind.SetSolidShares(box, shares).IsSuccess());
+        fudo::tests::SetSolidBox(wind, box, 1.0f);
     }
     // Past the first steps, while the wind settles around the wall
     for (int32_t i = 0; i < 10; ++i)

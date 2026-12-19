@@ -196,6 +196,23 @@ class Terrain
     [[nodiscard]] double GetSolidShare(const core::CellBox& cells, const core::MaterialRegistry& materials) const;
 
     /**
+     * The share of a box of cells, seen through along an axis, that solid materials (MaterialDef::IsSolid) block, from 0 to 1,
+     * e.g. how much a face of a coarser cell of another grid is closed to what flows across it.
+     * The box is seen through along straight lines, one through each row of cells along the axis,
+     * and a line is blocked as far as any cell of its row blocks it:
+     * - Along X or Y, a cell blocks the lower part of its side, as high as it is filled (TerrainCell::Fill).
+     * - Along Z, a cell blocks all of its bottom, even when it is only partly filled.
+     * Cells in no chunk are empty. Exactly 1 if every line is blocked completely, so a wall one cell thick closes the box.
+     *
+     * @param cells     Must not be empty (asserts, and gives 0).
+     * @param axis      0, 1 or 2 for X, Y or Z (asserts otherwise, and gives 0).
+     * @param materials Tells which materials are solid. Every material in the box must be registered in it.
+     * @note The time grows with the number of cells in the box that are in chunks, and with the number of chunks the box touches.
+     *       The memory it uses during the call grows with the number of lines.
+     */
+    [[nodiscard]] double GetBlockedShare(const core::CellBox& cells, int32_t axis, const core::MaterialRegistry& materials) const;
+
+    /**
      * The first filled cell (any material but EmptyMaterialId) on the segment between two world positions,
      * e.g. to pick the cell the player looks at.
      * std::nullopt if there is none, or if an end is outside the range of cell coordinates (including NaN and infinity).

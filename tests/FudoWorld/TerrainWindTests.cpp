@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -56,6 +57,10 @@ using fudo::world::WorldDesc;
 
 namespace
 {
+constexpr int32_t X = 0;
+constexpr int32_t Y = 1;
+constexpr int32_t Z = 2;
+
 constexpr MaterialId Stone = 1;
 constexpr MaterialId Leaves = 2; // Not solid
 
@@ -104,6 +109,14 @@ void Fill(World& world, const CellBox& terrainCells, MaterialId material)
 float GetSolidShare(const World& world, const CellCoord& windCell)
 {
     const float* share = world.GetWind()->TryGetSolidShare(windCell);
+    REQUIRE(share != nullptr);
+    return *share;
+}
+
+/** How open the face of a wind cell toward + along an axis is. */
+float GetNextOpenShare(const World& world, const CellCoord& windCell, int32_t axis)
+{
+    const float* share = world.GetWind()->TryGetNextOpenShare(windCell, axis);
     REQUIRE(share != nullptr);
     return *share;
 }
@@ -184,6 +197,11 @@ TEST_CASE("Create fails for invalid wind", "[world][wind]")
     {
         // The wind cells exist, but the wind cells are twice the terrain cells, so the terrain cells under them do not
         area.MinChunk = area.MaxChunk = ChunkCoord{ lastChunk, 0, 0 };
+    }
+    SECTION("An area with no wind cells beyond it, whose faces toward + could be seen through")
+    {
+        wind.Space.CellSize = TerrainSettings.Space.CellSize;
+        area.MinChunk = area.MaxChunk = ChunkCoord{ 0, lastChunk, 0 };
     }
 
     const fudo::core::Result<World> world = World::Create(MakeDesc(terrain, &wind, area));
@@ -279,6 +297,65 @@ TEST_CASE("The solid share of a wind cell is how much of it solid terrain fills"
     CHECK(GetSolidShare(world, full) == 1.0f);
 }
 
+TEST_CASE("A wall thinner than a wind cell closes the faces next to it and stops the wind, until it is dug", "[world][wind]")
+{
+    WindDesc wind = WindSettings;
+    constexpr float AmbientSpeed = 5.0f;
+    wind.AmbientWind = WindVelocity{ AmbientSpeed, 0.0f, 0.0f };
+    World world = MakeWorld(MakeDesc(&TerrainSettings, &wind));
+    // One layer of terrain cells, the one toward +X of the wind cells at X 1, across the whole area along Y,
+    // and from the bottom up to the wind cells at Z 1
+    const CellBox firstCells = GetTerrainCells(CellCoord{ 1, FirstWindCell, FirstWindCell });
+    const CellBox wall{
+        CellCoord{ firstCells.Max.X, firstCells.Min.Y, firstCells.Min.Z },
+        GetTerrainCells(CellCoord{ 1, LastWindCell, 1 }).Max,
+    };
+    Fill(world, wall, Stone);
+    world.Step();
+
+    const CellCoord inWall{ 1, 1, -2 };
+    CHECK(GetSolidShare(world, inWall) == 0.5f);
+    CHECK(GetNextOpenShare(world, inWall, X) == 0.0f);
+    // The face before it is seen through the half of each cell next to it, which the wall is not in
+    CHECK(GetNextOpenShare(world, CellCoord{ 0, 1, -2 }, X) == 1.0f);
+    // Along the wall, the faces are half closed
+    CHECK(GetNextOpenShare(world, inWall, Y) == 0.5f);
+
+    // Almost no wind behind it, after the wind has gone around it
+    const CellCoord behind{ 2, 1, -2 };
+    constexpr int32_t StepCount = 45;
+    for (int32_t step = 0; step < StepCount; ++step)
+    {
+        world.Step();
+    }
+    CHECK(FindVelocity(world, behind).X < AmbientSpeed * 0.1f);
+
+    // Digging opens the faces at the next Step
+    Fill(world, wall, EmptyMaterialId);
+    world.Step();
+    CHECK(GetNextOpenShare(world, inWall, X) == 1.0f);
+    CHECK(GetSolidShare(world, inWall) == 0.0f);
+}
+
+TEST_CASE("A wind cell filled halfway from below leaves its top face open and half closes its sides", "[world][wind]")
+{
+    World world = MakeWorld(MakeDesc(&TerrainSettings, &WindSettings));
+    const CellCoord windCell{ 0, 0, 0 };
+    // The lower layer of terrain cells
+    CellBox lower = GetTerrainCells(windCell);
+    lower.Max.Z = lower.Min.Z;
+    Fill(world, lower, Stone);
+    world.Step();
+
+    CHECK(GetSolidShare(world, windCell) == 0.5f);
+    CHECK(GetNextOpenShare(world, windCell, Z) == 1.0f);
+    CHECK(GetNextOpenShare(world, windCell, X) == 0.5f);
+    CHECK(GetNextOpenShare(world, windCell, Y) == 0.5f);
+    // The faces toward it of the cells before it too
+    CHECK(GetNextOpenShare(world, CellCoord{ -1, 0, 0 }, X) == 0.5f);
+    CHECK(GetNextOpenShare(world, CellCoord{ 0, 0, -1 }, Z) == 0.0f);
+}
+
 TEST_CASE("Terrain outside the area of the wind changes nothing", "[world][wind]")
 {
     World world = MakeWorld(MakeDesc(&TerrainSettings, &WindSettings));
@@ -330,7 +407,7 @@ TEST_CASE("A world that starts with a stored terrain has the same solid shares",
     }
 }
 
-TEST_CASE("The solid shares match the terrain for any sizes of the cells and chunks", "[world][wind]")
+TEST_CASE("The solid shares and the open faces match the terrain for any sizes of the cells and chunks", "[world][wind]")
 {
     const int32_t terrainChunkShift = GENERATE(0, 2);
     const double windCellSize = GENERATE(0.5, 1.0, 4.0);
@@ -367,6 +444,17 @@ TEST_CASE("The solid shares match the terrain for any sizes of the cells and chu
                 const float expected = static_cast<float>(world.GetTerrain()->GetSolidShare(terrainCells, materials));
                 CAPTURE(windCell);
                 CHECK(*windModule.TryGetSolidShare(windCell) == expected);
+                for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
+                {
+                    // Seen through the half of the wind cell next to the face and the half of the next one, or both when they are one terrain cell
+                    const int32_t halfSize = std::max((terrainCells.Max[axis] - terrainCells.Min[axis] + 1) / 2, 1);
+                    CellBox faceCells = terrainCells;
+                    faceCells.Min[axis] = terrainCells.Max[axis] + 1 - halfSize;
+                    faceCells.Max[axis] = terrainCells.Max[axis] + halfSize;
+                    const float expectedOpen = static_cast<float>(1.0 - world.GetTerrain()->GetBlockedShare(faceCells, axis, materials));
+                    CAPTURE(axis);
+                    CHECK(*windModule.TryGetNextOpenShare(windCell, axis) == expectedOpen);
+                }
             }
         }
     }

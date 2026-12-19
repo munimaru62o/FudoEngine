@@ -3,6 +3,7 @@
 
 #include "fudo/sim/wind/Wind.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <concepts>
@@ -145,22 +146,41 @@ void ForEachCell(const core::GridSpace& space, Fn&& fn)
     }
 }
 
-// How open the faces of a cell are (wind::GetOpenShare).
-// A face with no cell beyond it, at the edge of the wind, takes the cell for both sides.
-
-[[nodiscard]] float GetOpenShareToBefore(const ChunkReader<float>& solidShares, const core::CellCoord& local, int32_t axis)
+/**
+ * @class OpenShareReader
+ * @brief Reads how open the faces of the cells of one chunk are (see Wind::SetObstacles).
+ */
+class OpenShareReader
 {
-    const float solidShare = solidShares.Get(local);
-    const float* before = solidShares.TryGetBefore(local, axis);
-    return wind::GetOpenShare(before != nullptr ? *before : solidShare, solidShare);
-}
+  public:
+    /** @param openShares The open shares of the faces toward +X, +Y and +Z. */
+    OpenShareReader(const FloatGrid& solidShares, const std::array<const FloatGrid*, AxisCount>& openShares, const core::ChunkCoord& chunk)
+        : SolidShares(solidShares, chunk)
+        , OpenShares{
+            ChunkReader<float>(*openShares[0], chunk),
+            ChunkReader<float>(*openShares[1], chunk),
+            ChunkReader<float>(*openShares[2], chunk),
+        }
+    {
+    }
 
-[[nodiscard]] float GetOpenShareToNext(const ChunkReader<float>& solidShares, const core::CellCoord& local, int32_t axis)
-{
-    const float solidShare = solidShares.Get(local);
-    const float* next = solidShares.TryGetNext(local, axis);
-    return wind::GetOpenShare(solidShare, next != nullptr ? *next : solidShare);
-}
+  public:
+    /**
+     * The face toward - along an axis, which belongs to the cell before it.
+     * At the edge of the wind no cell holds it, so it is as open as the cell leaves it.
+     */
+    [[nodiscard]] float ToBefore(const core::CellCoord& local, int32_t axis) const
+    {
+        const float* before = OpenShares[axis].TryGetBefore(local, axis);
+        return before != nullptr ? *before : 1.0f - SolidShares.Get(local);
+    }
+
+    [[nodiscard]] float ToNext(const core::CellCoord& local, int32_t axis) const { return OpenShares[axis].Get(local); }
+
+  private:
+    ChunkReader<float> SolidShares;
+    std::array<ChunkReader<float>, AxisCount> OpenShares;
+};
 
 /**
  * @class FaceSampler
@@ -393,6 +413,9 @@ Wind::Wind(const WindDesc& desc)
     , Pressures(desc.Space)
     , PressureWeights(desc.Space)
     , SolidShares(desc.Space)
+    , OpenSharesX(desc.Space)
+    , OpenSharesY(desc.Space)
+    , OpenSharesZ(desc.Space)
     , Interiors(desc.Space)
 {
 }
@@ -419,30 +442,34 @@ core::ValidationResult Wind::CreateChunk(const core::ChunkCoord& chunk)
     Pressures.CreateChunk(chunk, 0.0f);
     PressureWeights.CreateChunk(chunk, CellPressureWeights{});
     SolidShares.CreateChunk(chunk, 0.0f);
+    OpenSharesX.CreateChunk(chunk, 1.0f);
+    OpenSharesY.CreateChunk(chunk, 1.0f);
+    OpenSharesZ.CreateChunk(chunk, 1.0f);
     Interiors.CreateChunk(chunk, std::uint8_t{ 0 });
     HasNewChunks = true;
     return core::MakeSuccess();
 }
 
-core::ValidationResult Wind::SetSolidShares(const core::CellBox& cells, std::span<const float> shares)
+core::ValidationResult Wind::SetObstacles(const core::CellBox& cells, std::span<const WindObstacle> obstacles)
 {
     if (core::IsEmpty(cells))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the box of solid shares has no cells");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the box of obstacles has no cells");
     }
-    // Exactly as many cells as shares: not more than them, and more than one fewer
-    const int64_t shareCount = static_cast<int64_t>(shares.size());
-    const bool hasOneShareEach = !core::HasMoreCellsThan(cells, shareCount) && core::HasMoreCellsThan(cells, shareCount - 1);
-    if (!hasOneShareEach)
+    // Exactly as many cells as obstacles: not more than them, and more than one fewer
+    const int64_t obstacleCount = static_cast<int64_t>(obstacles.size());
+    const bool hasOneEach = !core::HasMoreCellsThan(cells, obstacleCount) && core::HasMoreCellsThan(cells, obstacleCount - 1);
+    if (!hasOneEach)
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "there must be one solid share for each cell of the box");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "there must be one obstacle for each cell of the box");
     }
-    for (const float share : shares)
+    // Written so that NaN fails too
+    const auto isShare = [](float share) { return share >= 0.0f && share <= 1.0f; };
+    for (const WindObstacle& obstacle : obstacles)
     {
-        // Written so that NaN fails too
-        if (!(share >= 0.0f && share <= 1.0f))
+        if (!isShare(obstacle.SolidShare) || !std::ranges::all_of(obstacle.NextOpenShares, isShare))
         {
-            return core::MakeError(core::ErrorCode::InvalidArgument, "a solid share must be from 0 to 1");
+            return core::MakeError(core::ErrorCode::InvalidArgument, "the shares of an obstacle must be from 0 to 1");
         }
     }
     bool isInChunks = true;
@@ -450,15 +477,20 @@ core::ValidationResult Wind::SetSolidShares(const core::CellBox& cells, std::spa
         Desc.Space, cells, [&](const core::ChunkCoord& chunk, const core::CellBox&) { isInChunks = isInChunks && SolidShares.HasChunk(chunk); });
     if (!isInChunks)
     {
-        return core::MakeError(core::ErrorCode::OutOfRange, "a cell of the box of solid shares is in no chunk of the wind");
+        return core::MakeError(core::ErrorCode::OutOfRange, "a cell of the box of obstacles is in no chunk of the wind");
     }
 
-    // The shares are along X first, then Y, then Z over the whole box, so a row of a chunk starts at its offset in the box.
+    // The obstacles are along X first, then Y, then Z over the whole box, so a row of a chunk starts at its offset in the box.
     // In int64_t, since the offsets of a box that reaches far from 0 do not fit in int32_t, though the box has few cells
     const int64_t boxSizeX = int64_t{ cells.Max.X } - cells.Min.X + 1;
     const int64_t boxSizeY = int64_t{ cells.Max.Y } - cells.Min.Y + 1;
     core::ForEachChunkInBox(Desc.Space, cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
-        const std::span<float> chunkShares = SolidShares.FindChunkData(chunk);
+        const std::span<float> solidShares = SolidShares.FindChunkData(chunk);
+        const std::array<std::span<float>, AxisCount> openShares{
+            OpenSharesX.FindChunkData(chunk),
+            OpenSharesY.FindChunkData(chunk),
+            OpenSharesZ.FindChunkData(chunk),
+        };
         const core::CellCoord origin = core::ChunkToCell(Desc.Space, chunk);
         for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
         {
@@ -472,7 +504,12 @@ core::ValidationResult Wind::SetSolidShares(const core::CellBox& cells, std::spa
                 std::size_t to = static_cast<std::size_t>(core::LocalToIndex(Desc.Space, core::CellCoord{ local.Min.X, y, z }));
                 for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++from, ++to)
                 {
-                    chunkShares[to] = shares[from];
+                    const WindObstacle& obstacle = obstacles[from];
+                    solidShares[to] = obstacle.SolidShare;
+                    for (int32_t axis = 0; axis < AxisCount; ++axis)
+                    {
+                        openShares[axis][to] = obstacle.NextOpenShares[axis];
+                    }
                 }
             }
         }
@@ -590,7 +627,7 @@ void Wind::SetFixedFaces()
     {
         const core::ChunkCoord chunk = Interiors.GetChunkCoord(i);
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
-        const ChunkReader<float> solidShares(SolidShares, chunk);
+        const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
         ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             const bool isInterior = interiors.Get(local) != 0;
             for (int32_t axis = 0; axis < AxisCount; ++axis)
@@ -598,7 +635,7 @@ void Wind::SetFixedFaces()
                 const std::uint8_t* next = interiors.TryGetNext(local, axis);
                 const float ambientWind = AmbientWind[axis];
                 // A closed face has no wind, even where the ambient wind would blow
-                if (GetOpenShareToNext(solidShares, local, axis) <= 0.0f)
+                if (openShares.ToNext(local, axis) <= 0.0f)
                 {
                     velocities[axis]->GetChunkData(i)[index] = 0.0f;
                 }
@@ -618,7 +655,7 @@ void Wind::UpdateDivergences()
     {
         const core::ChunkCoord chunk = Divergences.GetChunkCoord(i);
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
-        const ChunkReader<float> solidShares(SolidShares, chunk);
+        const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
         const std::array<ChunkReader<float>, AxisCount> velocities{
             ChunkReader<float>(VelocitiesX, chunk),
             ChunkReader<float>(VelocitiesY, chunk),
@@ -636,8 +673,8 @@ void Wind::UpdateDivergences()
             for (int32_t axis = 0; axis < AxisCount; ++axis)
             {
                 // An interior cell has a neighbor on every side
-                flowsIn[axis] = GetOpenShareToBefore(solidShares, local, axis) * *velocities[axis].TryGetBefore(local, axis);
-                flowsOut[axis] = GetOpenShareToNext(solidShares, local, axis) * velocities[axis].Get(local);
+                flowsIn[axis] = openShares.ToBefore(local, axis) * *velocities[axis].TryGetBefore(local, axis);
+                flowsOut[axis] = openShares.ToNext(local, axis) * velocities[axis].Get(local);
             }
             divergences[index] = wind::GetDivergence(flowsOut, flowsIn, cellSize);
         });
@@ -650,7 +687,7 @@ void Wind::UpdatePressureWeights()
     {
         const core::ChunkCoord chunk = PressureWeights.GetChunkCoord(i);
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
-        const ChunkReader<float> solidShares(SolidShares, chunk);
+        const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
         const std::span<CellPressureWeights> weights = PressureWeights.GetChunkData(i);
         ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             CellPressureWeights cellWeights{};
@@ -663,11 +700,11 @@ void Wind::UpdatePressureWeights()
                     const float ambientWind = AmbientWind[axis];
                     if (!wind::IsAmbientFace(*interiors.TryGetBefore(local, axis) != 0, true, ambientWind))
                     {
-                        cellWeights.Befores[axis] = GetOpenShareToBefore(solidShares, local, axis);
+                        cellWeights.Befores[axis] = openShares.ToBefore(local, axis);
                     }
                     if (!wind::IsAmbientFace(true, *interiors.TryGetNext(local, axis) != 0, ambientWind))
                     {
-                        cellWeights.Nexts[axis] = GetOpenShareToNext(solidShares, local, axis);
+                        cellWeights.Nexts[axis] = openShares.ToNext(local, axis);
                     }
                     cellWeights.Sum += cellWeights.Befores[axis] + cellWeights.Nexts[axis];
                 }
@@ -741,7 +778,7 @@ void Wind::SubtractPressureGradients()
         const core::ChunkCoord chunk = Pressures.GetChunkCoord(i);
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
         const ChunkReader<float> pressures(Pressures, chunk);
-        const ChunkReader<float> solidShares(SolidShares, chunk);
+        const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
         ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             const bool isInterior = interiors.Get(local) != 0;
             for (int32_t axis = 0; axis < AxisCount; ++axis)
@@ -749,7 +786,7 @@ void Wind::SubtractPressureGradients()
                 const float* nextPressure = pressures.TryGetNext(local, axis);
                 // The closed faces and the faces that hold the ambient wind are not changed (see SetFixedFaces)
                 if (nextPressure == nullptr
-                    || GetOpenShareToNext(solidShares, local, axis) <= 0.0f
+                    || openShares.ToNext(local, axis) <= 0.0f
                     || wind::IsAmbientFace(isInterior, *interiors.TryGetNext(local, axis) != 0, AmbientWind[axis]))
                 {
                     continue;
@@ -774,18 +811,30 @@ void Wind::GetVelocities(int32_t index, std::span<WindVelocity> velocities) cons
         ChunkReader<float>(VelocitiesY, chunk),
         ChunkReader<float>(VelocitiesZ, chunk),
     };
-    const ChunkReader<float> solidShares(SolidShares, chunk);
+    const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
     ForEachCell(Desc.Space, [&](std::size_t cell, const core::CellCoord& local) {
         std::array<float, AxisCount> centers{};
         for (int32_t axis = 0; axis < AxisCount; ++axis)
         {
             const float* before = faces[axis].TryGetBefore(local, axis);
             // No cell holds the face at the very edge. It is closed like the others if the cell is solid
-            const float velocityIn = before != nullptr ? *before : (GetOpenShareToBefore(solidShares, local, axis) > 0.0f ? AmbientWind[axis] : 0.0f);
+            const float velocityIn = before != nullptr ? *before : (openShares.ToBefore(local, axis) > 0.0f ? AmbientWind[axis] : 0.0f);
             centers[axis] = (velocityIn + faces[axis].Get(local)) / 2.0f;
         }
         velocities[cell] = WindVelocity{ centers[0], centers[1], centers[2] };
     });
+}
+
+const float* Wind::TryGetNextOpenShare(const core::CellCoord& cell, int32_t axis) const
+{
+    const bool isAxis = axis >= 0 && axis < AxisCount;
+    FUDO_ASSERT_MSG(isAxis, "the axis must be X, Y or Z");
+    if (!isAxis)
+    {
+        return nullptr;
+    }
+    const std::array<const FloatGrid*, AxisCount> openShares{ &OpenSharesX, &OpenSharesY, &OpenSharesZ };
+    return openShares[axis]->TryGet(cell);
 }
 
 WindVelocity Wind::FindVelocity(const core::WorldPos& pos) const
