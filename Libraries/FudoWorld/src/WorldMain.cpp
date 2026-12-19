@@ -3,6 +3,7 @@
 
 #include "fudo/world/World.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -85,6 +86,28 @@ core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc
     }
     return wind;
 }
+/**
+ * How many Steps of the world one step of the wind lasts: windStepSeconds / worldStepSeconds, which must be a whole number.
+ *
+ * @param worldStepSeconds More than 0.
+ * @param windStepSeconds  Has passed sim::Validate.
+ */
+core::Result<int32_t> GetWindStepInterval(double worldStepSeconds, double windStepSeconds)
+{
+    // The most Steps one step of the wind may last (e.g. over 9 hours with 30 Steps per second)
+    constexpr double MaxInterval = 1.0e6;
+    // How far the ratio may be from a whole number, relative to it, e.g. for 0.5 / (1.0 / 30.0), which is not exactly 15 in double
+    constexpr double RatioTolerance = 1.0e-6;
+    const double ratio = windStepSeconds / worldStepSeconds;
+    const double interval = std::round(ratio);
+    // Written so that NaN fails too
+    if (!(interval >= 1.0 && interval <= MaxInterval) || std::abs(ratio - interval) > RatioTolerance * interval)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument,
+            "the StepSeconds of the wind must be the StepSeconds of the world times a whole number (up to a million)");
+    }
+    return static_cast<int32_t>(interval);
+}
 } // namespace
 
 core::Result<World> World::Create(const WorldDesc& desc)
@@ -114,9 +137,20 @@ core::Result<World> World::Create(const WorldDesc& desc)
         terrainModule = std::make_unique<terrain::Terrain>(std::move(*created));
     }
 
+    // Written so that NaN fails too
+    if ((desc.Water != nullptr || desc.Wind != nullptr) && !(std::isfinite(desc.StepSeconds) && desc.StepSeconds > 0.0))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::StepSeconds must be more than 0 in a world with water or wind");
+    }
+
     std::unique_ptr<sim::Water> waterModule;
     if (desc.Water != nullptr)
     {
+        // The water advances at every Step
+        if (desc.Water->StepSeconds != desc.StepSeconds)
+        {
+            return core::MakeError(core::ErrorCode::InvalidArgument, "the StepSeconds of the water must be the same as the world's");
+        }
         core::Result<sim::Water> created = CreateWater(*desc.Water, desc.WaterArea, desc.Gravity);
         if (created.HasError())
         {
@@ -128,17 +162,23 @@ core::Result<World> World::Create(const WorldDesc& desc)
     std::unique_ptr<sim::Wind> windModule;
     if (desc.Wind != nullptr)
     {
-        // Step advances both once, so they have to advance by the same time
-        if (desc.Water != nullptr && desc.Water->StepSeconds != desc.Wind->StepSeconds)
-        {
-            return core::MakeError(core::ErrorCode::InvalidArgument, "the water and the wind must have the same StepSeconds");
-        }
         core::Result<sim::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };
         }
         windModule = std::make_unique<sim::Wind>(std::move(*created));
+    }
+    // Checked after the wind, whose StepSeconds CreateWind has validated
+    int32_t windStepInterval = 1;
+    if (desc.Wind != nullptr)
+    {
+        const core::Result<int32_t> interval = GetWindStepInterval(desc.StepSeconds, desc.Wind->StepSeconds);
+        if (interval.HasError())
+        {
+            return core::Unexpected{ interval.GetError() };
+        }
+        windStepInterval = *interval;
     }
 
     std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater;
@@ -170,18 +210,20 @@ core::Result<World> World::Create(const WorldDesc& desc)
         std::move(waterModule),
         std::move(windModule),
         std::move(waterGroundUpdater),
-        std::move(windObstacleUpdater));
+        std::move(windObstacleUpdater),
+        windStepInterval);
 }
 
 World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
     std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
-    std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater)
+    std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval)
     : Materials(std::move(materials))
     , Terrain(std::move(terrainModule))
     , Water(std::move(waterModule))
     , Wind(std::move(windModule))
     , WaterGroundUpdater(std::move(waterGroundUpdater))
     , WindObstacleUpdater(std::move(windObstacleUpdater))
+    , WindStepInterval(windStepInterval)
 {
 }
 
@@ -212,9 +254,16 @@ void World::Step()
     {
         Water->Step();
     }
+    // The wind advances at the first Step, then once every WindStepInterval Steps.
+    // The obstacles above are updated at every Step anyway, so the wind sees the latest terrain when it advances
     if (Wind != nullptr)
     {
-        Wind->Step();
+        if (StepsUntilWind == 0)
+        {
+            Wind->Step();
+            StepsUntilWind = WindStepInterval;
+        }
+        --StepsUntilWind;
     }
 }
 

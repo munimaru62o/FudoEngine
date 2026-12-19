@@ -94,6 +94,15 @@ struct WorldDesc
     std::span<const std::byte> TerrainData;
 
     /**
+     * The time that one Step advances (s). Only used, and only checked to be more than 0, if the world has water or wind.
+     * The water advances at every Step, so its StepSeconds must be the same.
+     * The wind may advance less often, as its cost grows fast with its cells:
+     * its StepSeconds must be this times a whole number, and it advances once every that many Steps
+     * (e.g. with 1/30 here and 0.5 for the wind, at the first Step and every 15 Steps after).
+     */
+    double StepSeconds = 0.0;
+
+    /**
      * The water on the surface, or nullptr for a world without water.
      * With a terrain too, the terrain is the ground of the water, and Space.CellSize must not be smaller than the terrain's.
      * The same size is best: with larger columns, a ditch narrower than a column may carry no water.
@@ -109,7 +118,7 @@ struct WorldDesc
     /**
      * The wind, or nullptr for a world without wind.
      * With a terrain too, the terrain blocks the wind, and Space.CellSize must not be smaller than the terrain's.
-     * With water too, StepSeconds must be the same as the water's, since Step advances both once.
+     * Its StepSeconds must be StepSeconds of the world times a whole number (see StepSeconds).
      *
      * @note When the terrain changes, how much of each wind cell over it is solid is calculated again from the terrain cells in it.
      *       So with larger wind cells, an edit costs about as much as the terrain chunks it touches, or a whole wind cell if that is larger.
@@ -173,7 +182,8 @@ class World
      * ErrorCode::InvalidData if TerrainData cannot be used (see terrain::Deserialize),
      * or ErrorCode::InvalidArgument if WaterArea is empty or outside the range of the coordinates,
      * if its FloorHeight is outside the limit, or if the water is finer than the terrain,
-     * and the same for WindArea and the wind, or if the water and the wind have different StepSeconds.
+     * and the same for WindArea and the wind,
+     * or if StepSeconds is not more than 0 with water or wind, or the StepSeconds of the water or the wind does not fit it.
      */
     [[nodiscard]] FUDO_WORLD_API static core::Result<World> Create(const WorldDesc& desc);
 
@@ -187,7 +197,7 @@ class World
   private:
     World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
         std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
-        std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater);
+        std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval);
 
   public:
     // Move assignment releases the modules the destination had.
@@ -198,9 +208,11 @@ class World
     /**
      * Advances the world by one fixed time step:
      * applies the queued terrain edits, gives the new shape of the terrain to the water and the wind,
-     * then advances the water and the wind.
+     * then advances the water, and the wind if this is one of its Steps.
      *
-     * @note The water and the wind advance by their StepSeconds (the same if both exist), so the host calls Step once per that time.
+     * @note The host calls Step once per WorldDesc::StepSeconds.
+     *       The wind advances at the first Step and then once every few Steps (see WorldDesc::StepSeconds),
+     *       and keeps the wind of its last advance in between. A SetAmbientWindCommand is applied when it next advances.
      */
     FUDO_WORLD_API void Step();
 
@@ -274,5 +286,12 @@ class World
 
     /** Keeps how much of each wind cell is solid in step with the terrain. */
     std::unique_ptr<rules::WindObstacleUpdater> WindObstacleUpdater;
+
+  private:
+    /** The wind advances once every this many Steps (WindDesc::StepSeconds / WorldDesc::StepSeconds). 1 without wind. */
+    int32_t WindStepInterval = 1;
+
+    /** The Steps left before the wind advances again. 0 means at the next Step. */
+    int32_t StepsUntilWind = 0;
 };
 } // namespace fudo::world

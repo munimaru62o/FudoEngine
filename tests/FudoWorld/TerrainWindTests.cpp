@@ -83,6 +83,7 @@ WorldDesc MakeDesc(const TerrainDesc* terrain, const WindDesc* wind, const WindA
     desc.EmptyMaterial = MaterialDef{ EmptyMaterialId, "Air", false };
     desc.Materials = Materials;
     desc.Terrain = terrain;
+    desc.StepSeconds = StepSeconds;
     desc.Wind = wind;
     desc.WindArea = area;
     return desc;
@@ -190,19 +191,62 @@ TEST_CASE("Create fails for invalid wind", "[world][wind]")
     CHECK(world.GetError().Code == ErrorCode::InvalidArgument);
 }
 
-TEST_CASE("The water and the wind of a world must advance by the same time", "[world][wind]")
+TEST_CASE("The water advances by the step of the world, and the wind by a whole number of them", "[world][wind]")
 {
     WaterDesc water{ ColumnSpace{ 0.5, 2 }, StepSeconds, 1.0, 0.5 };
-    WorldDesc desc = MakeDesc(&TerrainSettings, &WindSettings);
+    WindDesc wind = WindSettings;
+    WorldDesc desc = MakeDesc(&TerrainSettings, &wind);
     desc.Water = &water;
     desc.WaterArea = WaterAreaDesc{ ColumnChunkCoord{ 0, 0 }, ColumnChunkCoord{ 0, 0 }, 0.0f };
     desc.Gravity = EarthGravity;
     CHECK(World::Create(desc).HasValue());
+    // 0.5 s with steps of 1/30 s, which is not exactly 15 in double
+    wind.StepSeconds = 0.5;
+    CHECK(World::Create(desc).HasValue());
 
-    water.StepSeconds = StepSeconds / 2.0;
+    SECTION("The water with another step")
+    {
+        water.StepSeconds = StepSeconds / 2.0;
+    }
+    SECTION("The wind with a step that is not a whole number of steps of the world")
+    {
+        wind.StepSeconds = StepSeconds * 1.5;
+    }
+    SECTION("The wind with a step shorter than the world's")
+    {
+        wind.StepSeconds = StepSeconds / 2.0;
+    }
+    SECTION("No step for the world")
+    {
+        desc.StepSeconds = 0.0;
+    }
     const fudo::core::Result<World> world = World::Create(desc);
     REQUIRE(world.HasError());
     CHECK(world.GetError().Code == ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("The wind advances at the first Step of the world and then once every few Steps", "[world][wind]")
+{
+    constexpr int32_t WindStepInterval = 3;
+    WindDesc wind = WindSettings;
+    wind.StepSeconds = StepSeconds * WindStepInterval;
+    World world = MakeWorld(MakeDesc(nullptr, &wind));
+
+    // A new ambient wind is applied when the wind advances
+    const WindVelocity first{ 1.0f, 0.0f, 0.0f };
+    REQUIRE(world.Enqueue(SetAmbientWindCommand{ first }).IsSuccess());
+    world.Step();
+    CHECK(world.GetWind()->GetAmbientWind() == first);
+
+    const WindVelocity second{ 2.0f, 0.0f, 0.0f };
+    REQUIRE(world.Enqueue(SetAmbientWindCommand{ second }).IsSuccess());
+    for (int32_t i = 1; i < WindStepInterval; ++i)
+    {
+        world.Step();
+        CHECK(world.GetWind()->GetAmbientWind() == first);
+    }
+    world.Step();
+    CHECK(world.GetWind()->GetAmbientWind() == second);
 }
 
 TEST_CASE("The solid share of a wind cell is how much of it solid terrain fills", "[world][wind]")

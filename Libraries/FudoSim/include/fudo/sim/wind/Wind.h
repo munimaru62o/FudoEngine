@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -49,13 +50,17 @@ struct WindDesc
     /** Its CellSize from MinWindCellSize to MaxWindCellSize. */
     core::GridSpace Space;
 
-    /** The time that one Step advances (s). More than 0. */
+    /**
+     * The time that one Step advances (s). More than 0.
+     * It can be long (e.g. half a second) for a wind that needs little detail:
+     * the advection stays stable, and only smooths the wind more.
+     */
     double StepSeconds = 0.0;
 
     /**
      * How many times one Step refines the pressure that keeps the air from piling up or thinning out. 1 to MaxPressureIterations.
      * More iterations keep it closer to even, e.g. around obstacles and when the ambient wind changes, and cost more.
-     * Each one reaches one cell further, so a region many cells across needs many to respond as a whole.
+     * Each one reaches a cell or two further, so a region many cells across needs many to respond as a whole.
      */
     int32_t PressureIterations = 0;
 
@@ -101,6 +106,30 @@ class Wind
   private:
     using FloatGrid = core::DenseChunkedGrid<float, core::GridSpace>;
     using FlagGrid = core::DenseChunkedGrid<std::uint8_t, core::GridSpace>;
+
+    /**
+     * @struct CellPressureWeights
+     * @brief How much the pressure of each neighbor of a cell counts when the pressure of the cell is refined (see wind::RelaxPressure).
+     *
+     * They depend only on what is solid and on which faces hold the ambient wind, so they are worked out once per Step,
+     * and not in every iteration.
+     */
+    struct CellPressureWeights
+    {
+        /**
+         * How open the faces of the cell toward -X, -Y and -Z are (wind::GetOpenShare),
+         * or 0 for a face whose velocity the pressure does not change (one that holds the ambient wind).
+         */
+        std::array<float, 3> Befores;
+
+        /** The same toward +X, +Y and +Z. */
+        std::array<float, 3> Nexts;
+
+        /** The sum of the six. 0 in a cell whose pressure is not refined (at the edge of the wind, or with every face closed). */
+        float Sum;
+    };
+
+    using PressureWeightsGrid = core::DenseChunkedGrid<CellPressureWeights, core::GridSpace>;
 
   public:
     /** Fails if desc fails Validate. */
@@ -185,12 +214,14 @@ class Wind
   private:
     // The parts of a Step, in order. Each visits every cell,
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
+    // (SolvePressures writes the pressures in place, but in two halves that read only each other, so it does not either.)
 
     void UpdateInteriors();
     void ApplyCommands();
     void Advect();
     void SetFixedFaces();
     void UpdateDivergences();
+    void UpdatePressureWeights();
     void SolvePressures();
     void SubtractPressureGradients();
 
@@ -237,8 +268,8 @@ class Wind
      */
     FloatGrid Pressures;
 
-    /** The pressures of the next iteration, before they replace the ones above. Only used during a Step. */
-    FloatGrid NextPressures;
+    /** Worked out at each Step from SolidShares, Interiors and the ambient wind. Only used during a Step. */
+    PressureWeightsGrid PressureWeights;
 
     /** How much of the cell solid things fill, from 0 (open) to 1 (solid). Set by SetSolidShares. */
     FloatGrid SolidShares;
