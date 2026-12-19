@@ -172,7 +172,7 @@ class OpenShareReader
     [[nodiscard]] float ToBefore(const core::CellCoord& local, int32_t axis) const
     {
         const float* before = OpenShares[axis].TryGetBefore(local, axis);
-        return before != nullptr ? *before : 1.0f - SolidShares.Get(local);
+        return before != nullptr ? *before : wind::GetEdgeFaceOpenShare(SolidShares.Get(local));
     }
 
     [[nodiscard]] float ToNext(const core::CellCoord& local, int32_t axis) const { return OpenShares[axis].Get(local); }
@@ -183,27 +183,66 @@ class OpenShareReader
 };
 
 /**
+ * @struct FaceObstacles
+ * @brief What FaceSampler needs to read the average velocity over each face of one axis. Both nullptr to read the velocities as they are kept.
+ */
+struct FaceObstacles
+{
+    /** How open the faces toward + along the axis are (see Wind::SetObstacles), with the same chunks as the velocities. */
+    const FloatGrid* OpenShares = nullptr;
+
+    /** How solid the cells are, for the faces at the edge of the wind that no cell holds. */
+    const FloatGrid* SolidShares = nullptr;
+};
+
+/**
  * @class FaceSampler
  * @brief Reads the velocity along one axis at any position, blended from the faces of that axis around it.
+ *
+ * With obstacles, it reads each face times how open it is: the average velocity over the whole face, as Wind gives the wind to its users.
+ * A face at the edge of the wind that no cell holds then has the outside velocity, as open as the cell beyond it leaves it.
+ * Without them, it reads the velocities as they are kept (through the open part of each face), as the steps use them.
  *
  * It remembers the last chunk it looked up (and whether it exists).
  * The positions read one after another are usually in the same chunk, so the chunk is not looked up again for each corner.
  *
- * @warning Keeps a reference to the grid. The grid must outlive the sampler, and must not get or lose chunks while it is used.
+ * @warning Keeps references to the grids. They must outlive the sampler, and must not get or lose chunks while it is used.
  */
 class FaceSampler
 {
+  private:
+    /**
+     * @struct ChunkFaces
+     * @brief The faces of one chunk: their velocities, and how open they are if the sampler reads the average over each face.
+     */
+    struct ChunkFaces
+    {
+        /** In the order of LocalToIndex. Empty if the chunk does not exist. */
+        std::span<const float> Velocities;
+
+        /** The same for the open shares. Empty if the sampler has none. */
+        std::span<const float> OpenShares;
+
+        [[nodiscard]] bool IsEmpty() const { return Velocities.empty(); }
+
+        /** The velocity of a face, times how open it is if there are open shares. The chunk must exist. */
+        [[nodiscard]] float Read(std::size_t index) const { return !OpenShares.empty() ? Velocities[index] * OpenShares[index] : Velocities[index]; }
+    };
+
   public:
     /**
      * @param axis The axis of the faces of grid (0 for X).
      * @param outside The velocity outside the chunks of the wind (the ambient wind along the axis).
+     * @param obstacles The obstacles of the faces of grid, or none to read the velocities as they are kept.
      */
-    FaceSampler(const FloatGrid& grid, int32_t axis, float outside)
+    FaceSampler(const FloatGrid& grid, int32_t axis, float outside, const FaceObstacles& obstacles)
         : Grid(grid)
+        , Obstacles(obstacles)
         , Space(grid.GetSpace())
         , Axis(axis)
         , Outside(outside)
     {
+        FUDO_ASSERT_MSG((obstacles.OpenShares == nullptr) == (obstacles.SolidShares == nullptr), "set both obstacle grids, or neither");
     }
 
   public:
@@ -213,7 +252,7 @@ class FaceSampler
         // Outside the chunks the wind is the ambient one, even right next to them, where faces of a chunk are among the corners.
         // TryWorldToCell fails for NaN and for positions outside the range of cell coordinates too
         const core::Result<core::CellCoord> cell = core::TryWorldToCell(Space, pos);
-        if (cell.HasError() || FindChunk(core::CellToChunk(Space, *cell)).empty())
+        if (cell.HasError() || FindChunk(core::CellToChunk(Space, *cell)).IsEmpty())
         {
             return Outside;
         }
@@ -254,7 +293,7 @@ class FaceSampler
         }
         core::CellCoord beyondCell = cell;
         beyondCell[faceAxis] = static_cast<int32_t>(beyond);
-        if (FindChunk(core::CellToChunk(Space, beyondCell)).empty())
+        if (FindChunk(core::CellToChunk(Space, beyondCell)).IsEmpty())
         {
             return Outside;
         }
@@ -271,7 +310,7 @@ class FaceSampler
     }
 
   private:
-    /** Blends the 8 faces from firsts to one past them on each axis, the ones in no chunk with the outside velocity. */
+    /** Blends the 8 faces from firsts to one past them on each axis, the ones in no chunk with the outside velocity (see ReadOutside). */
     [[nodiscard]] float Blend(const std::array<int64_t, AxisCount>& firsts, const std::array<float, AxisCount>& fractions)
     {
         std::array<float, 8> corners{};
@@ -285,12 +324,7 @@ class FaceSampler
             const int64_t x = firsts[0] + static_cast<int64_t>(i & 1);
             const int64_t y = firsts[1] + static_cast<int64_t>((i >> 1) & 1);
             const int64_t z = firsts[2] + static_cast<int64_t>((i >> 2) & 1);
-            const float* value = nullptr;
-            if (IsInInt32Range(x) && IsInInt32Range(y) && IsInInt32Range(z))
-            {
-                value = TryGet(core::CellCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) });
-            }
-            corners[i] = value != nullptr ? *value : Outside;
+            corners[i] = Read(std::array<int64_t, AxisCount>{ x, y, z });
         }
         return wind::BlendCorners(corners, fractions[0], fractions[1], fractions[2]);
     }
@@ -313,8 +347,8 @@ class FaceSampler
         {
             return false;
         }
-        const std::span<const float> chunk = FindChunk(core::CellToChunk(Space, first));
-        if (chunk.empty())
+        const ChunkFaces chunk = FindChunk(core::CellToChunk(Space, first));
+        if (chunk.IsEmpty())
         {
             return false;
         }
@@ -324,44 +358,75 @@ class FaceSampler
         const std::size_t nextZ = nextY * nextY;
         for (std::size_t i = 0; i < corners.size(); ++i)
         {
-            corners[i] = chunk[base + (i & 1) + ((i >> 1) & 1) * nextY + ((i >> 2) & 1) * nextZ];
+            corners[i] = chunk.Read(base + (i & 1) + ((i >> 1) & 1) * nextY + ((i >> 2) & 1) * nextZ);
         }
         return true;
     }
 
-    /** The velocity of the face of a cell, or nullptr if its chunk does not exist. */
-    [[nodiscard]] const float* TryGet(const core::CellCoord& cell)
+    /** The velocity of the face of a cell, in int64_t since it can be one past int32_t, or the one of ReadOutside if the cell is in no chunk. */
+    [[nodiscard]] float Read(const std::array<int64_t, AxisCount>& cell)
     {
-        const std::span<const float> chunk = FindChunk(core::CellToChunk(Space, cell));
-        if (chunk.empty())
+        if (IsInInt32Range(cell[0]) && IsInInt32Range(cell[1]) && IsInInt32Range(cell[2]))
         {
-            return nullptr;
+            const core::CellCoord inRange{ static_cast<int32_t>(cell[0]), static_cast<int32_t>(cell[1]), static_cast<int32_t>(cell[2]) };
+            if (const ChunkFaces chunk = FindChunk(core::CellToChunk(Space, inRange)); !chunk.IsEmpty())
+            {
+                return chunk.Read(static_cast<std::size_t>(core::LocalToIndex(Space, core::CellToLocal(Space, inRange))));
+            }
         }
-        return &chunk[static_cast<std::size_t>(core::LocalToIndex(Space, core::CellToLocal(Space, cell)))];
+        return ReadOutside(cell);
     }
 
-    /** The values of a chunk, or an empty span if it does not exist. Looked up only if it is not the last chunk. */
-    [[nodiscard]] std::span<const float> FindChunk(const core::ChunkCoord& chunk)
+    /**
+     * The velocity of the face of a cell that is in no chunk: the outside velocity.
+     * With obstacles, if the cell beyond the face along the axis is in a chunk, the face is at the edge of the wind and no cell holds it,
+     * so it is as open as that cell leaves it.
+     */
+    [[nodiscard]] float ReadOutside(const std::array<int64_t, AxisCount>& cell) const
+    {
+        if (Obstacles.SolidShares == nullptr)
+        {
+            return Outside;
+        }
+        std::array<int64_t, AxisCount> beyond = cell;
+        ++beyond[Axis];
+        if (!IsInInt32Range(beyond[0]) || !IsInInt32Range(beyond[1]) || !IsInInt32Range(beyond[2]))
+        {
+            return Outside;
+        }
+        const float* solidShare = Obstacles.SolidShares->TryGet(
+            core::CellCoord{ static_cast<int32_t>(beyond[0]), static_cast<int32_t>(beyond[1]), static_cast<int32_t>(beyond[2]) });
+        return solidShare != nullptr ? Outside * wind::GetEdgeFaceOpenShare(*solidShare) : Outside;
+    }
+
+    /** The faces of a chunk, empty if it does not exist. Looked up only if it is not the last chunk. */
+    [[nodiscard]] ChunkFaces FindChunk(const core::ChunkCoord& chunk)
     {
         if (!HasLastChunk || chunk != LastChunk)
         {
             LastChunk = chunk;
-            LastChunkData = Grid.FindChunkData(chunk);
+            LastChunkFaces = ChunkFaces{
+                Grid.FindChunkData(chunk),
+                Obstacles.OpenShares != nullptr ? Obstacles.OpenShares->FindChunkData(chunk) : std::span<const float>{},
+            };
             HasLastChunk = true;
         }
-        return LastChunkData;
+        return LastChunkFaces;
     }
 
   private:
     const FloatGrid& Grid;
+
+    FaceObstacles Obstacles;
+
     core::GridSpace Space;
     int32_t Axis;
     float Outside;
 
-    // The last chunk looked up, and its values (empty if it does not exist). Valid only if HasLastChunk
+    // The last chunk looked up, and its faces. Valid only if HasLastChunk
 
     core::ChunkCoord LastChunk{};
-    std::span<const float> LastChunkData;
+    ChunkFaces LastChunkFaces;
     bool HasLastChunk = false;
 };
 } // namespace
@@ -447,6 +512,7 @@ core::ValidationResult Wind::CreateChunk(const core::ChunkCoord& chunk)
     OpenSharesZ.CreateChunk(chunk, 1.0f);
     Interiors.CreateChunk(chunk, std::uint8_t{ 0 });
     HasNewChunks = true;
+    ++Revision;
     return core::MakeSuccess();
 }
 
@@ -515,6 +581,7 @@ core::ValidationResult Wind::SetObstacles(const core::CellBox& cells, std::span<
             }
         }
     });
+    ++Revision;
     return core::MakeSuccess();
 }
 
@@ -550,6 +617,7 @@ void Wind::Step()
         const core::ProfileScope scope(Profiler, "Fudo Wind Velocities");
         SubtractPressureGradients();
     }
+    ++Revision;
 }
 
 void Wind::UpdateInteriors()
@@ -585,10 +653,11 @@ void Wind::Advect()
     const std::array<const FloatGrid*, AxisCount> velocities{ &VelocitiesX, &VelocitiesY, &VelocitiesZ };
     const std::array<FloatGrid*, AxisCount> advectedVelocities{ &AdvectedVelocitiesX, &AdvectedVelocitiesY, &AdvectedVelocitiesZ };
     const double halfCell = Desc.Space.CellSize / 2.0;
+    // The steps carry the velocities as they are kept, through the open part of each face
     std::array<FaceSampler, AxisCount> samplers{
-        FaceSampler(VelocitiesX, 0, AmbientWind.X),
-        FaceSampler(VelocitiesY, 1, AmbientWind.Y),
-        FaceSampler(VelocitiesZ, 2, AmbientWind.Z),
+        FaceSampler(VelocitiesX, 0, AmbientWind.X, FaceObstacles{}),
+        FaceSampler(VelocitiesY, 1, AmbientWind.Y, FaceObstacles{}),
+        FaceSampler(VelocitiesZ, 2, AmbientWind.Z, FaceObstacles{}),
     };
     for (int32_t i = 0; i < VelocitiesX.GetChunkCount(); ++i)
     {
@@ -818,9 +887,10 @@ void Wind::GetVelocities(int32_t index, std::span<WindVelocity> velocities) cons
         for (int32_t axis = 0; axis < AxisCount; ++axis)
         {
             const float* before = faces[axis].TryGetBefore(local, axis);
-            // No cell holds the face at the very edge. It is closed like the others if the cell is solid
-            const float velocityIn = before != nullptr ? *before : (openShares.ToBefore(local, axis) > 0.0f ? AmbientWind[axis] : 0.0f);
-            centers[axis] = (velocityIn + faces[axis].Get(local)) / 2.0f;
+            // No cell holds the face at the very edge, so it has the ambient wind
+            const float velocityIn = openShares.ToBefore(local, axis) * (before != nullptr ? *before : AmbientWind[axis]);
+            const float velocityOut = openShares.ToNext(local, axis) * faces[axis].Get(local);
+            centers[axis] = (velocityIn + velocityOut) / 2.0f;
         }
         velocities[cell] = WindVelocity{ centers[0], centers[1], centers[2] };
     });
@@ -849,9 +919,9 @@ WindVelocity Wind::FindVelocity(const core::WorldPos& pos) const
         }
     }
     return WindVelocity{
-        FaceSampler(VelocitiesX, 0, AmbientWind.X).Sample(pos),
-        FaceSampler(VelocitiesY, 1, AmbientWind.Y).Sample(pos),
-        FaceSampler(VelocitiesZ, 2, AmbientWind.Z).Sample(pos),
+        FaceSampler(VelocitiesX, 0, AmbientWind.X, FaceObstacles{ &OpenSharesX, &SolidShares }).Sample(pos),
+        FaceSampler(VelocitiesY, 1, AmbientWind.Y, FaceObstacles{ &OpenSharesY, &SolidShares }).Sample(pos),
+        FaceSampler(VelocitiesZ, 2, AmbientWind.Z, FaceObstacles{ &OpenSharesZ, &SolidShares }).Sample(pos),
     };
 }
 } // namespace fudo::sim

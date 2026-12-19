@@ -365,6 +365,90 @@ TEST_CASE("A face closed by a thin solid thing stops the wind, though the cells 
     CHECK(FindCellVelocity(wind, cell).X > 0.0f);
 }
 
+TEST_CASE("The readings give the average velocity over a half open face, not the faster flow through its open part", "[sim][wind]")
+{
+    WindDesc desc = ValidDesc;
+    constexpr float AmbientSpeed = 5.0f;
+    desc.AmbientWind = WindVelocity{ AmbientSpeed, 0.0f, 0.0f };
+    Wind wind = MakeWind(desc);
+    CreateRegion(wind);
+    // The faces toward +X of the cells at X 1 are half open, across the whole region along Y and Z.
+    // As much air goes through them as anywhere else along X, so it flows twice as fast through their open half
+    constexpr float OpenShare = 0.5f;
+    const CellBox layer{ CellCoord{ 1, -4, -4 }, CellCoord{ 1, 7, 7 } };
+    const int64_t layerCellCount = int64_t{ layer.Max.Y - layer.Min.Y + 1 } * (layer.Max.Z - layer.Min.Z + 1);
+    const std::vector<WindObstacle> obstacles(static_cast<std::size_t>(layerCellCount), WindObstacle{ 0.0f, { OpenShare, 1.0f, 1.0f } });
+    REQUIRE(wind.SetObstacles(layer, obstacles).IsSuccess());
+    constexpr int32_t StepCount = 10;
+    for (int32_t step = 0; step < StepCount; ++step)
+    {
+        wind.Step();
+    }
+
+    // As much air goes through the half open face as through the open face before it, so the averages over them are about the same.
+    // (Some air leaves the region sideways before the faces, so it is not quite the ambient wind)
+    const double cellSize = desc.Space.CellSize;
+    const CellCoord cell{ 1, 1, 1 };
+    const WorldPos halfOpenFace{ (cell.X + 1.0) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
+    const WorldPos openFace{ cell.X * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
+    const float openFaceSpeed = wind.FindVelocity(openFace).X;
+    REQUIRE(openFaceSpeed > AmbientSpeed / 2.0f);
+    CHECK(wind.FindVelocity(halfOpenFace).X == Approx(openFaceSpeed).epsilon(0.1));
+    // GetVelocities averages the same faces at the center of the cell. The chunk is from 0 to 3, so the cell is at 1, 1, 1 in it
+    const std::size_t index = static_cast<std::size_t>(fudo::core::LocalToIndex(desc.Space, cell));
+    CHECK(GetChunkVelocities(wind, ChunkCoord{ 0, 0, 0 })[index].X == Approx(FindCellVelocity(wind, cell).X).margin(SpeedTolerance));
+}
+
+TEST_CASE("FindVelocity and GetVelocities agree at the edge of the wind, where no cell holds the faces toward -", "[sim][wind]")
+{
+    const WindVelocity ambient{ 5.0f, 3.0f, 2.0f };
+    WindDesc desc = ValidDesc;
+    desc.AmbientWind = ambient;
+    Wind wind = MakeWind(desc);
+    const ChunkCoord chunk{ 0, 0, 0 };
+    REQUIRE(wind.CreateChunk(chunk).IsSuccess());
+    // The first cell of the chunk is at the edge along every axis, so no cell holds its faces toward -X, -Y and -Z:
+    // they are as open as it leaves them, like its faces toward +
+    constexpr float Share = 0.5f;
+    const CellCoord cell{ 0, 0, 0 };
+    REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 1.0f - Share, { Share, Share, Share } } }).IsSuccess());
+
+    // Before any Step, every face has the ambient wind through its open part
+    const WindVelocity expected{ ambient.X * Share, ambient.Y * Share, ambient.Z * Share };
+    CheckVelocity(GetChunkVelocities(wind, chunk)[0], expected, SpeedTolerance);
+    CheckVelocity(FindCellVelocity(wind, cell), expected, SpeedTolerance);
+    // Outside the chunks, even right next to the cell, it is still the whole ambient wind
+    const double cellSize = desc.Space.CellSize;
+    CheckVelocity(wind.FindVelocity(WorldPos{ -0.1 * cellSize, 0.5 * cellSize, 0.5 * cellSize }), ambient, 0.0f);
+}
+
+TEST_CASE("The revision changes whenever the readings may change", "[sim][wind]")
+{
+    Wind wind = MakeWind(ValidDesc);
+    CHECK(wind.GetRevision() == 0);
+
+    uint64_t lastSeen = wind.GetRevision();
+    const auto hasChanged = [&] {
+        const bool changed = wind.GetRevision() > lastSeen;
+        lastSeen = wind.GetRevision();
+        return changed;
+    };
+    const ChunkCoord chunk{ 0, 0, 0 };
+    REQUIRE(wind.CreateChunk(chunk).IsSuccess());
+    CHECK(hasChanged());
+    const CellCoord cell{ 0, 0, 0 };
+    REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{} }).IsSuccess());
+    CHECK(hasChanged());
+    wind.Step();
+    CHECK(hasChanged());
+
+    // What fails, or waits for the next Step, changes nothing yet
+    CHECK(wind.CreateChunk(chunk).HasError());
+    CHECK(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{}).HasError());
+    REQUIRE(wind.Enqueue(SetAmbientWindCommand{ WindVelocity{ 1.0f, 0.0f, 0.0f } }).IsSuccess());
+    CHECK_FALSE(hasChanged());
+}
+
 TEST_CASE("A face open by almost nothing is closed, so the wind stays finite", "[sim][wind]")
 {
     const float tinyShare = GENERATE(1.0e-40f, MinOpenShare / 2.0f);

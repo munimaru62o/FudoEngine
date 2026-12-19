@@ -98,6 +98,9 @@ struct WindDesc
  *   The air flows through only that much of a face, and a face that is fully closed has no wind.
  *   A face at the edge of the wind with no cell before it is as open as the cell leaves it.
  * - The ambient wind is changed with Enqueue, and the next Step applies it.
+ * - The readings (FindVelocity, GetVelocities) give the average velocity over each face: the velocity through its open part,
+ *   times how open it is. So the wind weakens smoothly toward a face that is nearly closed, and is 0 on a face that is fully closed.
+ *   They change only when GetRevision changes.
  *
  * Usage:
  * @code
@@ -199,6 +202,12 @@ class Wind
 
     // --- Reading ---
 
+    /**
+     * A number that increases whenever the readings may change: at each Step, and each time a chunk is created or SetObstacles succeeds.
+     * Starts at 0. A reader can keep the number it last saw, and read again only if it changed (e.g. to update a texture).
+     */
+    [[nodiscard]] uint64_t GetRevision() const { return Revision; }
+
     /** The ambient wind, as the last Step applied it. */
     [[nodiscard]] WindVelocity GetAmbientWind() const { return AmbientWind; }
 
@@ -229,8 +238,8 @@ class Wind
 
     /**
      * Writes the wind at the center of each cell of the i-th chunk, in the order of LocalToIndex, e.g. to draw it.
-     * It is the average of the velocities on the two faces of the cell along each axis.
-     * A face on the edge of the wind (with no cell beyond it) has the ambient wind, or none if it is closed.
+     * It is the average of the velocities on the two faces of the cell along each axis, each the average over the face (see the class).
+     * A face on the edge of the wind with no cell before it has the ambient wind, times how open the cell leaves it.
      *
      * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      */
@@ -263,6 +272,9 @@ class Wind
 
     /** Whether a chunk was created since the last Step, so Interiors has to be updated. */
     bool HasNewChunks = false;
+
+    /** See GetRevision. */
+    uint64_t Revision = 0;
 
     // One value per cell in each grid.
     // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.
