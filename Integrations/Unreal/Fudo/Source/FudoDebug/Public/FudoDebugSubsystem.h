@@ -19,11 +19,12 @@ class AFudoDebugView;
  * |---|---|
  * | Fudo.Debug.ShowTerrain | Every filled cell as a cube, colored by material |
  * | Fudo.Debug.ShowWater | The water on each column as a blue box |
+ * | Fudo.Debug.ShowWind | The wind in each cell as an arrow of lines that points where the air goes, colored by speed |
  *
  * Each part has its own view (an AFudoDebugView), which is spawned when its variable is turned on and destroyed when it is turned off.
  * The views are updated after every frame in which the Fudo world stepped.
  *
- * Usage (in the console, or from code and Blueprints with SetShowTerrain and SetShowWater):
+ * Usage (in the console, or from code and Blueprints with SetShowTerrain, SetShowWater and SetShowWind):
  * @code
  * Fudo.Debug.ShowWater 1
  * @endcode
@@ -48,6 +49,10 @@ class FUDODEBUG_API UFudoDebugSubsystem : public UTickableWorldSubsystem
     UFUNCTION(BlueprintCallable, Category = "Fudo|Debug")
     static void SetShowWater(bool bShow);
 
+    /** Shows or hides the wind in every world with Fudo.Debug.ShowWind, in the same way as SetShowTerrain. */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Debug")
+    static void SetShowWind(bool bShow);
+
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaTime) override;
@@ -70,6 +75,9 @@ class FUDODEBUG_API UFudoDebugSubsystem : public UTickableWorldSubsystem
 
     UPROPERTY()
     TObjectPtr<AFudoDebugView> WaterView;
+
+    UPROPERTY()
+    TObjectPtr<AFudoDebugView> WindView;
 
     FDelegateHandle SteppedHandle;
 };

@@ -15,7 +15,7 @@ class UStaticMesh;
 
 /**
  * @class AFudoDebugView
- * @brief The base of the actors that draw one part of the Fudo world with cubes, to show what it holds.
+ * @brief The base of the actors that draw one part of the Fudo world (e.g. with cubes), to show what it holds.
  *
  * Spawned by UFudoDebugSubsystem, not placed in levels: this module is left out of shipping builds.
  * The cubes use the engine's basic cube, so a project needs no assets of its own for them.
