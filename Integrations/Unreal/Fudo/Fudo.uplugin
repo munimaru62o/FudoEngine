@@ -30,6 +30,12 @@
 			"PlatformAllowList": [ "Win64" ]
 		},
 		{
+			"Name": "FudoNiagara",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		},
+		{
 			"Name": "FudoDebug",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
@@ -41,6 +47,12 @@
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [ "Win64" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Niagara",
+			"Enabled": true
 		}
 	]
 }
