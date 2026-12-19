@@ -22,6 +22,8 @@
  *   (cm, UFudoWater::GetSurfaceBounds). The UV of a particle is (Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize.
  * - FudoWaterFullyWetDepth (Float): the depth (cm) from which a column counts fully as wet near the shore (fudo::sim::FullyWetDepth).
  * The corners are positions, so Niagara keeps them right far from the origin (Large World Coordinates).
+ * The formulas above take Particles.Position in world space, so the emitter has to keep Local Space off (the default),
+ * or the system has to transform the position into world space before it samples.
  * The textures stay the same objects while the wind and the water are updated, so the systems keep reading the latest ones.
  *
  * @warning The data interfaces sample the textures only in GPU simulations. In a CPU simulation they give a fixed value.

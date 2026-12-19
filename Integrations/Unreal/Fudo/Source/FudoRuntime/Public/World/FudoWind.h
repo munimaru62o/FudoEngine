@@ -71,7 +71,9 @@ class FUDORUNTIME_API UFudoWind : public UObject
      * Texel (0, 0, 0) is at the corner with the smallest X, Y and Z, and the texels go along X, Y and Z for U, V and W.
      * The center of a texel is the center of its cell, so the UVW of a location is (location - Min) / Size of GetVelocityBounds.
      * It is sampled with bilinear filtering between the centers of the cells, and clamped at the sides of the area,
-     * so a location outside the area reads the cells at its side, which hold the ambient wind.
+     * so a location outside the area reads the cells at its nearest side.
+     * Those cells are near the ambient wind, but not exactly it (their faces toward the inside follow the wind inside),
+     * while FindVelocity gives the ambient wind itself outside the area.
      *
      * Created at the first call, and updated after each frame in which the wind was calculated, so a game that never calls this pays nothing.
      * Null if the game world has ended before the first call, or the area has more cells along an axis than a volume texture can have.

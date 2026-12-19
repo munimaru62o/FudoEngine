@@ -166,6 +166,7 @@ When play begins, it gives the water to each Niagara system that has the user pa
 
 In the system, sample `FudoWaterSurface` with a Texture Sample data interface at the UV
 `(Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize`, for example to push particles up under the water level and carry them with the velocity.
+The formula takes the position in world space, so keep Local Space off in the emitter (the default), or transform the position into world space first.
 The same component gives the wind too, to systems that have `FudoWindVelocity`.
 If the actor adds Niagara components or changes their systems after play begins, call `UpdateNiagaraComponents()`.
 
