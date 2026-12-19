@@ -688,7 +688,7 @@ void Wind::SolvePressures()
                 ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
                     const core::CellCoord cell = origin + local;
                     // The bitwise and keeps the parity right for negative coordinates too
-                    if (((cell.X + cell.Y + cell.Z) & 1) != parity)
+                    if (((cell.X ^ cell.Y ^ cell.Z) & 1) != parity)
                     {
                         return;
                     }
