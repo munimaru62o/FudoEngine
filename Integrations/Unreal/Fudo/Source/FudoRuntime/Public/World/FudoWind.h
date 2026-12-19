@@ -10,6 +10,8 @@
 
 #include "FudoWind.generated.h"
 
+class UVolumeTexture;
+
 /**
  * @class UFudoWind
  * @brief The wind of a Fudo world: changes the ambient wind and reads the wind at a location.
@@ -62,6 +64,29 @@ class FUDORUNTIME_API UFudoWind : public UObject
     UFUNCTION(BlueprintPure, Category = "Fudo|Wind")
     FVector FindVelocity(const FVector& Location) const;
 
+    /**
+     * The wind as a volume texture, e.g. for Niagara (UFudoNiagaraParametersComponent) or materials.
+     * One texel for each wind cell of the area, over GetVelocityBounds, as 32-bit floats:
+     * R, G and B are the wind at the center of the cell along X, Y and Z (cm/s). A is not used (0).
+     * Texel (0, 0, 0) is at the corner with the smallest X, Y and Z, and the texels go along X, Y and Z for U, V and W.
+     * The center of a texel is the center of its cell, so the UVW of a location is (location - Min) / Size of GetVelocityBounds.
+     * It is sampled with bilinear filtering between the centers of the cells, and clamped at the sides of the area,
+     * so a location outside the area reads the cells at its nearest side.
+     * Those cells are near the ambient wind, but not exactly it (their faces toward the inside follow the wind inside),
+     * while FindVelocity gives the ambient wind itself outside the area.
+     *
+     * Created at the first call, and updated after each frame in which the wind was calculated, so a game that never calls this pays nothing.
+     * Null if the game world has ended before the first call, or the area has more cells along an axis than a volume texture can have.
+     *
+     * @note It blends the centers of the cells, while FindVelocity blends their faces, so the two can differ a little.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Wind")
+    UVolumeTexture* GetVelocityTexture();
+
+    /** The area that the velocity texture covers (cm): from the outer sides of the cells at its corners. */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Wind")
+    FBox GetVelocityBounds() const { return VelocityBounds; }
+
   private:
     /** Makes the functions use world, which must have wind and stay valid until Disconnect. */
     void Connect(fudo::world::World& world);
@@ -69,7 +94,33 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /** Makes the functions do nothing from now on. Called before the world is destroyed. */
     void Disconnect();
 
+    /** Brings what this gives to the game up to date with the wind. Called after the steps of a frame, before OnStepped. */
+    void Update();
+
+  private:
+    /** Writes the wind into the velocity texture, which must exist, while the game world has not ended. */
+    void WriteVelocityTexture();
+
   private:
     /** The world of the subsystem that created this, or null after the game world ended. It always has wind. */
     fudo::world::World* FudoWorld = nullptr;
+
+    /** The cell at the lowest X, Y and Z of the area of the wind. Set by Connect. */
+    FIntVector FirstCell = FIntVector::ZeroValue;
+
+    /**
+     * The number of cells of the area along X, Y and Z, which is the size of the velocity texture. Set by Connect.
+     * In int64: the box around chunks far apart can have more cells than int32 can count.
+     */
+    FInt64Vector CellCounts = FInt64Vector::ZeroValue;
+
+    /** Set by Connect. */
+    FBox VelocityBounds = FBox(ForceInit);
+
+    /** The revision of the wind (fudo::sim::Wind::GetRevision) that the velocity texture was last written with. */
+    uint64 TextureRevision = 0;
+
+    /** Null until GetVelocityTexture is called. Kept after the game world ends, with the last wind. */
+    UPROPERTY()
+    TObjectPtr<UVolumeTexture> VelocityTexture;
 };

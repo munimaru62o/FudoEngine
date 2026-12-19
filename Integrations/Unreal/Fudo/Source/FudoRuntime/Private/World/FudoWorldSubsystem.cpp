@@ -356,6 +356,10 @@ void UFudoWorldSubsystem::Tick(float DeltaTime)
         {
             Water->Update();
         }
+        if (Wind != nullptr)
+        {
+            Wind->Update();
+        }
         OnStepped.Broadcast();
     }
 }

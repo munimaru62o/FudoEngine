@@ -9,6 +9,7 @@ To see how the water is calculated, read [How the water works](HowItWorks.md).
 - [Reading and changing the water](#reading-and-changing-the-water)
 - [Drawing the water](#drawing-the-water)
 - [Floating objects](#floating-objects)
+- [Particles (Niagara)](#particles-niagara)
 - [Units and axes](#units-and-axes)
 - [Sample maps](#sample-maps)
 - [Limits and troubleshooting](#limits-and-troubleshooting)
@@ -149,7 +150,27 @@ Add a `UFudoBuoyancyComponent` to an actor whose root component simulates physic
 A round body (a log, a ball) floats a little higher than its shape would, since the corners of its box count as part of it.
 The forces scale with the mass, so changing the mass does not change how the body floats.
 
-Particles (for example Niagara) are not handled by this component. See [Work in progress](#work-in-progress).
+Particles (for example Niagara) are not handled by this component. See [Particles (Niagara)](#particles-niagara).
+
+## Particles (Niagara)
+
+Add a `UFudoNiagaraParametersComponent` (module FudoNiagara) to an actor with Niagara components.
+When play begins, it gives the water to each Niagara system that has the user parameter `FudoWaterSurface`:
+
+| User parameter | Type | Value |
+|---|---|---|
+| `FudoWaterSurface` | Texture | The surface texture (see [Drawing the water](#drawing-the-water) for its channels) |
+| `FudoWaterBoundsMin` | Position | The corner of the area with the smallest X and Y (cm), with Z 0 |
+| `FudoWaterBoundsSize` | Vector 2D | The size of the area along X and Y (cm) |
+| `FudoWaterFullyWetDepth` | Float | The depth (cm) from which a column counts fully as wet near the shore |
+
+In the system, sample `FudoWaterSurface` with a Texture Sample data interface at the UV
+`(Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize`, for example to push particles up under the water level and carry them with the velocity.
+The formula takes the position in world space, so keep Local Space off in the emitter (the default), or transform the position into world space first.
+The same component gives the wind too, to systems that have `FudoWindVelocity`.
+If the actor adds Niagara components or changes their systems after play begins, call `UpdateNiagaraComponents()`.
+
+The data interfaces sample textures only in GPU simulations, so use a GPU emitter.
 
 ## Units and axes
 
@@ -190,5 +211,4 @@ In play, the left mouse button digs, the right one places a material, and F adds
 
 ## Work in progress
 
-- **Particles (Niagara)**: a component that gives the water (and the wind) to Niagara, so particles can float and drift on it.
 - **Ripples**: telling where something touched the water, and drawing ripples there.

@@ -17,7 +17,7 @@ public class FudoRuntime : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] { "Chaos", "Landscape", "PhysicsCore" });
 
-		// Only for the largest size of a texture (the surface texture of FudoWater.cpp)
-		PrivateDependencyModuleNames.Add("RHI");
+		// Only for the textures of the water and the wind (FudoWater.cpp, FudoWind.cpp): their largest sizes, and writing a volume texture
+		PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "RenderCore" });
 	}
 }
