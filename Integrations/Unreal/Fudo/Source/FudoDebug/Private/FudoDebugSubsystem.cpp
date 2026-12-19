@@ -32,7 +32,7 @@ TAutoConsoleVariable<bool> CVarShowWater{
 TAutoConsoleVariable<bool> CVarShowWind{
     TEXT("Fudo.Debug.ShowWind"),
     false,
-    TEXT("Shows the wind of the Fudo world as cones that point where the air goes, colored by speed (1 to show, 0 to hide)."),
+    TEXT("Shows the wind of the Fudo world as arrows that point where the air goes, colored by speed (1 to show, 0 to hide)."),
     ECVF_Cheat,
 };
 } // namespace

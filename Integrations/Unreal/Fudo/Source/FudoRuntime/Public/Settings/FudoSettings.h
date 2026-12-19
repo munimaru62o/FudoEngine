@@ -93,6 +93,15 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     UPROPERTY(config, EditAnywhere, Category = "Wind")
     int32 WindPressureIterations = 0;
 
+    /**
+     * How often the wind is calculated again, in seconds (e.g. 0.5). In between, the wind of the last calculation is kept.
+     * It is rounded to a whole number of steps (StepsPerSecond), and at least one step.
+     * The wind needs little detail, and each calculation costs a lot, so it is usually far longer than a step.
+     * Longer times cost less, smooth the wind more, and make it slower to respond to a new ambient wind or to digging.
+     */
+    UPROPERTY(config, EditAnywhere, Category = "Wind", meta = (Units = "Seconds"))
+    double WindStepSeconds = 0.0;
+
     /** How many fixed steps the world advances per second of game time. */
     UPROPERTY(config, EditAnywhere, Category = "Simulation")
     int32 StepsPerSecond = 0;

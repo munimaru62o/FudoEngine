@@ -19,7 +19,7 @@ class AFudoDebugView;
  * |---|---|
  * | Fudo.Debug.ShowTerrain | Every filled cell as a cube, colored by material |
  * | Fudo.Debug.ShowWater | The water on each column as a blue box |
- * | Fudo.Debug.ShowWind | The wind in each cell as a cone that points where the air goes, colored by speed |
+ * | Fudo.Debug.ShowWind | The wind in each cell as an arrow of lines that points where the air goes, colored by speed |
  *
  * Each part has its own view (an AFudoDebugView), which is spawned when its variable is turned on and destroyed when it is turned off.
  * The views are updated after every frame in which the Fudo world stepped.

@@ -8,20 +8,17 @@
 
 #include "FudoDebugWindView.generated.h"
 
-class UInstancedStaticMeshComponent;
-class UMaterialInterface;
-class UStaticMesh;
+class ULineBatchComponent;
 
 /**
  * @class AFudoDebugWindView
- * @brief Draws the wind in every cell as a cone that points where the air goes.
+ * @brief Draws the wind in every cell as an arrow of thin lines that points where the air goes (see FFudoDebugArrows).
  *
- * - The length of a cone grows with the speed, up to a cell at twice the ambient wind.
- * - The color says how fast it is compared with the ambient wind:
- *   cyan where it is much slower (e.g. sheltered behind a hill), white near it, and red where it is much faster (e.g. over a ridge).
- * - Cells that the terrain fills completely, and cells with almost no wind, have no cone.
+ * The colors and the lengths compare the wind with the ambient wind:
+ * cyan where it is sheltered (e.g. behind a wall), white at the ambient wind, and red at twice it (e.g. over a ridge).
+ * Cells that the terrain fills completely have no arrow.
  *
- * The wind changes at every step, so Update rebuilds every cone.
+ * Update draws every arrow again.
  */
 UCLASS(NotPlaceable, Transient)
 class AFudoDebugWindView : public AFudoDebugView
@@ -36,12 +33,5 @@ class AFudoDebugWindView : public AFudoDebugView
 
   private:
     UPROPERTY()
-    TObjectPtr<UStaticMesh> ConeMesh;
-
-    UPROPERTY()
-    TObjectPtr<UMaterialInterface> ConeMaterial;
-
-    /** The cones of each speed band: slower than the ambient wind, near it, and faster. Made at the first Update. */
-    UPROPERTY()
-    TArray<TObjectPtr<UInstancedStaticMeshComponent>> BandComponents;
+    TObjectPtr<ULineBatchComponent> Lines;
 };

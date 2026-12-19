@@ -36,13 +36,14 @@ class FUDORUNTIME_API UFudoWind : public UObject
 
   public:
     /**
-     * Queues a new ambient wind (cm/s): the wind that blows into the area from its sides. It is applied at the next step.
+     * Queues a new ambient wind (cm/s): the wind that blows into the area from its sides.
+     * It is applied when the wind is next calculated (every UFudoSettings::WindStepSeconds).
      * Returns false and logs why if a component is beyond 100000 cm/s (or not a number), or the game world has ended (nothing is queued then).
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Wind")
     bool EnqueueSetAmbientWind(const FVector& Velocity);
 
-    /** The ambient wind (cm/s), as the last step applied it. Zero after the game world has ended. */
+    /** The ambient wind (cm/s), as the last calculation of the wind applied it. Zero after the game world has ended. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Wind")
     FVector GetAmbientWind() const;
 
@@ -53,6 +54,9 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /**
      * The wind at a location (cm/s), blended from the cells around it, so it changes smoothly as the location moves
      * (e.g. for leaves in the wind). The ambient wind outside the area. Zero inside solid terrain and after the game world has ended.
+     *
+     * @note The wind is calculated only every UFudoSettings::WindStepSeconds, and stays the same in between,
+     *       so it changes in steps over time.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Wind")
     FVector FindVelocity(const FVector& Location) const;

@@ -224,7 +224,9 @@ bool MakeWindDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWind
     FWindDescs descs;
     descs.Wind.Space.CellSize = settings.WindCellSize;
     descs.Wind.Space.ChunkShift = settings.WindChunkShift;
-    descs.Wind.StepSeconds = 1.0 / settings.StepsPerSecond;
+    // A whole number of steps of the world, which the world requires
+    const int64 windStepInterval = FMath::Max<int64>(1, FMath::RoundToInt64(settings.WindStepSeconds * settings.StepsPerSecond));
+    descs.Wind.StepSeconds = static_cast<double>(windStepInterval) / settings.StepsPerSecond;
     descs.Wind.PressureIterations = settings.WindPressureIterations;
     const FVector ambientWind = area->GetAmbientWind();
     descs.Wind.AmbientWind = fudo::sim::WindVelocity{

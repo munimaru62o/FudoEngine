@@ -15,10 +15,10 @@ class UStaticMesh;
 
 /**
  * @class AFudoDebugView
- * @brief The base of the actors that draw one part of the Fudo world with simple meshes (e.g. cubes), to show what it holds.
+ * @brief The base of the actors that draw one part of the Fudo world (e.g. with cubes), to show what it holds.
  *
  * Spawned by UFudoDebugSubsystem, not placed in levels: this module is left out of shipping builds.
- * The meshes are the engine's basic shapes, so a project needs no assets of its own for them.
+ * The cubes use the engine's basic cube, so a project needs no assets of its own for them.
  */
 UCLASS(Abstract, NotPlaceable, Transient)
 class AFudoDebugView : public AActor
@@ -39,9 +39,6 @@ class AFudoDebugView : public AActor
   protected:
     /** Adds a component to this actor that draws cubes. It starts without any. */
     UInstancedStaticMeshComponent* CreateCubes(UMaterialInterface* material);
-
-    /** Adds a component to this actor that draws copies of a mesh (e.g. cones for arrows). It starts without any. */
-    UInstancedStaticMeshComponent* CreateInstances(UStaticMesh* mesh, UMaterialInterface* material);
 
     /** The edge of a cube that is not scaled, in centimeters. */
     double GetCubeSize() const;

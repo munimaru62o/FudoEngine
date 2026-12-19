@@ -36,7 +36,7 @@ The only drawing Fudo has itself is a set of debug views.
   and shader functions that read it in a Custom node (`/Plugin/Fudo/FudoWater.ush`)
 - Unreal: a component that makes a physics body float on the water and be carried by its flow (`UFudoBuoyancyComponent`)
 - Unreal: wind in an area placed in the level (`AFudoWindArea`), read at any location from C++ and Blueprint (`UFudoWind`)
-- Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes and the wind as cones
+- Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes and the wind as arrows
 - Unreal: the time of each part of a step, in `stat Fudo` and in Unreal Insights
 
 ## Planned
