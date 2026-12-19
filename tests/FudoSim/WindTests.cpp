@@ -399,6 +399,29 @@ TEST_CASE("The readings give the average velocity over a half open face, not the
     CHECK(GetChunkVelocities(wind, ChunkCoord{ 0, 0, 0 })[index].X == Approx(FindCellVelocity(wind, cell).X).margin(SpeedTolerance));
 }
 
+TEST_CASE("FindVelocity and GetVelocities agree at the edge of the wind, where no cell holds the faces toward -", "[sim][wind]")
+{
+    const WindVelocity ambient{ 5.0f, 3.0f, 2.0f };
+    WindDesc desc = ValidDesc;
+    desc.AmbientWind = ambient;
+    Wind wind = MakeWind(desc);
+    const ChunkCoord chunk{ 0, 0, 0 };
+    REQUIRE(wind.CreateChunk(chunk).IsSuccess());
+    // The first cell of the chunk is at the edge along every axis, so no cell holds its faces toward -X, -Y and -Z:
+    // they are as open as it leaves them, like its faces toward +
+    constexpr float Share = 0.5f;
+    const CellCoord cell{ 0, 0, 0 };
+    REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 1.0f - Share, { Share, Share, Share } } }).IsSuccess());
+
+    // Before any Step, every face has the ambient wind through its open part
+    const WindVelocity expected{ ambient.X * Share, ambient.Y * Share, ambient.Z * Share };
+    CheckVelocity(GetChunkVelocities(wind, chunk)[0], expected, SpeedTolerance);
+    CheckVelocity(FindCellVelocity(wind, cell), expected, SpeedTolerance);
+    // Outside the chunks, even right next to the cell, it is still the whole ambient wind
+    const double cellSize = desc.Space.CellSize;
+    CheckVelocity(wind.FindVelocity(WorldPos{ -0.1 * cellSize, 0.5 * cellSize, 0.5 * cellSize }), ambient, 0.0f);
+}
+
 TEST_CASE("The revision changes whenever the readings may change", "[sim][wind]")
 {
     Wind wind = MakeWind(ValidDesc);
