@@ -8,6 +8,7 @@
 #include <span>
 
 #include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/Profiler.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/CellBox.h"
@@ -182,6 +183,9 @@ class Wind
     /** Applies the queued commands, then advances the wind by StepSeconds. */
     void Step();
 
+    /** Tells profiler where the time of each Step goes, from the next Step. Nothing is told by default. */
+    void SetProfiler(const core::Profiler& profiler) { Profiler = profiler; }
+
     // --- Reading ---
 
     /** The ambient wind, as the last Step applied it. */
@@ -227,6 +231,9 @@ class Wind
 
   private:
     WindDesc Desc;
+
+    /** Set by SetProfiler. */
+    core::Profiler Profiler;
 
     /** The ambient wind that the edges hold, from the WindDesc or the last SetAmbientWindCommand applied. */
     WindVelocity AmbientWind;
