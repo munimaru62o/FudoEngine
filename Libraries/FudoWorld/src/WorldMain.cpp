@@ -211,20 +211,30 @@ core::Result<World> World::Create(const WorldDesc& desc)
         std::move(windModule),
         std::move(waterGroundUpdater),
         std::move(windObstacleUpdater),
-        windStepInterval);
+        windStepInterval,
+        desc.Profiler);
 }
 
 World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
     std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
-    std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval)
+    std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval, const core::Profiler& profiler)
     : Materials(std::move(materials))
     , Terrain(std::move(terrainModule))
     , Water(std::move(waterModule))
     , Wind(std::move(windModule))
     , WaterGroundUpdater(std::move(waterGroundUpdater))
     , WindObstacleUpdater(std::move(windObstacleUpdater))
+    , Profiler(profiler)
     , WindStepInterval(windStepInterval)
 {
+    if (Water != nullptr)
+    {
+        Water->SetProfiler(profiler);
+    }
+    if (Wind != nullptr)
+    {
+        Wind->SetProfiler(profiler);
+    }
 }
 
 World::World(World&&) noexcept = default;
@@ -233,25 +243,31 @@ World& World::operator=(World&&) noexcept = default;
 
 void World::Step()
 {
+    const core::ProfileScope stepScope(Profiler, "Fudo World Step");
+
     // 1. Apply the edits queued since the last step
     if (Terrain != nullptr)
     {
+        const core::ProfileScope scope(Profiler, "Fudo Terrain Edits");
         Terrain->ApplyCommands();
     }
 
     // 2. Pass the changes from module to module
     if (WaterGroundUpdater != nullptr)
     {
+        const core::ProfileScope scope(Profiler, "Fudo Water Ground");
         WaterGroundUpdater->Update(*Terrain, Materials, *Water);
     }
     if (WindObstacleUpdater != nullptr)
     {
+        const core::ProfileScope scope(Profiler, "Fudo Wind Obstacles");
         WindObstacleUpdater->Update(*Terrain, Materials, *Wind);
     }
 
     // 3. Advance the simulations
     if (Water != nullptr)
     {
+        const core::ProfileScope scope(Profiler, "Fudo Water Step");
         Water->Step();
     }
     // The wind advances at the first Step, then once every WindStepInterval Steps.
@@ -260,6 +276,7 @@ void World::Step()
     {
         if (StepsUntilWind == 0)
         {
+            const core::ProfileScope scope(Profiler, "Fudo Wind Step");
             Wind->Step();
             StepsUntilWind = WindStepInterval;
         }

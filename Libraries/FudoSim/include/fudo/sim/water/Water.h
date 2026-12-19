@@ -8,6 +8,7 @@
 #include <span>
 
 #include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/Profiler.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
@@ -199,6 +200,9 @@ class Water
     /** Applies the queued commands, then advances the water by StepSeconds. */
     void Step();
 
+    /** Tells profiler where the time of each Step goes, from the next Step. Nothing is told by default. */
+    void SetProfiler(const core::Profiler& profiler) { Profiler = profiler; }
+
     // --- Reading ---
 
     /** The depth of the water on a column (m). 0 if its chunk does not exist. */
@@ -268,6 +272,9 @@ class Water
 
   private:
     WaterDesc Desc;
+
+    /** Set by SetProfiler. */
+    core::Profiler Profiler;
 
     /** The acceleration of gravity (m/s^2) given to Create. */
     double Gravity = 0.0;
