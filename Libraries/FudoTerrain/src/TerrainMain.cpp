@@ -9,6 +9,7 @@
 #include <functional>
 #include <span>
 #include <variant>
+#include <vector>
 
 #include "fudo/core/geometry/CellTraversal.h"
 #include "fudo/core/space/BoxChunks.h"
@@ -153,6 +154,63 @@ double Terrain::GetSolidShare(const core::CellBox& cells, const core::MaterialRe
         cellCount *= static_cast<double>(int64_t{ cells.Max[axis] } - cells.Min[axis] + 1);
     }
     return static_cast<double>(solidFillSum) / (cellCount * FullFill);
+}
+
+double Terrain::GetBlockedShare(const core::CellBox& cells, int32_t axis, const core::MaterialRegistry& materials) const
+{
+    const bool isValid = !core::IsEmpty(cells) && axis >= 0 && axis < core::CellCoord::AxisCount;
+    FUDO_ASSERT_MSG(isValid, "the box must have cells, and the axis must be X, Y or Z");
+    if (!isValid)
+    {
+        return 0.0;
+    }
+    const core::GridSpace& space = Cells.GetSpace();
+    // The two axes across the lines, and the number of lines along each.
+    // In int64_t, since a box can reach across the whole range of cell coordinates
+    const auto [acrossAxisA, acrossAxisB] = core::CellCoord::GetOtherAxes(axis);
+    const int64_t lineCountA = int64_t{ cells.Max[acrossAxisA] } - cells.Min[acrossAxisA] + 1;
+    const int64_t lineCountB = int64_t{ cells.Max[acrossAxisB] } - cells.Min[acrossAxisB] + 1;
+    // How far each line is blocked, as a fill (0 to FullFill), the largest of the cells on it.
+    // The cells of a line can be in several chunks, so they are gathered for every line before they are summed
+    std::vector<uint8_t> lineFills(static_cast<std::size_t>(lineCountA * lineCountB), uint8_t{ 0 });
+    core::ForEachChunkInBox(space, cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+        const std::span<const TerrainCell> chunkCells = Cells.FindChunkData(chunk);
+        if (chunkCells.empty())
+        {
+            return;
+        }
+        const core::CellCoord origin = core::ChunkToCell(space, chunk);
+        for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
+        {
+            for (int32_t y = local.Min.Y; y <= local.Max.Y; ++y)
+            {
+                // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
+                std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.Min.X, y, z }));
+                for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++index)
+                {
+                    const TerrainCell& cell = chunkCells[index];
+                    if (cell.Fill == 0 || !materials.Get(cell.Material).IsSolid)
+                    {
+                        continue;
+                    }
+                    const core::CellCoord coord = origin + core::CellCoord{ x, y, z };
+                    const int64_t lineA = int64_t{ coord[acrossAxisA] } - cells.Min[acrossAxisA];
+                    const int64_t lineB = int64_t{ coord[acrossAxisB] } - cells.Min[acrossAxisB];
+                    uint8_t& lineFill = lineFills[static_cast<std::size_t>(lineB * lineCountA + lineA)];
+                    // The fill starts at the bottom, so it blocks a line along Z completely
+                    const uint8_t blockedFill = axis == 2 ? FullFill : cell.Fill;
+                    lineFill = std::max(lineFill, blockedFill);
+                }
+            }
+        }
+    });
+    // The fills are summed as integers, so a box with every line blocked completely gives exactly 1
+    uint64_t blockedFillSum = 0;
+    for (const uint8_t lineFill : lineFills)
+    {
+        blockedFillSum += lineFill;
+    }
+    return static_cast<double>(blockedFillSum) / (static_cast<double>(lineFills.size()) * FullFill);
 }
 
 std::optional<TerrainHit> Terrain::Trace(const core::WorldPos& from, const core::WorldPos& to) const

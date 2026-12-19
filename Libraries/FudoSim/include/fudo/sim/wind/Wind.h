@@ -16,6 +16,7 @@
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/Api.h"
 #include "fudo/sim/wind/WindCommand.h"
+#include "fudo/sim/wind/WindObstacle.h"
 #include "fudo/sim/wind/WindVelocity.h"
 
 namespace fudo::sim
@@ -37,6 +38,13 @@ inline constexpr int32_t MaxPressureIterations = 1000;
 
 inline constexpr double MinWindCellSize = 1.0 / 1024.0;
 inline constexpr double MaxWindCellSize = 1024.0;
+
+/**
+ * Faces less open than this are closed (see Wind::SetObstacles).
+ * The pressure of a cell is divided by how open its faces are, so a face open by almost nothing would make it overflow.
+ * With this, the pressure stays within about 1000 times the bound above, far below the largest float.
+ */
+inline constexpr float MinOpenShare = 0.001f;
 
 /**
  * @struct WindDesc
@@ -86,8 +94,9 @@ struct WindDesc
  *   Where it blows into the region, the faces from the edge into the region hold it too, so it pushes the air in.
  *   Where it blows out, the edge has no pressure, so the air flows out freely.
  *   Make the chunks a little larger than the place to watch: the wind right next to the edge is less real.
- * - Solid things (e.g. the terrain) can fill a share of each cell (SetSolidShares). A face between two cells is as open
- *   as the fuller of them leaves it, and the air flows through only that much of it. A face that is fully closed has no wind.
+ * - Solid things (e.g. the terrain) can be in the way (SetObstacles): how much of each cell they fill, and how open each face is.
+ *   The air flows through only that much of a face, and a face that is fully closed has no wind.
+ *   A face at the edge of the wind with no cell before it is as open as the cell leaves it.
  * - The ambient wind is changed with Enqueue, and the next Step applies it.
  *
  * Usage:
@@ -96,7 +105,7 @@ struct WindDesc
  * if (wind.HasError()) { ... }
  *
  * wind->CreateChunk(ChunkCoord{ 0, 0, 0 });
- * wind->SetSolidShares(groundCells, groundShares);   // e.g. from the terrain
+ * wind->SetObstacles(groundCells, groundObstacles);   // e.g. from the terrain
  * wind->Enqueue(SetAmbientWindCommand{ WindVelocity{ 5.0f, 0.0f, 0.0f } });
  * wind->Step();
  * const WindVelocity velocity = wind->FindVelocity(pos);
@@ -118,7 +127,7 @@ class Wind
     struct CellPressureWeights
     {
         /**
-         * How open the faces of the cell toward -X, -Y and -Z are (wind::GetOpenShare),
+         * How open the faces of the cell toward -X, -Y and -Z are (see SetObstacles),
          * or 0 for a face whose velocity the pressure does not change (one that holds the ambient wind).
          */
         std::array<float, 3> Befores;
@@ -161,16 +170,18 @@ class Wind
     [[nodiscard]] core::ValidationResult CreateChunk(const core::ChunkCoord& chunk);
 
     /**
-     * Sets how much of each cell of a box solid things fill, from 0 (open) to 1 (solid), e.g. the terrain. It counts from the next Step.
-     * A new chunk starts with 0 in every cell.
+     * Sets how much solid things (e.g. the terrain) are in the way in each cell of a box, and on its faces toward +X, +Y and +Z.
+     * It counts from the next Step. A new chunk starts with every cell open.
      *
      * Fails (and sets nothing) with ErrorCode::InvalidArgument if the box is empty,
-     * if shares does not have one share for each cell of the box, or if a share is not from 0 to 1 (including NaN),
+     * if obstacles does not have one for each cell of the box, or if a share in them is not from 0 to 1 (including NaN),
      * or with ErrorCode::OutOfRange if a cell of the box is in no chunk.
      *
-     * @param shares The shares of the cells of the box, along X first, then Y, then Z.
+     * @param obstacles The obstacles of the cells of the box, along X first, then Y, then Z.
+     * @note The faces toward -X, -Y and -Z of the box belong to the cells before it, and are not changed.
+     * @note A face less open than MinOpenShare is kept closed (0), e.g. a gap of a few terrain cells in a large wall.
      */
-    [[nodiscard]] FUDO_SIM_API core::ValidationResult SetSolidShares(const core::CellBox& cells, std::span<const float> shares);
+    [[nodiscard]] core::ValidationResult SetObstacles(const core::CellBox& cells, std::span<const WindObstacle> obstacles);
 
     // --- Changing the wind ---
 
@@ -191,8 +202,15 @@ class Wind
     /** The ambient wind, as the last Step applied it. */
     [[nodiscard]] WindVelocity GetAmbientWind() const { return AmbientWind; }
 
-    /** How much of a cell is solid (see SetSolidShares), or nullptr if the cell is in no chunk. */
+    /** How much of a cell is solid (WindObstacle::SolidShare), or nullptr if the cell is in no chunk. */
     [[nodiscard]] const float* TryGetSolidShare(const core::CellCoord& cell) const { return SolidShares.TryGet(cell); }
+
+    /**
+     * How open the face of a cell toward + along an axis is (WindObstacle::NextOpenShares), or nullptr if the cell is in no chunk.
+     *
+     * @param axis 0, 1 or 2 for X, Y or Z (asserts otherwise, and gives nullptr).
+     */
+    [[nodiscard]] const float* TryGetNextOpenShare(const core::CellCoord& cell, int32_t axis) const;
 
     /**
      * The wind at a position, blended from the faces around it, so it changes smoothly as the position moves (e.g. for leaves in the wind).
@@ -278,11 +296,20 @@ class Wind
      */
     FloatGrid Pressures;
 
-    /** Worked out at each Step from SolidShares, Interiors and the ambient wind. Only used during a Step. */
+    /** Worked out at each Step from the open shares, Interiors and the ambient wind. Only used during a Step. */
     PressureWeightsGrid PressureWeights;
 
-    /** How much of the cell solid things fill, from 0 (open) to 1 (solid). Set by SetSolidShares. */
+    /** How much of the cell solid things fill, from 0 (open) to 1 (solid). Set by SetObstacles. */
     FloatGrid SolidShares;
+
+    /** How open the face of the cell toward +X is, from 0 (closed) to 1 (open). Set by SetObstacles. */
+    FloatGrid OpenSharesX;
+
+    /** The same toward +Y. */
+    FloatGrid OpenSharesY;
+
+    /** The same toward +Z. */
+    FloatGrid OpenSharesZ;
 
     /**
      * 1 if the cell has a neighbor on every side, and 0 at the edge of the wind. Updated at the next Step after a chunk is created.

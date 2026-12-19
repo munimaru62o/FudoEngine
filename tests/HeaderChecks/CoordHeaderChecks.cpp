@@ -22,6 +22,7 @@ static_assert(ColumnCoord{} == ColumnCoord{ 0, 0 });
 static_assert(CellCoord{ 4, 5, 6 }[0] == 4 && CellCoord{ 4, 5, 6 }[1] == 5 && CellCoord{ 4, 5, 6 }[2] == 6);
 static_assert(ColumnCoord{ 7, 8 }[0] == 7 && ColumnCoord{ 7, 8 }[1] == 8);
 static_assert(CellCoord::AxisCount == 3 && ColumnCoord::AxisCount == 2);
+static_assert(CellCoord::GetOtherAxes(1)[0] == 0 && CellCoord::GetOtherAxes(1)[1] == 2);
 static_assert([] {
     WorldPos pos{};
     pos[2] = 1.5;

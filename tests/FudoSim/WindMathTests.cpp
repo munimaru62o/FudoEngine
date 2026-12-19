@@ -12,7 +12,6 @@
 using Catch::Approx;
 using fudo::sim::wind::BlendCorners;
 using fudo::sim::wind::GetDivergence;
-using fudo::sim::wind::GetOpenShare;
 using fudo::sim::wind::IsAmbientFace;
 using fudo::sim::wind::IsInflowFace;
 using fudo::sim::wind::RelaxPressure;
@@ -41,14 +40,6 @@ TEST_CASE("GetDivergence is how much more flows out of a cell than in", "[sim][w
     CHECK(GetDivergence({ 3.0f, -1.0f, 2.0f }, { 3.0f, -1.0f, 2.0f }, CellSize) == 0.0f);
     CHECK(GetDivergence({ 3.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, CellSize) == Approx(1.0f));
     CHECK(GetDivergence({ 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 3.0f }, CellSize) == Approx(-1.0f));
-}
-
-TEST_CASE("GetOpenShare is what the fuller of the two cells leaves open", "[sim][wind]")
-{
-    CHECK(GetOpenShare(0.0f, 0.0f) == 1.0f);
-    CHECK(GetOpenShare(0.25f, 0.75f) == Approx(0.25f));
-    CHECK(GetOpenShare(0.75f, 0.25f) == Approx(0.25f));
-    CHECK(GetOpenShare(1.0f, 0.0f) == 0.0f);
 }
 
 TEST_CASE("RelaxPressure gives the pressure that makes the divergence 0 if the neighbors stay", "[sim][wind]")
