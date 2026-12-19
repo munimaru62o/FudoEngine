@@ -196,7 +196,10 @@ class Wind
 
     /**
      * The wind at a position, blended from the faces around it, so it changes smoothly as the position moves (e.g. for leaves in the wind).
-     * The ambient wind outside the chunks of the wind, for any position (including NaN).
+     * The ambient wind outside the chunks of the wind, for any position (including NaN),
+     * and no wind in a cell that is completely solid (a solid share of 1).
+     *
+     * @note In a cell that is partly solid, it is blended as anywhere else. It drops to 0 at the side of a solid cell.
      */
     [[nodiscard]] FUDO_SIM_API WindVelocity FindVelocity(const core::WorldPos& pos) const;
 

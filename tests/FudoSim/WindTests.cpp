@@ -360,6 +360,31 @@ TEST_CASE("No wind blows in a solid cell, even at the edge", "[sim][wind]")
     CheckVelocity(GetChunkVelocities(wind, ChunkCoord{ -1, -1, -1 })[0], WindVelocity{}, 0.0f);
 }
 
+TEST_CASE("FindVelocity gives no wind anywhere in a solid cell, even next to an open cell with wind", "[sim][wind]")
+{
+    const WindVelocity ambient{ 3.0f, -1.0f, 0.5f };
+    WindDesc desc = ValidDesc;
+    desc.AmbientWind = ambient;
+    Wind wind = MakeWind(desc);
+    CreateRegion(wind);
+    const CellCoord solid{ 1, 1, 1 };
+    SetSolidShare(wind, CellBox{ solid, solid }, 1.0f);
+    wind.Step();
+
+    const double cellSize = desc.Space.CellSize;
+    // Near the side toward +Y, where the faces blended include the open cell beyond it,
+    // which has wind (unlike the cell behind it along X, which it shelters)
+    const WorldPos nearOpen{ (solid.X + 0.5) * cellSize, (solid.Y + 0.99) * cellSize, (solid.Z + 0.5) * cellSize };
+    const WorldPos beyond{ (solid.X + 0.5) * cellSize, (solid.Y + 1.5) * cellSize, (solid.Z + 0.5) * cellSize };
+    REQUIRE(wind.FindVelocity(beyond).X > ambient.X / 2.0f);
+    CHECK(wind.FindVelocity(nearOpen) == WindVelocity{});
+    // A partly solid cell is blended as before
+    const CellCoord partly{ 3, 1, 1 };
+    SetSolidShare(wind, CellBox{ partly, partly }, 0.5f);
+    wind.Step();
+    CHECK(wind.FindVelocity(WorldPos{ (partly.X + 0.5) * cellSize, (partly.Y + 0.5) * cellSize, (partly.Z + 0.5) * cellSize }).X > 0.0f);
+}
+
 TEST_CASE("A wall slows the wind behind it and speeds it up above, and a partly solid wall slows it less", "[sim][wind]")
 {
     WindDesc desc = ValidDesc;

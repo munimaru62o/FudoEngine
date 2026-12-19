@@ -18,7 +18,10 @@
  *   so make the box a little larger than the place to watch.
  * - The terrain inside it blocks the wind.
  *
- * Every cell of the area is calculated at each step, so make it only as large as needed.
+ * Every cell of the area is calculated every UFudoSettings::WindStepSeconds, so make it only as large as needed.
+ *
+ * @note A level with more than one, or with one that cannot be used (e.g. thinner than a cell, too large, or with the wind settings
+ *       not valid), logs an error and has no wind. The rest of the Fudo world (e.g. the terrain) still works.
  */
 UCLASS()
 class FUDORUNTIME_API AFudoWindArea : public AFudoArea

@@ -790,6 +790,14 @@ void Wind::GetVelocities(int32_t index, std::span<WindVelocity> velocities) cons
 
 WindVelocity Wind::FindVelocity(const core::WorldPos& pos) const
 {
+    // The faces around a solid cell include faces of open cells next to it, so it is checked apart
+    if (const core::Result<core::CellCoord> cell = core::TryWorldToCell(Desc.Space, pos); cell.HasValue())
+    {
+        if (const float* solidShare = SolidShares.TryGet(*cell); solidShare != nullptr && *solidShare >= 1.0f)
+        {
+            return WindVelocity{};
+        }
+    }
     return WindVelocity{
         FaceSampler(VelocitiesX, 0, AmbientWind.X).Sample(pos),
         FaceSampler(VelocitiesY, 1, AmbientWind.Y).Sample(pos),

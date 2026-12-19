@@ -27,6 +27,9 @@ class WaterGroundUpdater;
 class WindObstacleUpdater;
 } // namespace rules
 
+/** The most Steps of the world that one step of the wind may last (see WorldDesc::StepSeconds), e.g. over 9 hours with 30 Steps per second. */
+inline constexpr int32_t MaxWindStepInterval = 1'000'000;
+
 /**
  * @struct WaterAreaDesc
  * @brief Where the water of a world is calculated.
@@ -98,7 +101,7 @@ struct WorldDesc
      * The time that one Step advances (s). Only used, and only checked to be more than 0, if the world has water or wind.
      * The water advances at every Step, so its StepSeconds must be the same.
      * The wind may advance less often, as its cost grows fast with its cells:
-     * its StepSeconds must be this times a whole number, and it advances once every that many Steps
+     * its StepSeconds must be this times a whole number up to MaxWindStepInterval, and it advances once every that many Steps
      * (e.g. with 1/30 here and 0.5 for the wind, at the first Step and every 15 Steps after).
      */
     double StepSeconds = 0.0;

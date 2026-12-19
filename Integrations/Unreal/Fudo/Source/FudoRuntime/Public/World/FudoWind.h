@@ -53,7 +53,8 @@ class FUDORUNTIME_API UFudoWind : public UObject
 
     /**
      * The wind at a location (cm/s), blended from the cells around it, so it changes smoothly as the location moves
-     * (e.g. for leaves in the wind). The ambient wind outside the area. Zero inside solid terrain and after the game world has ended.
+     * (e.g. for leaves in the wind). The ambient wind outside the area. Zero in a wind cell that solid terrain fills completely,
+     * and after the game world has ended.
      *
      * @note The wind is calculated only every UFudoSettings::WindStepSeconds, and stays the same in between,
      *       so it changes in steps over time.

@@ -65,7 +65,7 @@ bool ConvertWaterArea(const AFudoWaterArea& area, const fudo::core::ColumnSpace&
     {
         UE_LOG(LogFudo,
             Error,
-            TEXT("%s: the area of %lld x %lld water chunks has more than %lld columns"),
+            TEXT("%s: the area of %lld x %lld water chunks has more than %lld columns, so the level has no water"),
             *area.GetName(),
             chunkCountX,
             chunkCountY,
@@ -87,26 +87,26 @@ struct FWaterDescs
 
 /**
  * Makes the descs of the water from the project settings and the water area placed in the level.
- * Logs why and returns false if they cannot be used.
+ * Returns nothing if the level has no water area, or if they cannot be used (logged as an error):
+ * the world is then made without water, so the terrain and the wind still work.
  *
  * @param gravity The gravity of the Fudo world (m/s^2), which the water is checked with.
- * @param out Left unset if the level has no water area, which is not a failure.
  */
-bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, double gravity, TOptional<FWaterDescs>& out)
+TOptional<FWaterDescs> MakeWaterDescs(const UFudoSettings& settings, UWorld* level, double gravity)
 {
     const AFudoWaterArea* area = nullptr;
     for (TActorIterator<AFudoWaterArea> it(level); it; ++it)
     {
         if (area != nullptr)
         {
-            UE_LOG(LogFudo, Error, TEXT("The level has more than one water area (%s and %s)"), *area->GetName(), *it->GetName());
-            return false;
+            UE_LOG(LogFudo, Error, TEXT("The level has more than one water area (%s and %s), so it has no water"), *area->GetName(), *it->GetName());
+            return {};
         }
         area = *it;
     }
     if (area == nullptr)
     {
-        return true;
+        return {};
     }
 
     // Checked here for a clearer message than the one of the water settings below
@@ -115,9 +115,9 @@ bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, double gravity
         UE_LOG(LogFudo,
             Error,
             TEXT("The gravity of the level (%f cm/s^2 along Z, from World Settings or Project Settings > Physics) has to pull down for the water to "
-                 "flow"),
+                 "flow, so the level has no water"),
             level->GetGravityZ());
-        return false;
+        return {};
     }
 
     FWaterDescs descs;
@@ -129,15 +129,14 @@ bool MakeWaterDescs(const UFudoSettings& settings, UWorld* level, double gravity
     // World::Create checks this too, but the area can only be converted with a valid size of the columns
     if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Water, gravity); valid.HasError())
     {
-        LogFudoError(TEXT("The water settings in Project Settings > Plugins > Fudo are not valid"), valid.GetError());
-        return false;
+        LogFudoError(TEXT("The water settings in Project Settings > Plugins > Fudo are not valid, so the level has no water"), valid.GetError());
+        return {};
     }
     if (!ConvertWaterArea(*area, descs.Water.Space, descs.Area))
     {
-        return false;
+        return {};
     }
-    out = descs;
-    return true;
+    return descs;
 }
 
 /**
@@ -178,7 +177,7 @@ bool ConvertWindArea(const AFudoWindArea& area, const fudo::core::GridSpace& win
     {
         UE_LOG(LogFudo,
             Error,
-            TEXT("%s: the area of %lld x %lld x %lld wind chunks has more than %lld cells"),
+            TEXT("%s: the area of %lld x %lld x %lld wind chunks has more than %lld cells, so the level has no wind"),
             *area.GetName(),
             chunkCountX,
             chunkCountY,
@@ -200,33 +199,41 @@ struct FWindDescs
 
 /**
  * Makes the descs of the wind from the project settings and the wind area placed in the level.
- * Logs why and returns false if they cannot be used.
- *
- * @param out Left unset if the level has no wind area, which is not a failure.
+ * Returns nothing if the level has no wind area, or if they cannot be used (logged as an error):
+ * the world is then made without wind, so the terrain and the water still work.
  */
-bool MakeWindDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWindDescs>& out)
+TOptional<FWindDescs> MakeWindDescs(const UFudoSettings& settings, UWorld* level)
 {
     const AFudoWindArea* area = nullptr;
     for (TActorIterator<AFudoWindArea> it(level); it; ++it)
     {
         if (area != nullptr)
         {
-            UE_LOG(LogFudo, Error, TEXT("The level has more than one wind area (%s and %s)"), *area->GetName(), *it->GetName());
-            return false;
+            UE_LOG(LogFudo, Error, TEXT("The level has more than one wind area (%s and %s), so it has no wind"), *area->GetName(), *it->GetName());
+            return {};
         }
         area = *it;
     }
     if (area == nullptr)
     {
-        return true;
+        return {};
     }
 
     FWindDescs descs;
     descs.Wind.Space.CellSize = settings.WindCellSize;
     descs.Wind.Space.ChunkShift = settings.WindChunkShift;
-    // A whole number of steps of the world, which the world requires
-    const int64 windStepInterval = FMath::Max<int64>(1, FMath::RoundToInt64(settings.WindStepSeconds * settings.StepsPerSecond));
-    descs.Wind.StepSeconds = static_cast<double>(windStepInterval) / settings.StepsPerSecond;
+    // A whole number of steps of the world, which the world requires. Rounded in double, so a huge value does not overflow
+    const double windStepInterval = FMath::Max(1.0, FMath::RoundToDouble(settings.WindStepSeconds * settings.StepsPerSecond));
+    if (!(windStepInterval <= fudo::world::MaxWindStepInterval))
+    {
+        UE_LOG(LogFudo,
+            Error,
+            TEXT("WindStepSeconds (%g s) in Project Settings > Plugins > Fudo is longer than %d steps, so the level has no wind"),
+            settings.WindStepSeconds,
+            fudo::world::MaxWindStepInterval);
+        return {};
+    }
+    descs.Wind.StepSeconds = windStepInterval / settings.StepsPerSecond;
     descs.Wind.PressureIterations = settings.WindPressureIterations;
     const FVector ambientWind = area->GetAmbientWind();
     descs.Wind.AmbientWind = fudo::sim::WindVelocity{
@@ -237,16 +244,16 @@ bool MakeWindDescs(const UFudoSettings& settings, UWorld* level, TOptional<FWind
     // World::Create checks this too, but the area can only be converted with a valid size of the cells
     if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Wind); valid.HasError())
     {
-        LogFudoError(
-            TEXT("The wind settings in Project Settings > Plugins > Fudo, or the ambient wind of the wind area, are not valid"), valid.GetError());
-        return false;
+        LogFudoError(TEXT("The wind settings in Project Settings > Plugins > Fudo, or the ambient wind of the wind area, are not valid, so the level "
+                          "has no wind"),
+            valid.GetError());
+        return {};
     }
     if (!ConvertWindArea(*area, descs.Wind.Space, descs.Area))
     {
-        return false;
+        return {};
     }
-    out = descs;
-    return true;
+    return descs;
 }
 
 /**
@@ -406,11 +413,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     // --- Water ---
     // The gravity of the level, which Chaos uses too, so things that the water moves (e.g. floating ones) and the water agree
     const double gravity = FudoConversion::ToFudoGravity(GetWorld()->GetGravityZ());
-    TOptional<FWaterDescs> waterDescs;
-    if (!MakeWaterDescs(settings, GetWorld(), gravity, waterDescs))
-    {
-        return;
-    }
+    const TOptional<FWaterDescs> waterDescs = MakeWaterDescs(settings, GetWorld(), gravity);
     // Easy to miss in the table, and the water then lies out of sight inside the terrain
     UE_CLOG(waterDescs.IsSet() && std::ranges::none_of(materials.Materials, &fudo::core::MaterialDef::IsSolid),
         LogFudo,
@@ -419,11 +422,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         *table->GetPathName());
 
     // --- Wind ---
-    TOptional<FWindDescs> windDescs;
-    if (!MakeWindDescs(settings, GetWorld(), windDescs))
-    {
-        return;
-    }
+    const TOptional<FWindDescs> windDescs = MakeWindDescs(settings, GetWorld());
 
     // --- World ---
     fudo::world::WorldDesc worldDesc;

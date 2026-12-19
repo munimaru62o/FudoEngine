@@ -94,14 +94,12 @@ core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc
  */
 core::Result<int32_t> GetWindStepInterval(double worldStepSeconds, double windStepSeconds)
 {
-    // The most Steps one step of the wind may last (e.g. over 9 hours with 30 Steps per second)
-    constexpr double MaxInterval = 1.0e6;
     // How far the ratio may be from a whole number, relative to it, e.g. for 0.5 / (1.0 / 30.0), which is not exactly 15 in double
     constexpr double RatioTolerance = 1.0e-6;
     const double ratio = windStepSeconds / worldStepSeconds;
     const double interval = std::round(ratio);
     // Written so that NaN fails too
-    if (!(interval >= 1.0 && interval <= MaxInterval) || std::abs(ratio - interval) > RatioTolerance * interval)
+    if (!(interval >= 1.0 && interval <= MaxWindStepInterval) || std::abs(ratio - interval) > RatioTolerance * interval)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument,
             "the StepSeconds of the wind must be the StepSeconds of the world times a whole number (up to a million)");
