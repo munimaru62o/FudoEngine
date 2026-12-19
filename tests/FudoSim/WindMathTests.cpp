@@ -12,6 +12,7 @@
 using Catch::Approx;
 using fudo::sim::wind::BlendCorners;
 using fudo::sim::wind::GetDivergence;
+using fudo::sim::wind::GetEdgeFaceOpenShare;
 using fudo::sim::wind::IsAmbientFace;
 using fudo::sim::wind::IsInflowFace;
 using fudo::sim::wind::RelaxPressure;
@@ -32,6 +33,13 @@ TEST_CASE("BlendCorners keeps a value that changes linearly along each axis", "[
     // value = 1 + 2x + 3y + 4z at the corners
     const std::array<float, 8> corners{ 1.0f, 3.0f, 4.0f, 6.0f, 5.0f, 7.0f, 8.0f, 10.0f };
     CHECK(BlendCorners(corners, 0.25f, 0.5f, 0.75f) == Approx(1.0f + 2.0f * 0.25f + 3.0f * 0.5f + 4.0f * 0.75f));
+}
+
+TEST_CASE("GetEdgeFaceOpenShare leaves a face at the edge as open as the cell is", "[sim][wind]")
+{
+    CHECK(GetEdgeFaceOpenShare(0.0f) == 1.0f);
+    CHECK(GetEdgeFaceOpenShare(0.25f) == 0.75f);
+    CHECK(GetEdgeFaceOpenShare(1.0f) == 0.0f);
 }
 
 TEST_CASE("GetDivergence is how much more flows out of a cell than in", "[sim][wind]")

@@ -27,6 +27,15 @@ namespace fudo::sim::wind
 }
 
 /**
+ * How open the face of a cell toward - along an axis is, at the edge of the wind where no cell before it holds the face:
+ * as open as the cell leaves it.
+ */
+[[nodiscard]] inline float GetEdgeFaceOpenShare(float solidShare)
+{
+    return 1.0f - solidShare;
+}
+
+/**
  * How much more air flows out of a cell than into it, per second (1/s).
  *
  * @param flowsOut The velocities on its faces toward +X, +Y and +Z (m/s), each times how open the face is (see Wind::SetObstacles).
