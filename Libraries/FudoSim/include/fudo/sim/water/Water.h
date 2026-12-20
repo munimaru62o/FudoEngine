@@ -292,8 +292,8 @@ class Water
     [[nodiscard]] core::ValidationResult ValidateCommand(const AddWaterCommand& command) const;
     [[nodiscard]] core::ValidationResult ValidateCommand(const SetWaterSourceCommand& command) const;
     [[nodiscard]] core::ValidationResult ValidateCommand(const SetWaterDrainCommand& command) const;
-    [[nodiscard]] static core::ValidationResult ValidateCommand(const RemoveWaterSourceCommand&) { return core::MakeSuccess(); }
-    [[nodiscard]] static core::ValidationResult ValidateCommand(const RemoveWaterDrainCommand&) { return core::MakeSuccess(); }
+    [[nodiscard]] core::ValidationResult ValidateCommand(const RemoveWaterSourceCommand&) const { return core::MakeSuccess(); }
+    [[nodiscard]] core::ValidationResult ValidateCommand(const RemoveWaterDrainCommand&) const { return core::MakeSuccess(); }
 
     /**
      * The columns of the box of a source or a drain.
