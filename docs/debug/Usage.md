@@ -1,5 +1,7 @@
 # Debug views
 
+English | [日本語](Usage.ja.md)
+
 The Unreal plugin draws the state of the Fudo world in the level: the terrain cells, the water, its flow, and the wind.
 Fudo has no drawing of its own for the game. These views are for seeing what it computed, while making a level or a feature.
 
@@ -22,8 +24,7 @@ Each can be turned on alone or together with the others.
 
 `Fudo.Debug.ShowWater`: the deeper, the darker the blue.
 Orange is water thinner than the depth from which a column counts as fully wet (`fudo::sim::FullyWetDepth`, 5 mm).
-It is too thin to float things: a body with `UFudoBuoyancyComponent` gets only a small lift there, from the little of it under the water,
-and particles that float only from that depth (like the leaves of FudoSampleUnreal) stop. So it shows where floating things will stop.
+It shows where floating things will stop.
 
 ![The same water with arrows of its flow](images/water-flow.jpg)
 

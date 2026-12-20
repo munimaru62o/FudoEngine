@@ -1,7 +1,9 @@
 # FudoEngine
 
-Fudo is a real-time simulation engine that handles water, wind, heat and terrain on a common grid of cells.
-The goal is a world where simple systems affect each other and produce results nobody scripted:
+English | [日本語](README.ja.md)
+
+Fudo is a real-time simulation engine that handles natural phenomena such as water, wind, heat and terrain on a common grid of cells.
+The goal is a world where simple systems affect each other and produce results nobody expected:
 a forest fire makes an updraft that turns the wind and the fire with it,
 or rain wears down the terrain until a river changes its course.
 
@@ -11,11 +13,11 @@ https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 
 *A dam opens, and the water carries floating boxes and a log out of the pool.
 The pool, the walls and the rocks are ordinary meshes in Unreal Engine, turned into Fudo terrain.
-The water is not animated: Fudo computes where it flows, so it flows another way if the terrain is dug or built up while the game runs.*
+The water is not a precomputed animation: Fudo computes where it flows, so it flows another way if the terrain is dug or built up while the game runs.*
 
-> **Status: early development.** This is a personal project for learning and for working out the design.
+> **Status: early development.**
 > Terrain, surface water and wind work so far, in the core and in the Unreal plugin, and reach Niagara particles.
-> The API changes without notice, and there are no releases.
+> There are no releases yet, and the API changes without notice.
 
 ## What it is
 
@@ -96,4 +98,4 @@ Dependencies only go down: `FudoWorld` uses `FudoSim` and `FudoTerrain`, and all
 
 ## License
 
-[MIT](LICENSE). Third-party software is listed in [THIRD_PARTY_LICENSE](THIRD_PARTY_LICENSE).
+Released under the [MIT](LICENSE) license. Third-party software is listed in [THIRD_PARTY_LICENSE](THIRD_PARTY_LICENSE).

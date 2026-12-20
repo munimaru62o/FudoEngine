@@ -1,5 +1,7 @@
 # Using the water
 
+English | [日本語](Usage.ja.md)
+
 This page shows how to use the water of Fudo in Unreal Engine: what to place in a level, the settings, and how to read, draw and float things on the water.
 To see how the water is calculated, read [How the water works](HowItWorks.md).
 
@@ -186,8 +188,13 @@ Particles (for example Niagara) are not handled by this component. See [Particle
 
 ## Particles (Niagara)
 
-Add a `UFudoNiagaraParametersComponent` (module FudoNiagara) to an actor with Niagara components.
-When play begins, it gives the water to each Niagara system that has the user parameter `FudoWaterSurface`:
+### Setting it up
+
+1. Use a GPU emitter: the data interfaces read textures only in GPU simulations.
+   Keep Local Space off (the default), since the UV below takes the position in world space.
+2. Add a `UFudoNiagaraParametersComponent` (module FudoNiagara) to the actor with the Niagara components.
+3. Add the user parameters below to the system. When play begins, the component sets them on each system that has `FudoWaterSurface`.
+   If the actor adds Niagara components or changes their systems after that, call `UpdateNiagaraComponents()`.
 
 | User parameter | Type | Value |
 |---|---|---|
@@ -196,21 +203,26 @@ When play begins, it gives the water to each Niagara system that has the user pa
 | `FudoWaterBoundsSize` | Vector 2D | The size of the area along X and Y (cm) |
 | `FudoWaterFullyWetDepth` | Float | The depth (cm) from which a column counts fully as wet near the shore |
 
-In the system, sample `FudoWaterSurface` with a Texture Sample data interface at the UV
-`(Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize`, for example to push particles up under the water level and carry them with the velocity.
-The formula takes the position in world space, so keep Local Space off in the emitter (the default), or transform the position into world space first.
 The same component gives the wind too, to systems that have `FudoWindVelocity`.
-If the actor adds Niagara components or changes their systems after play begins, call `UpdateNiagaraComponents()`.
 
-The data interfaces sample textures only in GPU simulations, so use a GPU emitter.
+### Reading the water
 
-One sample of the texture blends the columns around the particle, and near the shore that includes the ground of the dry columns,
-so a particle put on that level rises along a bank instead of staying on the water.
-For things on the water, read the four columns around the particle and blend them with `FudoWaterBlendOnSurface` of `FudoWater.ush`,
-which leaves the ground of dry columns out of the level while a column around the particle is fully wet,
-and blends it back in only as the columns around get shallow and dry.
-In a Custom HLSL node, add `/Plugin/Fudo/FudoWaterColumns.ush` to its virtual include file paths, not `FudoWater.ush`:
-Niagara also compiles the node for the CPU, where the functions of `FudoWater.ush` that read textures do not compile.
+Sample `FudoWaterSurface` with a Texture Sample data interface at this UV:
+
+```
+(Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize
+```
+
+That is enough for effects that only need to know about the water, for example to push particles under the water level up, or to carry them with its velocity.
+
+### Floating on the water
+
+One sample blends the columns around the particle, and near the shore that includes the ground of the dry columns,
+so a particle put on that level rises along a bank.
+To keep it on the water, read the four columns around the particle and blend them with `FudoWaterBlendOnSurface`.
+It leaves the ground of dry columns out of the level while a column around is fully wet, and blends it back in only as the columns get shallow and dry.
+
+In a Custom HLSL node, add `/Plugin/Fudo/FudoWaterColumns.ush` to its virtual include file paths:
 
 ```hlsl
 // Inputs: Surface (Texture Sample data interface), BoundsMin, BoundsSize, Location, FullyWetDepth. Output: Water (Vector 4)
@@ -226,12 +238,15 @@ const FFudoWaterColumn column = FudoWaterBlendOnSurface(first, next, above, diag
 Water = float4(column.Level, column.Depth, column.Velocity);
 ```
 
-If the system puts particles back on the water or the ground by setting `Particles.Velocity` and `Particles.Position` itself,
-do it before `Solve Forces and Velocity`, not after it.
-Set after the solver, the values the solver wrote were not kept in the optimized build of the system
-(the game, and Play with the system closed in the Niagara editor), and the particles hardly moved,
-while it looked right with the system open in the Niagara editor.
-To see the optimized build in the Niagara editor, turn on its Performance mode.
+### Pitfalls
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| The particles read no water | The emitter runs on the CPU, where the data interfaces do not read textures | Use a GPU emitter. |
+| The particles read the water of another place | Local Space is on, so the position is not in world space | Turn Local Space off, or transform the position into world space first. |
+| Floating particles rise along a bank | One sample blends in the ground of the dry columns | Blend four columns with `FudoWaterBlendOnSurface` (see [Floating on the water](#floating-on-the-water)). |
+| The Custom HLSL node does not compile | It includes `FudoWater.ush`, whose functions read textures, and Niagara also compiles the node for the CPU | Include `FudoWaterColumns.ush` instead. |
+| The particles hardly move in the game, but look right in the Niagara editor | The system sets `Particles.Velocity` or `Particles.Position` after `Solve Forces and Velocity`, and the optimized build does not keep what the solver wrote | Set them before the solver. To see the optimized build in the Niagara editor, turn on its Performance mode. |
 
 ## Units and axes
 
