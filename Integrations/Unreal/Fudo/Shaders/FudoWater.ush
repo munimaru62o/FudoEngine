@@ -19,22 +19,9 @@
 //     return column.Depth;
 //
 // Locations are in cm, seen from above (the X and Y of an Absolute World Position).
+// The functions that do not read the texture are in FudoWaterColumns.ush, which this includes.
 
-/**
- * @struct FFudoWaterColumn
- * @brief The water at a place: between the centers of columns, blended from the columns around it.
- */
-struct FFudoWaterColumn
-{
-    /** The water level (cm). Where it is dry, the height of the ground. */
-    float Level;
-
-    /** cm. */
-    float Depth;
-
-    /** cm/s. */
-    float2 Velocity;
-};
+#include "/Plugin/Fudo/FudoWaterColumns.ush"
 
 /**
  * @struct FFudoWaterVertex
@@ -55,13 +42,10 @@ struct FFudoWaterVertex
     float Visibility;
 };
 
-/** The UV of the surface texture at a location. Outside the bounds, the UV is outside 0 to 1. */
-float2 FudoWaterGetUV(float2 location, float4 bounds)
-{
-    return (location - bounds.xy) / bounds.zw;
-}
-
-/** The water at a UV of the surface texture. */
+/**
+ * The water at a UV of the surface texture, blended from the columns around it.
+ * Near the shore, the level is also blended with the ground of the dry columns. For things on the water, use FudoWaterSampleOnSurface.
+ */
 FFudoWaterColumn FudoWaterSample(Texture2D surface, SamplerState surfaceSampler, float2 uv)
 {
     const float4 value = Texture2DSampleLevel(surface, surfaceSampler, uv, 0);
@@ -72,10 +56,24 @@ FFudoWaterColumn FudoWaterSample(Texture2D surface, SamplerState surfaceSampler,
     return column;
 }
 
-/** How wet a column is, from 0 (no water) to 1 (fullyWetDepth or deeper). */
-float FudoWaterGetWetness(float depth, float fullyWetDepth)
+/**
+ * The water at a UV of the surface texture for things on the water, with the level of FudoWaterBlendOnSurface.
+ *
+ * @param fullyWetDepth The depth (cm) from which a column counts as fully wet. Give it FudoWaterFullyWetDepth.
+ */
+FFudoWaterColumn FudoWaterSampleOnSurface(Texture2D surface, SamplerState surfaceSampler, float2 uv, float fullyWetDepth)
 {
-    return saturate(depth / fullyWetDepth);
+    float width;
+    float height;
+    surface.GetDimensions(width, height);
+    const FFudoWaterColumnsAround around = FudoWaterGetColumnsAround(uv, float2(width, height));
+    return FudoWaterBlendOnSurface(
+        Texture2DSampleLevel(surface, surfaceSampler, around.FirstUV, 0),
+        Texture2DSampleLevel(surface, surfaceSampler, around.FirstUV + float2(around.Texel.x, 0.0), 0),
+        Texture2DSampleLevel(surface, surfaceSampler, around.FirstUV + float2(0.0, around.Texel.y), 0),
+        Texture2DSampleLevel(surface, surfaceSampler, around.FirstUV + around.Texel, 0),
+        around.Fraction,
+        fullyWetDepth);
 }
 
 /**

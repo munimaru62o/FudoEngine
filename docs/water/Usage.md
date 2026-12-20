@@ -145,6 +145,9 @@ flowchart LR
 1. Make an actor with a mesh over the water area, for example a grid with one vertex per column.
 2. Give it a material with the parameters `FudoWaterSurface` (Texture Object), `FudoWaterBounds` (Vector) and `FudoWaterFullyWetDepth` (Scalar).
 3. In the material, read the water with the functions of `/Plugin/Fudo/FudoWater.ush` in a Custom node, for example to move the vertices to the water level (World Position Offset) and hide the mesh where it is dry.
+   For something on the water at any place (not at the centers of columns), use `FudoWaterSampleOnSurface`.
+   Its level leaves out the ground of dry columns while a column around the place is fully wet, so it does not rise toward the shore.
+   Where all the columns around are shallow, it blends the ground back in as they dry, so the level does not jump when the last of them dries.
 4. Add a `UFudoWaterParametersComponent` to the actor. When play begins, it gives the parameters to every material slot that has `FudoWaterSurface`.
    If the actor makes its mesh in its own `BeginPlay`, call `UpdateMaterials()` after that.
 
@@ -196,6 +199,28 @@ The same component gives the wind too, to systems that have `FudoWindVelocity`.
 If the actor adds Niagara components or changes their systems after play begins, call `UpdateNiagaraComponents()`.
 
 The data interfaces sample textures only in GPU simulations, so use a GPU emitter.
+
+One sample of the texture blends the columns around the particle, and near the shore that includes the ground of the dry columns,
+so a particle put on that level rises along a bank instead of staying on the water.
+For things on the water, read the four columns around the particle and blend them with `FudoWaterBlendOnSurface` of `FudoWater.ush`,
+which leaves the ground of dry columns out of the level while a column around the particle is fully wet,
+and blends it back in only as the columns around get shallow and dry.
+In a Custom HLSL node, add `/Plugin/Fudo/FudoWaterColumns.ush` to its virtual include file paths, not `FudoWater.ush`:
+Niagara also compiles the node for the CPU, where the functions of `FudoWater.ush` that read textures do not compile.
+
+```hlsl
+// Inputs: Surface (Texture Sample data interface), BoundsMin, BoundsSize, Location, FullyWetDepth. Output: Water (Vector 4)
+float2 columnCounts;
+Surface.GetTextureDimensions(0, columnCounts);
+const FFudoWaterColumnsAround around = FudoWaterGetColumnsAround((Location.xy - BoundsMin.xy) / BoundsSize, columnCounts);
+float4 first, next, above, diagonal;
+Surface.SampleTexture2D(around.FirstUV, 0, first);
+Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, next);
+Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, above);
+Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, diagonal);
+const FFudoWaterColumn column = FudoWaterBlendOnSurface(first, next, above, diagonal, around.Fraction, FullyWetDepth);
+Water = float4(column.Level, column.Depth, column.Velocity);
+```
 
 If the system puts particles back on the water or the ground by setting `Particles.Velocity` and `Particles.Position` itself,
 do it before `Solve Forces and Velocity`, not after it.
