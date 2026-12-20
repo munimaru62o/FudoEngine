@@ -26,6 +26,10 @@ UInstancedStaticMeshComponent* AFudoDebugView::CreateCubes(UMaterialInterface* m
     component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     // A debug view needs no shadows, which would draw every cube again for each shadow
     component->SetCastShadow(false);
+    // Nor may it change the world it shows: out of the distance fields, which e.g. Niagara collides particles with,
+    // and out of the lighting of the scene around it. Set before RegisterComponent, which builds the render state from them
+    component->bAffectDistanceFieldLighting = false;
+    component->bAffectDynamicIndirectLighting = false;
     component->SetupAttachment(RootComponent);
     component->RegisterComponent();
     return component;

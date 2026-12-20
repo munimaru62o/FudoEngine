@@ -14,9 +14,18 @@ class UMaterialInterface;
 
 /**
  * @class AFudoDebugWaterView
- * @brief Draws the water on every column as a box from the ground to the water level.
+ * @brief Draws the water on every column as a box from the ground to the water level, colored by its depth.
  *
- * The water changes at every step while it moves, so Update rebuilds every chunk that has water.
+ * | Depth | Color |
+ * |---|---|
+ * | Less than fudo::sim::FullyWetDepth (0.5 cm) | Orange: too thin for a floating thing to float on |
+ * | Less than 5 cm | Light blue |
+ * | Less than 20 cm | Blue |
+ * | Less than 1 m | Dark blue |
+ * | 1 m or more | Navy |
+ *
+ * Water thinner than MinVisibleDepth is not drawn.
+ * The water changes at every step while it moves, so Update draws every box again.
  * The boxes are opaque, with the same engine material as the terrain view.
  */
 UCLASS(NotPlaceable, Transient)
@@ -25,23 +34,28 @@ class AFudoDebugWaterView : public AFudoDebugView
     GENERATED_BODY()
 
   public:
+    /** Shallower water is not drawn (m). Water that flowed away leaves a film on the ground that gets thinner but never quite disappears. */
+    static constexpr float MinVisibleDepth = 0.001f;
+
+  public:
     AFudoDebugWaterView();
 
   public:
     virtual void Update(const UFudoWorldSubsystem& subsystem) override;
 
   private:
-    /** The material of the water. Made at the first call. */
-    UMaterialInstanceDynamic* GetMaterialInstance();
+    /** The material of the boxes of a depth band (see the class). Made at its first use. */
+    UMaterialInstanceDynamic* GetMaterialInstance(int32 band);
 
   private:
     UPROPERTY()
     TObjectPtr<UMaterialInterface> CubeMaterial;
 
+    /** By depth band. Null until the band is first used. */
     UPROPERTY()
-    TObjectPtr<UMaterialInstanceDynamic> MaterialInstance;
+    TArray<TObjectPtr<UMaterialInstanceDynamic>> MaterialInstances;
 
-    /** The boxes of each water chunk, in the order of fudo::sim::Water::GetDepthView. */
+    /** The boxes of each depth band. Null until the band first has water. */
     UPROPERTY()
-    TArray<TObjectPtr<UInstancedStaticMeshComponent>> ChunkComponents;
+    TArray<TObjectPtr<UInstancedStaticMeshComponent>> BandComponents;
 };

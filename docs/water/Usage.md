@@ -48,7 +48,7 @@ flowchart LR
 | 2. Water area | Place an `AFudoWaterArea` and scale its box over the place where water can be. The bottom of the box is the lowest ground. |
 | 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. |
 | 4. Water | Add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |
-| 5. Look at it | Turn on the debug view (console: `Fudo.Debug.ShowWater 1`), or draw it with your own material (see [Drawing the water](#drawing-the-water)). |
+| 5. Look at it | Turn on the debug views (console: `Fudo.Debug.ShowWater 1` for the water colored by depth, orange where it is too thin for floating things, and `Fudo.Debug.ShowWaterFlow 1` for arrows of its flow), or draw it with your own material (see [Drawing the water](#drawing-the-water)). |
 | 6. Float things | Add a `UFudoBuoyancyComponent` to an actor whose root simulates physics (see [Floating objects](#floating-objects)). |
 
 Floating bodies collide with the level through Chaos, not with Fudo terrain, so keep the real collision of the level (for example, a pool needs walls with collision, not only Fudo terrain).

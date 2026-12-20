@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "FudoDebugTerrainView.h"
 #include "FudoDebugView.h"
+#include "FudoDebugWaterFlowView.h"
 #include "FudoDebugWaterView.h"
 #include "FudoDebugWindView.h"
 #include "HAL/IConsoleManager.h"
@@ -25,7 +26,14 @@ TAutoConsoleVariable<bool> CVarShowTerrain{
 TAutoConsoleVariable<bool> CVarShowWater{
     TEXT("Fudo.Debug.ShowWater"),
     false,
-    TEXT("Shows the water of the Fudo world as blue boxes (1 to show, 0 to hide)."),
+    TEXT("Shows the water of the Fudo world as boxes colored by depth, orange where it is too thin to float on (1 to show, 0 to hide)."),
+    ECVF_Cheat,
+};
+
+TAutoConsoleVariable<bool> CVarShowWaterFlow{
+    TEXT("Fudo.Debug.ShowWaterFlow"),
+    false,
+    TEXT("Shows the flow of the water of the Fudo world as arrows that point where it goes, colored by speed (1 to show, 0 to hide)."),
     ECVF_Cheat,
 };
 
@@ -45,6 +53,11 @@ void UFudoDebugSubsystem::SetShowTerrain(bool bShow)
 void UFudoDebugSubsystem::SetShowWater(bool bShow)
 {
     CVarShowWater->Set(bShow, ECVF_SetByCode);
+}
+
+void UFudoDebugSubsystem::SetShowWaterFlow(bool bShow)
+{
+    CVarShowWaterFlow->Set(bShow, ECVF_SetByCode);
 }
 
 void UFudoDebugSubsystem::SetShowWind(bool bShow)
@@ -71,6 +84,7 @@ void UFudoDebugSubsystem::Deinitialize()
     }
     ShowView(false, nullptr, TerrainView);
     ShowView(false, nullptr, WaterView);
+    ShowView(false, nullptr, WaterFlowView);
     ShowView(false, nullptr, WindView);
     Super::Deinitialize();
 }
@@ -81,6 +95,7 @@ void UFudoDebugSubsystem::Tick(float DeltaTime)
 
     ShowView(CVarShowTerrain.GetValueOnGameThread(), AFudoDebugTerrainView::StaticClass(), TerrainView);
     ShowView(CVarShowWater.GetValueOnGameThread(), AFudoDebugWaterView::StaticClass(), WaterView);
+    ShowView(CVarShowWaterFlow.GetValueOnGameThread(), AFudoDebugWaterFlowView::StaticClass(), WaterFlowView);
     ShowView(CVarShowWind.GetValueOnGameThread(), AFudoDebugWindView::StaticClass(), WindView);
 }
 
@@ -101,7 +116,7 @@ void UFudoDebugSubsystem::HandleStepped()
     {
         return;
     }
-    for (AFudoDebugView* view : { TerrainView.Get(), WaterView.Get(), WindView.Get() })
+    for (AFudoDebugView* view : { TerrainView.Get(), WaterView.Get(), WaterFlowView.Get(), WindView.Get() })
     {
         if (IsValid(view))
         {

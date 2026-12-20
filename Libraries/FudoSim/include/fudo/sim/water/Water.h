@@ -17,6 +17,7 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/Api.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim
 {
@@ -42,12 +43,6 @@ inline constexpr float MinVelocityDepth = 0.001f;
  * so both count a column as wet from the same depth. How they find the level near the shore can still differ.
  */
 inline constexpr float FullyWetDepth = 0.005f;
-
-/** The tag of WaterVelocity. Never defined; only a name. */
-struct WaterVelocityTag;
-
-/** How fast the water in a column moves (m/s), along X and Y. */
-using WaterVelocity = core::Vec2<WaterVelocityTag, float>;
 
 /**
  * @struct WaterSurface
