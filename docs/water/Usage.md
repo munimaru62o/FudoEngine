@@ -3,7 +3,7 @@
 This page shows how to use the water of Fudo in Unreal Engine: what to place in a level, the settings, and how to read, draw and float things on the water.
 To see how the water is calculated, read [How the water works](HowItWorks.md).
 
-https://github.com/user-attachments/assets/819a14e4-10ea-45b6-975c-7619a72d8961
+https://github.com/user-attachments/assets/67c5d201-3dd5-4816-b149-5acf6c4ae75d
 
 *The dam of a pool opens, and the water carries floating boxes and a log out with it. The pool, the walls and the rocks are ordinary meshes.*
 
