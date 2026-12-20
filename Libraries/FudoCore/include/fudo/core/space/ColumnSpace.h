@@ -39,7 +39,8 @@ inline constexpr ColumnBox EmptyColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ -1,
  * The number of columns of the rectangle. An empty rectangle has 0.
  *
  * @warning A rectangle with more columns than int64_t holds (nearly the whole range on both X and Y) is a bug
- *          and is caught by FUDO_ASSERT.
+ *          and is caught by FUDO_ASSERT. If the program goes on after the assert (e.g. in a build without asserts),
+ *          the largest int64_t is returned.
  */
 [[nodiscard]] constexpr int64_t GetColumnCount(const ColumnBox& box)
 {
@@ -50,7 +51,13 @@ inline constexpr ColumnBox EmptyColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ -1,
     // Each side fits in int64_t (at most 2^32 columns), but their product may not (up to 2^64)
     const int64_t sizeX = int64_t{ box.Max.X } - box.Min.X + 1;
     const int64_t sizeY = int64_t{ box.Max.Y } - box.Min.Y + 1;
-    FUDO_ASSERT_MSG(sizeX <= std::numeric_limits<int64_t>::max() / sizeY, "the rectangle has more columns than int64_t holds");
+    const bool fits = sizeX <= std::numeric_limits<int64_t>::max() / sizeY;
+    FUDO_ASSERT_MSG(fits, "the rectangle has more columns than int64_t holds");
+    if (!fits)
+    {
+        // Not the product, which would overflow (undefined behavior)
+        return std::numeric_limits<int64_t>::max();
+    }
     return sizeX * sizeY;
 }
 
@@ -62,6 +69,11 @@ template <class Fn>
     requires std::invocable<Fn&, const ColumnCoord&>
 void ForEachColumnInBox(const ColumnBox& box, Fn&& fn)
 {
+    // Without this, a rectangle empty only on X would still run the Y loop, up to 2^32 times
+    if (IsEmpty(box))
+    {
+        return;
+    }
     // int64_t, so the loops end at the largest coordinate too
     for (int64_t y = box.Min.Y; y <= box.Max.Y; ++y)
     {

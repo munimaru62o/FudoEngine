@@ -80,6 +80,11 @@ template <class Fn>
     requires std::invocable<Fn&, const CellCoord&>
 void ForEachCellInBox(const CellBox& box, Fn&& fn)
 {
+    // Without this, a box empty only on X would still run the Y and Z loops, up to 2^64 times
+    if (IsEmpty(box))
+    {
+        return;
+    }
     // int64_t, so the loops end at the largest coordinate too
     for (int64_t z = box.Min.Z; z <= box.Max.Z; ++z)
     {

@@ -125,8 +125,13 @@ TEST_CASE("ForEachColumnInBox visits every column once, along X first, then Y", 
     ForEachColumnInBox(fudo::core::EmptyColumnBox, [&](const ColumnCoord&) { ++count; });
     CHECK(count == 0);
 
-    // Ends at the largest coordinate
+    // A rectangle empty only on X returns at once, without running through its Y range
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
     constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    ForEachColumnInBox(ColumnBox{ ColumnCoord{ 1, Lowest }, ColumnCoord{ 0, Highest } }, [&](const ColumnCoord&) { ++count; });
+    CHECK(count == 0);
+
+    // Ends at the largest coordinate
     count = 0;
     ForEachColumnInBox(ColumnBox{ ColumnCoord{ Highest, Highest }, ColumnCoord{ Highest, Highest } }, [&](const ColumnCoord&) { ++count; });
     CHECK(count == 1);
@@ -150,7 +155,7 @@ TEST_CASE("A rectangle with more columns than int64_t holds is caught by an asse
     constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
     constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
     const fudo::test::ScopedAssertSpy spy;
-    static_cast<void>(GetColumnCount(ColumnBox{ ColumnCoord{ Lowest, Lowest }, ColumnCoord{ Highest, Highest } }));
+    CHECK(GetColumnCount(ColumnBox{ ColumnCoord{ Lowest, Lowest }, ColumnCoord{ Highest, Highest } }) == std::numeric_limits<int64_t>::max());
     CHECK(spy.GetFailureCount() == 1);
 }
 

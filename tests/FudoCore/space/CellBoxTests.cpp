@@ -96,6 +96,10 @@ TEST_CASE("ForEachCellInBox calls nothing for an empty box, and ends at the larg
     ForEachCellInBox(fudo::core::EmptyCellBox, [&](const CellCoord&) { ++count; });
     CHECK(count == 0);
 
+    // A box empty only on X returns at once, without running through its Y and Z ranges (2^64 times)
+    ForEachCellInBox(CellBox{ CellCoord{ 1, Lowest, Lowest }, CellCoord{ 0, Highest, Highest } }, [&](const CellCoord&) { ++count; });
+    CHECK(count == 0);
+
     std::vector<CellCoord> cells;
     ForEachCellInBox(CellBox{ CellCoord{ Highest - 1, Highest, Highest }, CellCoord{ Highest, Highest, Highest } },
         [&](const CellCoord& cell) { cells.push_back(cell); });
