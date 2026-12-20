@@ -1,0 +1,110 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+// The parts of FudoWater.ush that do not read the texture: the water of a column, and how to blend the columns around a place.
+// FudoWater.ush includes this. Include this alone where the texture is read another way and Texture2DSampleLevel is not defined,
+// such as a Custom HLSL node of Niagara, which is also compiled for the CPU (the Vector VM):
+// read the columns there with the Texture Sample data interface and give them to FudoWaterBlendOnSurface.
+//
+// Locations are in cm, seen from above (the X and Y of an Absolute World Position).
+
+/**
+ * @struct FFudoWaterColumn
+ * @brief The water at a place: between the centers of columns, blended from the columns around it.
+ */
+struct FFudoWaterColumn
+{
+    /** The water level (cm). Where it is dry, the height of the ground. */
+    float Level;
+
+    /** cm. */
+    float Depth;
+
+    /** cm/s. */
+    float2 Velocity;
+};
+
+/**
+ * @struct FFudoWaterColumnsAround
+ * @brief The four columns whose centers are around a place, from FudoWaterGetColumnsAround.
+ */
+struct FFudoWaterColumnsAround
+{
+    /** The UV of the center of the column with the smallest X and Y of the four. The others are one Texel further along X, Y, or both. */
+    float2 FirstUV;
+
+    /** The size of a column in UV. */
+    float2 Texel;
+
+    /** How far the place is from the first column toward the others along X and Y, from 0 to 1, for FudoWaterBlendOnSurface. */
+    float2 Fraction;
+};
+
+/** The UV of the surface texture at a location. Outside the bounds, the UV is outside 0 to 1. */
+float2 FudoWaterGetUV(float2 location, float4 bounds)
+{
+    return (location - bounds.xy) / bounds.zw;
+}
+
+/** How wet a column is, from 0 (no water) to 1 (fullyWetDepth or deeper). */
+float FudoWaterGetWetness(float depth, float fullyWetDepth)
+{
+    return saturate(depth / fullyWetDepth);
+}
+
+/**
+ * The four columns around a UV, whose values FudoWaterBlendOnSurface blends.
+ *
+ * @param columnCounts The size of the surface texture: the number of columns along X and Y.
+ */
+FFudoWaterColumnsAround FudoWaterGetColumnsAround(float2 uv, float2 columnCounts)
+{
+    // The place in columns, counted from the center of the first column
+    const float2 place = uv * columnCounts - 0.5;
+    const float2 first = floor(place);
+    FFudoWaterColumnsAround around;
+    around.Texel = 1.0 / columnCounts;
+    around.FirstUV = (first + 0.5) * around.Texel;
+    around.Fraction = place - first;
+    return around;
+}
+
+/**
+ * The water at a place between four columns, for things on the water such as floating particles.
+ * The depth and the velocity are blended from the four columns like FudoWaterSample does.
+ * The level is blended only from the wet columns, weighted by how wet they are,
+ * so it stays flat up to the shore instead of climbing toward the ground of a dry column next to it.
+ * While none of the four is fully wet, it is also blended with the level of all four, so it does not jump when the last of them dries.
+ *
+ * Each column is a pixel of the surface texture as it is: R the level, G the depth, B and A the velocity.
+ * Read them at the centers of the columns from FudoWaterGetColumnsAround, where the texture has the values of the columns themselves.
+ * This takes the values instead of the texture, so a shader that reads the texture its own way (e.g. Niagara) can use it too.
+ *
+ * @param first The column at FirstUV. next is one column further along X, above one further along Y, and diagonal both.
+ * @param fullyWetDepth The depth (cm) from which a column counts as fully wet. Give it FudoWaterFullyWetDepth.
+ */
+FFudoWaterColumn FudoWaterBlendOnSurface(float4 first, float4 next, float4 above, float4 diagonal, float2 fraction, float fullyWetDepth)
+{
+    const float2 rest = 1.0 - fraction;
+    const float4 weights = float4(rest.x * rest.y, fraction.x * rest.y, rest.x * fraction.y, fraction.x * fraction.y);
+    const float4 blended = weights.x * first + weights.y * next + weights.z * above + weights.w * diagonal;
+    const float4 wetnesses = float4(
+        FudoWaterGetWetness(first.g, fullyWetDepth),
+        FudoWaterGetWetness(next.g, fullyWetDepth),
+        FudoWaterGetWetness(above.g, fullyWetDepth),
+        FudoWaterGetWetness(diagonal.g, fullyWetDepth));
+    const float4 wetWeights = weights * wetnesses;
+    const float totalWetWeight = dot(wetWeights, 1.0);
+    const float weightedLevels = dot(wetWeights, float4(first.r, next.r, above.r, diagonal.r));
+    const float ownWeight = 1.0 - saturate(dot(wetnesses, 1.0));
+
+    FFudoWaterColumn column;
+    const float totalWeight = totalWetWeight + ownWeight;
+    // Zero only on the edge of a fully wet column, where its weight is zero, and the others are dry: the place is on dry ground there
+    column.Level = totalWeight > 0.0 ? (weightedLevels + ownWeight * blended.r) / totalWeight : blended.r;
+    column.Depth = blended.g;
+    column.Velocity = blended.ba;
+    return column;
+}
