@@ -246,7 +246,7 @@ class World
     [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::WaterCommand& command);
 
     /**
-     * Queues a change of the wind (e.g. the ambient wind, or a fan to place) for the next Step.
+     * Queues a change of the wind (e.g. the ambient wind, or a force to place) for the next Step.
      * Fails with ErrorCode::InvalidArgument if the world has no wind, or with the error of sim::Wind::Enqueue. Nothing is queued then.
      */
     [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::WindCommand& command);

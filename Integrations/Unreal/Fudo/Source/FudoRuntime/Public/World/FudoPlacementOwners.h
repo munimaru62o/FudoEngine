@@ -11,7 +11,7 @@
 
 /**
  * @class FFudoPlacementOwners
- * @brief Gives Ids to things placed in the Fudo world until they are removed (e.g. water sources, drains, fans),
+ * @brief Gives Ids to things placed in the Fudo world until they are removed (e.g. water sources, drains, wind forces),
  *        and remembers who owns each one, so they are removed when their owner goes away.
  *
  * Usage (in a UObject that places them):

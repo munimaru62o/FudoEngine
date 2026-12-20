@@ -24,36 +24,44 @@ struct SetAmbientWindCommand
 };
 
 /**
- * @struct SetWindFanCommand
- * @brief Places a fan that keeps the wind in a box at a velocity until it is removed, e.g. a fan or a vent.
+ * @struct SetWindForceCommand
+ * @brief Places a force that pulls the wind in a box toward a velocity until it is removed, e.g. a fan, a vent, or the air rising over a fire.
  *
- * Every face of the cells whose centers are inside the box holds the velocity along its axis, at every step.
- * The pressure does not change those faces, so the air around the box flows in and out of it to keep itself even:
- * it is drawn in on one side, and blown out on the other.
- * A closed face (see Wind::SetObstacles) stays closed.
- * A fan with the Id of one already placed replaces it. Where fans overlap, the one with the larger Id wins.
+ * At every step, each face of the cells whose centers are inside the box moves toward the velocity along its axis,
+ * closing the share 1 - exp(-Rate * step seconds) of the gap. Then the pressure keeps the air even as everywhere else,
+ * so the air around the box is drawn in on one side and blown out on the other,
+ * and the wind in the box ends up slower than Wind where the air cannot flow freely (e.g. in a closed room).
+ * The faces that the pressure does not change stay as they are: closed faces have no wind,
+ * and the faces at the edge of the wind hold the ambient wind (see Wind).
+ * A force with the Id of one already placed replaces it.
+ * Where forces overlap, each pulls in turn in the order of the Ids, so the faces end up between their velocities.
  */
-struct SetWindFanCommand
+struct SetWindForceCommand
 {
-    /** Chosen by whoever places the fan, to remove or replace it later. */
+    /** Chosen by whoever places the force, to remove or replace it later. */
     uint32_t Id = 0;
     /** The corner of the box with the smallest X, Y and Z (m). */
     core::WorldPos Min;
     /** The corner with the largest X, Y and Z (m). */
     core::WorldPos Max;
-    /** Each component within MaxWindSpeed. */
+    /** The velocity the wind is pulled toward. Each component within MaxWindSpeed. */
     WindVelocity Wind;
+    /**
+     * How fast the wind is pulled toward Wind (1/s): more than 0 and finite.
+     * E.g. at 2, the gap shrinks to about 37% in 0.5 seconds without anything else in the way.
+     */
+    float Rate = 0.0f;
 };
 
 /**
- * @struct RemoveWindFanCommand
- * @brief Removes the fan placed with an Id. Nothing happens if there is none.
+ * @struct RemoveWindForceCommand
+ * @brief Removes the force placed with an Id. Nothing happens if there is none.
  */
-struct RemoveWindFanCommand
+struct RemoveWindForceCommand
 {
     uint32_t Id = 0;
 };
 
 /** Any change of the wind, as Wind queues it. */
-using WindCommand = std::variant<SetAmbientWindCommand, SetWindFanCommand, RemoveWindFanCommand>;
+using WindCommand = std::variant<SetAmbientWindCommand, SetWindForceCommand, RemoveWindForceCommand>;
 } // namespace fudo::sim

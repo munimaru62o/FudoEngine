@@ -37,47 +37,48 @@ bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
     return true;
 }
 
-int32 UFudoWind::AddFan(UObject* Owner, const FBox& Box, const FVector& Velocity)
+int32 UFudoWind::AddForce(UObject* Owner, const FBox& Box, const FVector& Velocity, float Rate)
 {
     if (FudoWorld == nullptr)
     {
-        UE_LOG(LogFudo, Warning, TEXT("AddFan: the Fudo world of this wind has ended"));
+        UE_LOG(LogFudo, Warning, TEXT("AddForce: the Fudo world of this wind has ended"));
         return 0;
     }
-    const int32 id = FanOwners.Add(TEXT("AddFan"), Owner, Box);
+    const int32 id = ForceOwners.Add(TEXT("AddForce"), Owner, Box);
     if (id == 0)
     {
         return 0;
     }
-    const fudo::sim::SetWindFanCommand command{
+    const fudo::sim::SetWindForceCommand command{
         static_cast<uint32_t>(id),
         FudoConversion::ToFudo(Box.Min),
         FudoConversion::ToFudo(Box.Max),
         FudoConversion::ToFudoWindVelocity(Velocity),
+        Rate,
     };
     if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
     {
-        FanOwners.Remove(id);
-        LogFudoError(TEXT("AddFan"), result.GetError());
+        ForceOwners.Remove(id);
+        LogFudoError(TEXT("AddForce"), result.GetError());
         return 0;
     }
     return id;
 }
 
-bool UFudoWind::RemoveFan(int32 FanId)
+bool UFudoWind::RemoveForce(int32 ForceId)
 {
     if (FudoWorld == nullptr)
     {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveFan: the Fudo world of this wind has ended"));
+        UE_LOG(LogFudo, Warning, TEXT("RemoveForce: the Fudo world of this wind has ended"));
         return false;
     }
-    if (!FanOwners.Remove(FanId))
+    if (!ForceOwners.Remove(ForceId))
     {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveFan: %d is not a fan that is placed"), FanId);
+        UE_LOG(LogFudo, Warning, TEXT("RemoveForce: %d is not a force that is placed"), ForceId);
         return false;
     }
     // Removing never fails
-    verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindFanCommand{ static_cast<uint32_t>(FanId) }).HasError());
+    verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindForceCommand{ static_cast<uint32_t>(ForceId) }).HasError());
     return true;
 }
 
@@ -182,8 +183,8 @@ void UFudoWind::Update()
     if (FudoWorld != nullptr)
     {
         // Removing never fails
-        FanOwners.RemoveGone(
-            [this](int32 id) { verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindFanCommand{ static_cast<uint32_t>(id) }).HasError()); });
+        ForceOwners.RemoveGone(
+            [this](int32 id) { verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindForceCommand{ static_cast<uint32_t>(id) }).HasError()); });
     }
     // The wind is calculated only every few steps of the world, and the texture changes only then
     if (VelocityTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWind()->GetRevision() != TextureRevision)
