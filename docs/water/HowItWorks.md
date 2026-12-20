@@ -2,7 +2,7 @@
 
 English | [日本語](HowItWorks.ja.md)
 
-This page explains how Fudo calculates the water on the ground, without reading the code.
+This page explains how Fudo calculates the water on the ground.
 To use the water in Unreal Engine, see [Using the water](Usage.md).
 
 The details of each function are in the comments of the headers. This page gives the ideas and how the parts fit together.
@@ -16,7 +16,6 @@ The details of each function are in the comments of the headers. This page gives
 - [The water at a position](#the-water-at-a-position)
 - [Drawing the water](#drawing-the-water)
 - [Floating objects](#floating-objects)
-- [Limits](#limits)
 
 ## Overview
 
@@ -211,14 +210,3 @@ Every frame, before physics, each point asks the water at its position, and the 
 - `Buoyancy` is how many times its weight the water lifts when the whole box is under the water: 1 floats just under the surface, 2 floats half under.
 - Both forces scale with the mass, so a heavier body floats and moves the same way.
 - A round body floats a little higher than its shape would, since the corners of its box count as part of it.
-
-## Limits
-
-| Limit | Why |
-|---|---|
-| One ground per column: no water under bridges or in tunnels | Keeps the calculation 2D. Other ways to add later: pipes between distant columns, several grounds per column, or 3D water in small places. |
-| Every column of the area is calculated at each step | Simple and predictable. Skipping dry or still chunks, and running chunks in parallel, are possible later. |
-| Values are `float` | Half the memory of `double`, and the same type that Unreal Engine and the GPU use. The total amount of water drifts by rounding errors only. |
-| Inputs have generous limits (for example ground heights within ±10⁶ m) | Far beyond any real use. Huge values are mistakes, and an error finds them sooner than an overflow does. |
-| The same build with the same inputs gives the same result | No randomness, and nothing depends on the order of the chunks. Different compilers or CPUs may round differently. |
-| Waves do not come from the wind | The pipes only even out the water levels. Large waves of an open sea are better left to a wave model. |
