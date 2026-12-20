@@ -16,7 +16,7 @@ class UVolumeTexture;
 
 /**
  * @class UFudoWind
- * @brief The wind of a Fudo world: changes the ambient wind, places forces (e.g. fans), and reads the wind at a location.
+ * @brief The wind of a Fudo world: changes the ambient wind, places forces that pull the wind, and reads the wind at a location.
  *
  * Get it with UFudoWorldSubsystem::GetWind. A level has wind only if an AFudoWindArea is placed in it.
  * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
@@ -27,8 +27,8 @@ class UVolumeTexture;
  * if (wind != nullptr)
  * {
  *     const FVector velocity = wind->FindVelocity(GetActorLocation());   // cm/s
- *     // A fan pulling the wind toward 500 cm/s along X, until this actor is destroyed
- *     wind->AddForce(this, fanBox, FVector(500.0, 0.0, 0.0), 2.0f);
+ *     // A force pulling the wind in forceBox toward 500 cm/s along X, until this actor is destroyed
+ *     wind->AddForce(this, forceBox, FVector(500.0, 0.0, 0.0), 2.0f);
  * }
  * @endcode
  */
@@ -51,7 +51,7 @@ class FUDORUNTIME_API UFudoWind : public UObject
 
     /**
      * Places a force that pulls the wind in Box (cm) toward Velocity (cm/s), from when the wind is next calculated,
-     * e.g. a fan, a vent, or the air rising over a fire.
+     * e.g. the air blown out of a vent, or the air rising over a fire.
      * Rate (1/s) is how fast: at 2, the gap to Velocity shrinks to about 37% in 0.5 seconds without anything else in the way.
      * The air around is drawn in on one side and blown out on the other, and the wind in Box stays slower than Velocity
      * where the air cannot flow freely (e.g. in a closed room).

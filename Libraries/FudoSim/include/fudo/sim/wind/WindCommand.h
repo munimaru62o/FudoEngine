@@ -25,7 +25,7 @@ struct SetAmbientWindCommand
 
 /**
  * @struct SetWindForceCommand
- * @brief Places a force that pulls the wind in a box toward a velocity until it is removed, e.g. a fan, a vent, or the air rising over a fire.
+ * @brief Places a force that pulls the wind in a box toward a velocity until it is removed, e.g. the air blown out of a vent, or the air rising over a fire.
  *
  * At every step, each face of the cells whose centers are inside the box moves toward the velocity along its axis,
  * closing the share 1 - exp(-Rate * step seconds) of the gap. Then the pressure keeps the air even as everywhere else,
