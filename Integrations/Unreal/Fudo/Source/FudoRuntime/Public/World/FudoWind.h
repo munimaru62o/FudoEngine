@@ -27,9 +27,9 @@ class UVolumeTexture;
  * if (wind != nullptr)
  * {
  *     const FVector velocity = wind->FindVelocity(GetActorLocation());   // cm/s
+ *     // A fan pulling the wind toward 500 cm/s along X, until this actor is destroyed
+ *     wind->AddForce(this, fanBox, FVector(500.0, 0.0, 0.0), 2.0f);
  * }
- * // A fan pulling the wind toward 500 cm/s along X, until this actor is destroyed
- * wind->AddForce(this, fanBox, FVector(500.0, 0.0, 0.0), 2.0f);
  * @endcode
  */
 UCLASS(BlueprintType)

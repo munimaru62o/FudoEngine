@@ -49,12 +49,15 @@ struct FUDORUNTIME_API FFudoWaterSurface
  * Usage:
  * @code
  * UFudoWater* water = GetWorld()->GetSubsystem<UFudoWorldSubsystem>()->GetWater();
- * if (water != nullptr && water->IsInArea(location))
+ * if (water != nullptr)
  * {
- *     water->EnqueueAdd(location, 2.0f);   // 2 cubic meters, applied at the next step
+ *     if (water->IsInArea(location))
+ *     {
+ *         water->EnqueueAdd(location, 2.0f);   // 2 cubic meters, applied at the next step
+ *     }
+ *     // A spring of 0.5 cubic meters per second, until this actor is destroyed
+ *     water->AddSource(this, springBox, 0.5f);
  * }
- * // A spring of 0.5 cubic meters per second, until this actor is destroyed
- * water->AddSource(this, springBox, 0.5f);
  * @endcode
  */
 UCLASS(BlueprintType)

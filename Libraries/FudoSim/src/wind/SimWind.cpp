@@ -705,7 +705,10 @@ void Wind::ApplyCommands()
         }
         else if constexpr (std::same_as<T, SetWindForceCommand>)
         {
-            const float stepShare = static_cast<float>(1.0 - std::exp(-static_cast<double>(command.Rate) * Desc.StepSeconds));
+            // expm1 keeps a tiny share that 1 - exp would round to 0. A share below the smallest float (a Rate of about 1e-44 or less)
+            // still becomes the smallest one, so every force pulls
+            const double share = -std::expm1(-static_cast<double>(command.Rate) * Desc.StepSeconds);
+            const float stepShare = std::max(static_cast<float>(share), std::numeric_limits<float>::denorm_min());
             ForcesById.insert_or_assign(command.Id, PlacedForce{ *FindCells(command.Min, command.Max), command.Wind, stepShare });
         }
         else

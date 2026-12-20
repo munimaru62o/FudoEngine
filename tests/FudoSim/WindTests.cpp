@@ -662,6 +662,18 @@ TEST_CASE("A force speeds the wind up over time, faster with a higher rate", "[s
     CHECK(strongEarly > weakEarly);
 }
 
+TEST_CASE("A force with a tiny rate still pulls", "[sim][wind]")
+{
+    // 1 - exp(-Rate * StepSeconds) would round to 0 at this rate
+    constexpr float TinyRate = 1.0e-18f;
+    const CellCoord cell{ 0, 0, 0 };
+    Wind wind = MakeWind(ValidDesc);
+    CreateRegion(wind);
+    REQUIRE(wind.Enqueue(MakeForce(1, cell, cell, WindVelocity{ 3.0f, 0.0f, 0.0f }, TinyRate)).IsSuccess());
+    wind.Step();
+    CHECK(FindCellVelocity(wind, cell).X > 0.0f);
+}
+
 TEST_CASE("A force with the Id of one placed replaces it, and a removed force pulls no more", "[sim][wind]")
 {
     const CellCoord cell{ 0, 0, 0 };
