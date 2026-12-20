@@ -1,5 +1,7 @@
 # Measuring where the time goes
 
+English | [日本語](Usage.ja.md)
+
 Each step of a Fudo world is split into parts (the terrain edits, the water, the wind, and the parts of each),
 and the world tells a profiler when each part begins and ends.
 In Unreal, the plugin passes them to the stat system and to Unreal Insights, so the time of each part can be seen while the game runs.

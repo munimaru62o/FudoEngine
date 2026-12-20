@@ -1,5 +1,7 @@
 # Using the water
 
+English | [日本語](Usage.ja.md)
+
 This page shows how to use the water of Fudo in Unreal Engine: what to place in a level, the settings, and how to read, draw and float things on the water.
 To see how the water is calculated, read [How the water works](HowItWorks.md).
 

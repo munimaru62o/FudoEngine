@@ -1,5 +1,7 @@
 # How the water works
 
+English | [日本語](HowItWorks.ja.md)
+
 This page explains how Fudo calculates the water on the ground, without reading the code.
 To use the water in Unreal Engine, see [Using the water](Usage.md).
 

@@ -1,5 +1,7 @@
 # Debug views
 
+English | [日本語](Usage.ja.md)
+
 The Unreal plugin draws the state of the Fudo world in the level: the terrain cells, the water, its flow, and the wind.
 Fudo has no drawing of its own for the game. These views are for seeing what it computed, while making a level or a feature.
 

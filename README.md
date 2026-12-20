@@ -1,5 +1,7 @@
 # FudoEngine
 
+English | [日本語](README.ja.md)
+
 Fudo is a real-time simulation engine that handles water, wind, heat and terrain on a common grid of cells.
 The goal is a world where simple systems affect each other and produce results nobody scripted:
 a forest fire makes an updraft that turns the wind and the fire with it,
