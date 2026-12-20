@@ -18,7 +18,8 @@ stat Fudo
 
 It lists each part with how long it took in the frame and how many times it ran.
 A frame can run several steps of the world (up to `MaxStepsPerFrame` in the project settings), and their times add up.
-The wind may run only on some steps (see `WorldDesc::StepSeconds`), so its parts can come and go.
+The wind may advance only on some steps (see `WorldDesc::StepSeconds`), so `Fudo Wind Step` and the parts in it can come and go.
+`Fudo Wind Obstacles` runs at every step.
 
 ### Unreal Insights
 
@@ -49,4 +50,5 @@ Both are left out of shipping builds.
 
 A host gives `fudo::world::WorldDesc::Profiler` two functions, one for the begin of a part and one for its end.
 The functions and their context must stay valid while the world exists.
-They are called on the thread that runs the part, so they have to be thread-safe if the world is ever stepped on more than one thread.
+They are called on the thread that runs the part, so they have to be thread-safe if the world is ever stepped on more than one thread,
+and keep the parts open on each thread apart: `EndScope` ends the part that began last on its own thread, not on any thread.

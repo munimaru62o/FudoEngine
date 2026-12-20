@@ -215,7 +215,7 @@ Niagara などのパーティクルは、このコンポーネントでは扱い
 
 | ユーザーパラメータ | 型 | 値 |
 |---|---|---|
-| `FudoWaterSurface` | Texture | 水面テクスチャ（各チャンネルの詳細は[水面の描画](#drawing-the-water)を参照） |
+| `FudoWaterSurface` | Texture | 水面テクスチャ（各チャンネルの詳細は[水の描画](#水の描画)を参照） |
 | `FudoWaterBoundsMin` | Position | XとYが最小となる領域の角の座標（cm）。Zは0 |
 | `FudoWaterBoundsSize` | Vector 2D | X軸・Y軸方向の領域のサイズ（cm） |
 | `FudoWaterFullyWetDepth` | Float | 岸辺付近で、あるカラムを十分に濡れていると判定するための深さ（cm） |
@@ -240,7 +240,7 @@ Texture Sampleデータインターフェースを使用し、以下のUV座標�
 
 水面上にパーティクルを留めるには、パーティクル周辺の4つのカラムを読み取り、`FudoWaterBlendOnSurface` を使ってブレンドしてください。
 
-この関数は、周囲に完全に水で満たされたカラムが存在する間は、乾いたカラムの地面を水面の高さに含めません。  
+この関数は、周囲に十分に濡れたカラム（水深が `FudoWaterFullyWetDepth` 以上）が存在する間は、乾いたカラムの地面を水面の高さに含めません。  
 そして、周囲のカラムが浅くなり、乾いていくにつれて、徐々に地面の高さをブレンドに戻します。
 
 Custom HLSLノードで、Virtual Include File Pathsに `/Plugin/Fudo/FudoWaterColumns.ush` を追加してください。
@@ -265,7 +265,7 @@ Water = float4(column.Level, column.Depth, column.Velocity);
 |---|---|---|
 | パーティクルが水面情報を取得できない | エミッターがCPUで実行されている。データインターフェースはCPU上ではテクスチャを読み取れない | GPU Emitterを使用してください。 |
 | 別の場所の水面情報を取得してしまう | Local Spaceが有効になっており、位置がワールド空間の座標になっていない | Local Spaceを無効にするか、位置をあらかじめワールド空間に変換してください。 |
-| 水面に浮かべたパーティクルが岸辺に沿って上昇してしまう | 1回のサンプリングでは、乾いたカラムの地面の高さもブレンドされてしまう | `FudoWaterBlendOnSurface` を使用して、4つのカラムをブレンドしてください（[水面に浮かべる](#floating-on-the-water)を参照）。 |
+| 水面に浮かべたパーティクルが岸辺に沿って上昇してしまう | 1回のサンプリングでは、乾いたカラムの地面の高さもブレンドされてしまう | `FudoWaterBlendOnSurface` を使用して、4つのカラムをブレンドしてください（[水面に浮かべる](#水面に浮かべる)を参照）。 |
 | Custom HLSLノードのコンパイルに失敗する | `FudoWater.ush` をインクルードしている。このファイルにはテクスチャを読み取る関数が含まれており、NiagaraはCPU向けにもノードをコンパイルするため | 代わりに `FudoWaterColumns.ush` をインクルードしてください。 |
 | ゲーム上ではパーティクルがほとんど動かないが、Niagaraエディタ上では正常に見える | `Solve Forces and Velocity` の後にSystemが `Particles.Velocity` または `Particles.Position` を設定している。最適化されたビルドでは、ソルバーが書き込んだ値が保持されないため | これらの値はソルバーより前に設定してください。また、Niagaraエディタ上で最適化されたビルドの挙動を確認するには、Performanceモードを有効にしてください。 |
 

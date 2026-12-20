@@ -120,7 +120,8 @@ courant² < (1 + kept) ÷ 4      (with a small margin)
 ```
 
 The limit depends only on the settings, not on the water, so water that passes the check stays stable.
-With the gravity of the Earth, a column of 1 m and a `PipeDepth` of 1 m, a step can be up to about 0.22 s.
+With the gravity of the Earth, a column of 1 m, a `PipeDepth` of 1 m and a `FlowDamping` of 0.5, a step can be up to about 0.22 s.
+A stronger damping lowers the limit.
 
 ## The area and its edges
 
