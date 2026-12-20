@@ -96,6 +96,8 @@ if (water != nullptr && water->IsInArea(location))
 | Function of `UFudoWater` | Use |
 |---|---|
 | `EnqueueAdd(Location, CubicMeters)` | Adds water at a location at the next step. It goes on top of the ground there. |
+| `AddSource(Owner, Box, CubicMetersPerSecond)`, `RemoveSource(SourceId)` | Places a source that adds water at every step, spread over the columns in a box (e.g. a spring), and removes it. |
+| `AddDrain(Owner, Box)`, `RemoveDrain(DrainId)` | Places a drain that removes all the water on the columns in a box at every step (e.g. the foot of a river), and removes it. |
 | `IsInArea(Location)` | Whether water can be at a location (inside the area, seen from above). |
 | `GetDepth(Location)` | The depth at a location (cm). |
 | `IsUnderwater(Location)` | Whether a location is between the ground and the water level. |
@@ -105,6 +107,29 @@ if (water != nullptr && water->IsInArea(location))
 All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (from `UFudoWorldSubsystem::GetTerrain`): setting the material of cells, filling boxes, and picking cells along a line.
 
 The functions are safe to call at any time: after the game world ends, they do nothing and return the values they return on failure.
+
+### Sources and drains
+
+A source or a drain stays until it is removed, so the water keeps coming in or going out at the same rate whatever the frame rate is.
+Each one has an **owner**: when the owner is destroyed, it is removed for you, so an actor can place one in `BeginPlay` and forget it.
+
+```cpp
+void AMySpring::BeginPlay()
+{
+    Super::BeginPlay();
+    if (UFudoWater* water = GetWorld()->GetSubsystem<UFudoWorldSubsystem>()->GetWater(); water != nullptr)
+    {
+        // A spring of half a cubic meter per second over the box of this actor, until this actor is destroyed
+        water->AddSource(this, GetComponentsBoundingBox(), 0.5f);
+    }
+}
+```
+
+- The columns of a box are the ones whose centers are inside it, seen from above. Its height is not used.
+  Every column must be inside the area, and at least one must be inside the box.
+- Where a drain overlaps a source, the drain wins.
+- To remove one early, keep the Id that `AddSource` or `AddDrain` returns and call `RemoveSource` or `RemoveDrain`.
+  An owner that is destroyed is noticed after the next frame that advances the world, so its source or drain works for one more frame at most.
 
 ## Drawing the water
 
@@ -172,6 +197,13 @@ If the actor adds Niagara components or changes their systems after play begins,
 
 The data interfaces sample textures only in GPU simulations, so use a GPU emitter.
 
+If the system puts particles back on the water or the ground by setting `Particles.Velocity` and `Particles.Position` itself,
+do it before `Solve Forces and Velocity`, not after it.
+Set after the solver, the values the solver wrote were not kept in the optimized build of the system
+(the game, and Play with the system closed in the Niagara editor), and the particles hardly moved,
+while it looked right with the system open in the Niagara editor.
+To see the optimized build in the Niagara editor, turn on its Performance mode.
+
 ## Units and axes
 
 | | Unreal Engine (this page, the plugin) | Fudo core |
@@ -201,6 +233,7 @@ In play, the left mouse button digs, the right one places a material, and F adds
 |---|---|---|
 | No water at all (`GetWater` is null) | The level has no `AFudoWaterArea`, or the settings are invalid | Place a water area. Check the log for the settings error. |
 | Water added at a location does not appear | The location is outside the area, or the volume is not more than 0 | `EnqueueAdd` returns false and logs why. Check with `IsInArea`. |
+| A source or a drain is not placed | Its box reaches outside the area, or is thinner than a column | `AddSource` and `AddDrain` return 0 and log why. Keep the box inside the area and at least a column across. |
 | Water flows through the level as if it were not there | The level was not captured into the terrain | Cover it with `AFudoCaptureArea`s with a solid material. Meshes need simple collision, must not be movable, and must block WorldDynamic. |
 | Water flows through a thin wall | The wall is thinner than a column and was missed | Captured walls fill every cell they reach into, so check that the wall has simple collision and is inside a capture area. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |

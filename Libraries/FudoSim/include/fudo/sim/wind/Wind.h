@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <span>
 
 #include "fudo/core/base/CommandQueue.h"
@@ -98,6 +99,7 @@ struct WindDesc
  *   The air flows through only that much of a face, and a face that is fully closed has no wind.
  *   A face at the edge of the wind with no cell before it is as open as the cell leaves it.
  * - The ambient wind is changed with Enqueue, and the next Step applies it.
+ *   Forces (SetWindForceCommand) pull the wind in a box toward a velocity, from the next Step until they are removed.
  * - The readings (FindVelocity, GetVelocities) give the average velocity over each face: the velocity through its open part,
  *   times how open it is. So the wind weakens smoothly toward a face that is nearly closed, and is 0 on a face that is fully closed.
  *   They change only when GetRevision changes.
@@ -143,6 +145,19 @@ class Wind
     };
 
     using PressureWeightsGrid = core::DenseChunkedGrid<CellPressureWeights, core::GridSpace>;
+
+    /**
+     * @struct PlacedForce
+     * @brief A force placed with SetWindForceCommand.
+     */
+    struct PlacedForce
+    {
+        /** Never empty, and every cell is in a chunk. */
+        core::CellBox Cells;
+        WindVelocity Wind;
+        /** The share of the gap to Wind that one step closes: 1 - exp(-Rate * StepSeconds), more than 0 and at most 1. */
+        float StepShare;
+    };
 
   public:
     /** Fails if desc fails Validate. */
@@ -190,9 +205,15 @@ class Wind
 
     /**
      * Queues a command. It changes nothing until the next Step.
-     * Fails (and queues nothing) with ErrorCode::InvalidArgument if a component of the wind is not within MaxWindSpeed (including NaN).
+     *
+     * Fails (and queues nothing):
+     * - SetAmbientWindCommand and SetWindForceCommand: with ErrorCode::InvalidArgument if a component of the wind is not within MaxWindSpeed
+     *   (including NaN).
+     * - SetWindForceCommand: also with ErrorCode::InvalidArgument if Rate is not more than 0 and finite, or the box has no cell center inside,
+     *   or ErrorCode::OutOfRange if a cell of the box is in no chunk.
+     * - RemoveWindForceCommand never fails.
      */
-    [[nodiscard]] core::ValidationResult Enqueue(const SetAmbientWindCommand& command);
+    [[nodiscard]] core::ValidationResult Enqueue(const WindCommand& command);
 
     /** Applies the queued commands, then advances the wind by StepSeconds. */
     void Step();
@@ -246,13 +267,20 @@ class Wind
     FUDO_SIM_API void GetVelocities(int32_t index, std::span<WindVelocity> velocities) const;
 
   private:
-    // The parts of a Step, in order. Each visits every cell,
+    /**
+     * The cells of the box of a force.
+     * Fails with ErrorCode::OutOfRange if a cell of it is in no chunk, or ErrorCode::InvalidArgument if it has no cell.
+     */
+    [[nodiscard]] core::Result<core::CellBox> FindCells(const core::WorldPos& min, const core::WorldPos& max) const;
+
+    // The parts of a Step, in order. Each visits every cell (ApplyForces only the cells of the forces),
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
     // (SolvePressures writes the pressures in place, but in two halves that read only each other, so it does not either.)
 
     void UpdateInteriors();
     void ApplyCommands();
     void Advect();
+    void ApplyForces();
     void SetFixedFaces();
     void UpdateDivergences();
     void UpdatePressureWeights();
@@ -268,7 +296,10 @@ class Wind
     /** The ambient wind that the edges hold, from the WindDesc or the last SetAmbientWindCommand applied. */
     WindVelocity AmbientWind;
 
-    core::CommandQueue<SetAmbientWindCommand> Commands;
+    core::CommandQueue<WindCommand> Commands;
+
+    /** By their Ids. Ordered, so where forces overlap, they pull in the same order whatever order they were placed in. */
+    std::map<uint32_t, PlacedForce> ForcesById;
 
     /** Whether a chunk was created since the last Step, so Interiors has to be updated. */
     bool HasNewChunks = false;

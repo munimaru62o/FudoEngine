@@ -34,6 +34,10 @@ using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
 using fudo::sim::MaxAddedDepth;
 using fudo::sim::MaxGroundHeight;
+using fudo::sim::RemoveWaterDrainCommand;
+using fudo::sim::RemoveWaterSourceCommand;
+using fudo::sim::SetWaterDrainCommand;
+using fudo::sim::SetWaterSourceCommand;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterSurface;
@@ -608,4 +612,123 @@ TEST_CASE("The surface reaches the outer edge of the water, and not past it", "[
     const double past = (AreaLast + 1.1) * size;
     CHECK_FALSE(water.FindSurface(WorldPos{ past, 0.0, 0.0 }).has_value());
     CHECK_FALSE(water.FindSurface(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 }).has_value());
+}
+
+namespace
+{
+/** The world box of the columns from first to last (the heights are not used). */
+std::pair<WorldPos, WorldPos> GetColumnsBox(const Water& water, const ColumnCoord& first, const ColumnCoord& last)
+{
+    const double size = water.GetSpace().CellSize;
+    return std::pair{
+        WorldPos{ first.X * size, first.Y * size, 0.0 },
+        WorldPos{ (last.X + 1) * size, (last.Y + 1) * size, 0.0 },
+    };
+}
+
+SetWaterSourceCommand MakeSource(const Water& water, uint32_t id, const ColumnCoord& first, const ColumnCoord& last, float volumePerSecond)
+{
+    const auto [min, max] = GetColumnsBox(water, first, last);
+    return SetWaterSourceCommand{ id, min, max, volumePerSecond };
+}
+
+SetWaterDrainCommand MakeDrain(const Water& water, uint32_t id, const ColumnCoord& first, const ColumnCoord& last)
+{
+    const auto [min, max] = GetColumnsBox(water, first, last);
+    return SetWaterDrainCommand{ id, min, max };
+}
+} // namespace
+
+TEST_CASE("Enqueue rejects a source or a drain with a broken box or volume", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    const ColumnCoord inside{ 0, 0 };
+    const ColumnCoord outside{ AreaLast + 1, 0 };
+
+    CHECK(water.Enqueue(MakeSource(water, 1, inside, outside, 1.0f)).GetError().Code == ErrorCode::OutOfRange);
+    CHECK(water.Enqueue(MakeDrain(water, 1, inside, outside)).GetError().Code == ErrorCode::OutOfRange);
+    // Thinner than a column, so no column center is inside
+    const WorldPos thinMin{ 0.1, 0.1, 0.0 };
+    const WorldPos thinMax{ 0.4, 0.4, 0.0 };
+    CHECK(water.Enqueue(SetWaterSourceCommand{ 1, thinMin, thinMax, 1.0f }).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.Enqueue(SetWaterDrainCommand{ 1, thinMin, thinMax }).GetError().Code == ErrorCode::InvalidArgument);
+
+    const float volume = GENERATE(0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());
+    CAPTURE(volume);
+    CHECK(water.Enqueue(MakeSource(water, 1, inside, inside, volume)).GetError().Code == ErrorCode::InvalidArgument);
+
+    // Nothing to check for the commands that remove, even for an Id that was never placed
+    CHECK(water.Enqueue(RemoveWaterSourceCommand{ 7 }).IsSuccess());
+    CHECK(water.Enqueue(RemoveWaterDrainCommand{ 7 }).IsSuccess());
+}
+
+TEST_CASE("A source adds its volume at every step until it is removed", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    constexpr float VolumePerSecond = 2.0f;
+    constexpr int32_t StepCount = 30;
+    REQUIRE(water.Enqueue(MakeSource(water, 1, ColumnCoord{ -1, -1 }, ColumnCoord{ 0, 0 }, VolumePerSecond)).IsSuccess());
+    Steps(water, StepCount);
+    // 1 m columns, so the depths add up to the volume
+    const double added = VolumePerSecond * StepSeconds * StepCount;
+    CHECK(GetTotalDepth(water) == Approx(added).epsilon(VolumeTolerance));
+
+    REQUIRE(water.Enqueue(RemoveWaterSourceCommand{ 1 }).IsSuccess());
+    Steps(water, StepCount);
+    CHECK(GetTotalDepth(water) == Approx(added).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("A source with the Id of one placed replaces it", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    REQUIRE(water.Enqueue(MakeSource(water, 1, ColumnCoord{ 0, 0 }, ColumnCoord{ 0, 0 }, 1.0f)).IsSuccess());
+    REQUIRE(water.Enqueue(MakeSource(water, 1, ColumnCoord{ 3, 3 }, ColumnCoord{ 3, 3 }, 3.0f)).IsSuccess());
+    water.Step();
+    CHECK(GetTotalDepth(water) == Approx(3.0f * StepSeconds).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("A drain removes all the water that reaches it", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    // A row of columns along one side
+    REQUIRE(water.Enqueue(MakeDrain(water, 1, ColumnCoord{ AreaLast, AreaFirst }, ColumnCoord{ AreaLast, AreaLast })).IsSuccess());
+    Add(water, ColumnCoord{ 0, 0 }, 4.0f);
+    water.Step();
+    const double afterFirstStep = GetTotalDepth(water);
+    CHECK(afterFirstStep == Approx(4.0).epsilon(VolumeTolerance));
+
+    // The water spreads to the drain, which keeps emptying its columns
+    constexpr int32_t StepCount = 600;
+    Steps(water, StepCount);
+    CHECK(GetTotalDepth(water) < afterFirstStep * 0.5);
+
+    REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 1 }).IsSuccess());
+    water.Step();
+    const double afterRemoved = GetTotalDepth(water);
+    Steps(water, StepCount);
+    CHECK(GetTotalDepth(water) == Approx(afterRemoved).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("A drain wins where it overlaps a source", "[sim][water]")
+{
+    Water water = MakeArea(ValidDesc, FlatGround);
+    const ColumnCoord column{ 2, 2 };
+    REQUIRE(water.Enqueue(MakeSource(water, 1, column, column, 5.0f)).IsSuccess());
+    REQUIRE(water.Enqueue(MakeDrain(water, 1, column, column)).IsSuccess());
+    Steps(water, 10);
+    CHECK(GetTotalDepth(water) == 0.0);
+}
+
+TEST_CASE("Overlapping sources give the same water whatever order they were placed in", "[sim][water]")
+{
+    const auto run = [](bool reversed) {
+        Water water = MakeArea(ValidDesc, RoughGround);
+        const SetWaterSourceCommand first = MakeSource(water, 1, ColumnCoord{ -3, -3 }, ColumnCoord{ 1, 0 }, 0.7f);
+        const SetWaterSourceCommand second = MakeSource(water, 2, ColumnCoord{ -1, -2 }, ColumnCoord{ 2, 2 }, 1.3f);
+        REQUIRE(water.Enqueue(reversed ? second : first).IsSuccess());
+        REQUIRE(water.Enqueue(reversed ? first : second).IsSuccess());
+        Steps(water, 60);
+        return GetDepths(water);
+    };
+    CHECK(run(false) == run(true));
 }

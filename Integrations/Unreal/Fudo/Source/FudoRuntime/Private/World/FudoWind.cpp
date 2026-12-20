@@ -21,15 +21,6 @@
 #include "fudo/sim/wind/WindCommand.h"
 #include "fudo/sim/wind/WindVelocity.h"
 
-namespace
-{
-FVector FromFudoVelocity(const fudo::sim::WindVelocity& velocity)
-{
-    return FVector(
-        FudoConversion::FromFudoLength(velocity.X), FudoConversion::FromFudoLength(velocity.Y), FudoConversion::FromFudoLength(velocity.Z));
-}
-} // namespace
-
 bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
 {
     if (FudoWorld == nullptr)
@@ -37,13 +28,7 @@ bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
         UE_LOG(LogFudo, Warning, TEXT("EnqueueSetAmbientWind: the Fudo world of this wind has ended"));
         return false;
     }
-    const fudo::sim::SetAmbientWindCommand command{
-        fudo::sim::WindVelocity{
-            static_cast<float>(FudoConversion::ToFudoLength(Velocity.X)),
-            static_cast<float>(FudoConversion::ToFudoLength(Velocity.Y)),
-            static_cast<float>(FudoConversion::ToFudoLength(Velocity.Z)),
-        },
-    };
+    const fudo::sim::SetAmbientWindCommand command{ FudoConversion::ToFudoWindVelocity(Velocity) };
     if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
     {
         LogFudoError(TEXT("EnqueueSetAmbientWind"), result.GetError());
@@ -52,9 +37,54 @@ bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
     return true;
 }
 
+int32 UFudoWind::AddForce(UObject* Owner, const FBox& Box, const FVector& Velocity, float Rate)
+{
+    if (FudoWorld == nullptr)
+    {
+        UE_LOG(LogFudo, Warning, TEXT("AddForce: the Fudo world of this wind has ended"));
+        return 0;
+    }
+    const int32 id = ForceOwners.Add(TEXT("AddForce"), Owner, Box);
+    if (id == 0)
+    {
+        return 0;
+    }
+    const fudo::sim::SetWindForceCommand command{
+        static_cast<uint32_t>(id),
+        FudoConversion::ToFudo(Box.Min),
+        FudoConversion::ToFudo(Box.Max),
+        FudoConversion::ToFudoWindVelocity(Velocity),
+        Rate,
+    };
+    if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
+    {
+        ForceOwners.Remove(id);
+        LogFudoError(TEXT("AddForce"), result.GetError());
+        return 0;
+    }
+    return id;
+}
+
+bool UFudoWind::RemoveForce(int32 ForceId)
+{
+    if (FudoWorld == nullptr)
+    {
+        UE_LOG(LogFudo, Warning, TEXT("RemoveForce: the Fudo world of this wind has ended"));
+        return false;
+    }
+    if (!ForceOwners.Remove(ForceId))
+    {
+        UE_LOG(LogFudo, Warning, TEXT("RemoveForce: %d is not a force that is placed"), ForceId);
+        return false;
+    }
+    // Removing never fails
+    verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindForceCommand{ static_cast<uint32_t>(ForceId) }).HasError());
+    return true;
+}
+
 FVector UFudoWind::GetAmbientWind() const
 {
-    return FudoWorld != nullptr ? FromFudoVelocity(FudoWorld->GetWind()->GetAmbientWind()) : FVector::ZeroVector;
+    return FudoWorld != nullptr ? FudoConversion::FromFudoWindVelocity(FudoWorld->GetWind()->GetAmbientWind()) : FVector::ZeroVector;
 }
 
 bool UFudoWind::IsInArea(const FVector& Location) const
@@ -70,7 +100,8 @@ bool UFudoWind::IsInArea(const FVector& Location) const
 
 FVector UFudoWind::FindVelocity(const FVector& Location) const
 {
-    return FudoWorld != nullptr ? FromFudoVelocity(FudoWorld->GetWind()->FindVelocity(FudoConversion::ToFudo(Location))) : FVector::ZeroVector;
+    return FudoWorld != nullptr ? FudoConversion::FromFudoWindVelocity(FudoWorld->GetWind()->FindVelocity(FudoConversion::ToFudo(Location)))
+                                : FVector::ZeroVector;
 }
 
 UVolumeTexture* UFudoWind::GetVelocityTexture()
@@ -149,6 +180,12 @@ void UFudoWind::Disconnect()
 
 void UFudoWind::Update()
 {
+    if (FudoWorld != nullptr)
+    {
+        // Removing never fails
+        ForceOwners.RemoveGone(
+            [this](int32 id) { verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindForceCommand{ static_cast<uint32_t>(id) }).HasError()); });
+    }
     // The wind is calculated only every few steps of the world, and the texture changes only then
     if (VelocityTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWind()->GetRevision() != TextureRevision)
     {
@@ -189,7 +226,7 @@ void UFudoWind::WriteVelocityTexture()
             const int32 x = cell.X - FirstCell.X;
             const int32 y = cell.Y - FirstCell.Y;
             const int32 z = cell.Z - FirstCell.Z;
-            const FVector velocity = FromFudoVelocity(velocities[index]);
+            const FVector velocity = FudoConversion::FromFudoWindVelocity(velocities[index]);
             texels[(z * sizeY + y) * sizeX + x] =
                 FLinearColor(static_cast<float>(velocity.X), static_cast<float>(velocity.Y), static_cast<float>(velocity.Z), 0.0f);
         }

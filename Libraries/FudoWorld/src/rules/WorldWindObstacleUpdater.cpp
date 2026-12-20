@@ -11,6 +11,7 @@
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChangeTracker.h"
 #include "fudo/core/space/BoxChunks.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/GridOverlap.h"
 
 namespace fudo::world::rules
@@ -136,26 +137,18 @@ void WindObstacleUpdater::UpdateObstacles(
     const core::CellBox& windCells, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Wind& wind)
 {
     Obstacles.clear();
-    // int64_t, since the last cell can be the largest int32_t
-    for (int64_t z = windCells.Min.Z; z <= windCells.Max.Z; ++z)
-    {
-        for (int64_t y = windCells.Min.Y; y <= windCells.Max.Y; ++y)
+    // In the order SetObstacles takes them: X first, then Y, then Z
+    core::ForEachCellInBox(windCells, [&](const core::CellCoord& windCell) {
+        // Create checked that the terrain cells of the area, and of one wind cell beyond it, fit in int32_t
+        const core::CellBox terrainCells = core::GetCellsInCell(WindSpace, windCell, TerrainSpace);
+        sim::WindObstacle obstacle{ static_cast<float>(terrainModule.GetSolidShare(terrainCells, materials)) };
+        for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
         {
-            for (int64_t x = windCells.Min.X; x <= windCells.Max.X; ++x)
-            {
-                const core::CellCoord windCell{ static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) };
-                // Create checked that the terrain cells of the area, and of one wind cell beyond it, fit in int32_t
-                const core::CellBox terrainCells = core::GetCellsInCell(WindSpace, windCell, TerrainSpace);
-                sim::WindObstacle obstacle{ static_cast<float>(terrainModule.GetSolidShare(terrainCells, materials)) };
-                for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
-                {
-                    const core::CellBox faceCells = GetFaceTerrainCells(terrainCells, axis);
-                    obstacle.NextOpenShares[axis] = static_cast<float>(1.0 - terrainModule.GetBlockedShare(faceCells, axis, materials));
-                }
-                Obstacles.push_back(obstacle);
-            }
+            const core::CellBox faceCells = GetFaceTerrainCells(terrainCells, axis);
+            obstacle.NextOpenShares[axis] = static_cast<float>(1.0 - terrainModule.GetBlockedShare(faceCells, axis, materials));
         }
-    }
+        Obstacles.push_back(obstacle);
+    });
     const core::ValidationResult set = wind.SetObstacles(windCells, Obstacles);
     FUDO_ASSERT_MSG(set.IsSuccess(), "every cell of the area must be in a chunk of the wind, and the shares are from 0 to 1");
 }

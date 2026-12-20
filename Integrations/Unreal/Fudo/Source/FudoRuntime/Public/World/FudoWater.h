@@ -6,6 +6,8 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
+#include "World/FudoPlacementOwners.h"
+
 #include "fudo/world/World.h"
 
 #include "FudoWater.generated.h"
@@ -39,7 +41,7 @@ struct FUDORUNTIME_API FFudoWaterSurface
 
 /**
  * @class UFudoWater
- * @brief The water of a Fudo world: adds water and reads it.
+ * @brief The water of a Fudo world: adds water, places sources and drains, and reads it.
  *
  * Get it with UFudoWorldSubsystem::GetWater. A level has water only if an AFudoWaterArea is placed in it.
  * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
@@ -47,9 +49,14 @@ struct FUDORUNTIME_API FFudoWaterSurface
  * Usage:
  * @code
  * UFudoWater* water = GetWorld()->GetSubsystem<UFudoWorldSubsystem>()->GetWater();
- * if (water != nullptr && water->IsInArea(location))
+ * if (water != nullptr)
  * {
- *     water->EnqueueAdd(location, 2.0f);   // 2 cubic meters, applied at the next step
+ *     if (water->IsInArea(location))
+ *     {
+ *         water->EnqueueAdd(location, 2.0f);   // 2 cubic meters, applied at the next step
+ *     }
+ *     // A spring of 0.5 cubic meters per second, until this actor is destroyed
+ *     water->AddSource(this, springBox, 0.5f);
  * }
  * @endcode
  */
@@ -70,6 +77,34 @@ class FUDORUNTIME_API UFudoWater : public UObject
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
     bool EnqueueAdd(const FVector& Location, float CubicMeters);
+
+    /**
+     * Places a source that adds water at every step from the next one, e.g. a spring at the head of a river.
+     * The water is spread evenly over the columns whose centers are inside Box (cm), seen from above (its height is not used).
+     * It stays until RemoveSource is called with its Id, or until Owner is destroyed (checked after each frame that advanced the world),
+     * so an actor that places it in BeginPlay does not have to remove it.
+     *
+     * Returns the Id of the source (1 or more), or 0 and logs why if Owner is null or being destroyed,
+     * Box is not valid, a column of it is outside the area of the water or none is inside it,
+     * CubicMetersPerSecond is not more than 0 or far too large, or the game world has ended.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    int32 AddSource(UObject* Owner, const FBox& Box, float CubicMetersPerSecond);
+
+    /** Removes a source from the next step. Returns false and logs why if SourceId is not a source that is placed, or the game world has ended. */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    bool RemoveSource(int32 SourceId);
+
+    /**
+     * Places a drain that removes all the water on its columns at every step from the next one, e.g. at the foot of a river.
+     * Where it overlaps a source, the drain wins. Box, Owner and the return value are the same as for AddSource.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    int32 AddDrain(UObject* Owner, const FBox& Box);
+
+    /** Removes a drain from the next step. Returns false and logs why if DrainId is not a drain that is placed, or the game world has ended. */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    bool RemoveDrain(int32 DrainId);
 
     /** Whether water can be at a location: it is inside the area of the water, seen from above. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
@@ -119,12 +154,18 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Makes the functions do nothing from now on. Called before the world is destroyed. */
     void Disconnect();
 
-    /** Brings what this gives to the game up to date with the water. Called after the steps of a frame, before OnStepped. */
+    /**
+     * Brings what this gives to the game up to date with the water, and removes the sources and the drains whose owners are gone.
+     * Called after the steps of a frame, before OnStepped.
+     */
     void Update();
 
   private:
     /** Writes the water into the surface texture, if it was created. */
     void UpdateSurfaceTexture();
+
+    /** Removes the sources and the drains whose owners are gone. */
+    void RemoveGonePlacements();
 
   private:
     /** The world of the subsystem that created this, or null after the game world ended. It always has water. */
@@ -145,4 +186,10 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Null until GetSurfaceTexture is called. Kept after the game world ends, with the last water. */
     UPROPERTY()
     TObjectPtr<UTexture2D> SurfaceTexture;
+
+    /** The owners of the sources, by the Ids given to the Fudo world. */
+    FFudoPlacementOwners SourceOwners;
+
+    /** The owners of the drains, with Ids of their own. */
+    FFudoPlacementOwners DrainOwners;
 };

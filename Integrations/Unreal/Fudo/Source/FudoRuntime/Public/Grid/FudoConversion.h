@@ -7,6 +7,7 @@
 
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/sim/wind/WindVelocity.h"
 
 /**
  * Conversions between UE's values and the core's.
@@ -47,6 +48,22 @@ inline constexpr double CentimetersPerMeter = 100.0;
 [[nodiscard]] inline FVector FromFudo(const fudo::core::WorldPos& pos)
 {
     return FVector(FromFudoLength(pos.X), FromFudoLength(pos.Y), FromFudoLength(pos.Z));
+}
+
+/** A wind velocity from cm/s to m/s. */
+[[nodiscard]] inline fudo::sim::WindVelocity ToFudoWindVelocity(const FVector& velocity)
+{
+    return fudo::sim::WindVelocity{
+        static_cast<float>(ToFudoLength(velocity.X)),
+        static_cast<float>(ToFudoLength(velocity.Y)),
+        static_cast<float>(ToFudoLength(velocity.Z)),
+    };
+}
+
+/** A wind velocity from m/s to cm/s. */
+[[nodiscard]] inline FVector FromFudoWindVelocity(const fudo::sim::WindVelocity& velocity)
+{
+    return FVector(FromFudoLength(velocity.X), FromFudoLength(velocity.Y), FromFudoLength(velocity.Z));
 }
 
 [[nodiscard]] inline fudo::core::CellCoord ToFudoCell(const FIntVector& cell)

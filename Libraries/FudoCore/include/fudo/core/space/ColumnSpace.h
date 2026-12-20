@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstdint>
+#include <functional>
+#include <limits>
 
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/base/Result.h"
@@ -13,6 +16,74 @@
 
 namespace fudo::core
 {
+/**
+ * @struct ColumnBox
+ * @brief A rectangle of columns from Min to Max, with both ends included. It has no columns if Min is above Max on X or Y (see IsEmpty).
+ */
+struct ColumnBox
+{
+    ColumnCoord Min;
+    ColumnCoord Max;
+};
+
+/** A rectangle with no columns, like EmptyCellBox. Check for one with IsEmpty, not by comparing with this. */
+inline constexpr ColumnBox EmptyColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ -1, -1 } };
+
+/** Whether the rectangle has no columns: Min is above Max on X or Y. */
+[[nodiscard]] constexpr bool IsEmpty(const ColumnBox& box)
+{
+    return box.Min.X > box.Max.X || box.Min.Y > box.Max.Y;
+}
+
+/**
+ * The number of columns of the rectangle. An empty rectangle has 0.
+ *
+ * @warning A rectangle with more columns than int64_t holds (nearly the whole range on both X and Y) is a bug
+ *          and is caught by FUDO_ASSERT. If the program goes on after the assert (e.g. in a build without asserts),
+ *          the largest int64_t is returned.
+ */
+[[nodiscard]] constexpr int64_t GetColumnCount(const ColumnBox& box)
+{
+    if (IsEmpty(box))
+    {
+        return 0;
+    }
+    // Each side fits in int64_t (at most 2^32 columns), but their product may not (up to 2^64)
+    const int64_t sizeX = int64_t{ box.Max.X } - box.Min.X + 1;
+    const int64_t sizeY = int64_t{ box.Max.Y } - box.Min.Y + 1;
+    const bool fits = sizeX <= std::numeric_limits<int64_t>::max() / sizeY;
+    FUDO_ASSERT_MSG(fits, "the rectangle has more columns than int64_t holds");
+    if (!fits)
+    {
+        // Not the product, which would overflow (undefined behavior)
+        return std::numeric_limits<int64_t>::max();
+    }
+    return sizeX * sizeY;
+}
+
+/**
+ * Calls fn(column) for every column of the rectangle, along X first, then Y. Nothing is called for an empty rectangle.
+ * A rectangle can end at the largest column coordinate.
+ */
+template <class Fn>
+    requires std::invocable<Fn&, const ColumnCoord&>
+void ForEachColumnInBox(const ColumnBox& box, Fn&& fn)
+{
+    // Without this, a rectangle empty only on X would still run the Y loop, up to 2^32 times
+    if (IsEmpty(box))
+    {
+        return;
+    }
+    // int64_t, so the loops end at the largest coordinate too
+    for (int64_t y = box.Min.Y; y <= box.Max.Y; ++y)
+    {
+        for (int64_t x = box.Min.X; x <= box.Max.X; ++x)
+        {
+            std::invoke(fn, ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
+        }
+    }
+}
+
 /**
  * @struct ColumnSpace
  * @brief The size of the columns and chunks of a grid that has one value per column (X, Y), seen from above.
@@ -36,6 +107,7 @@ struct ColumnSpace
     /** The coordinates of this space, for templates that take a space (DenseChunkedGrid, ChunkView). */
     using CellCoordType = ColumnCoord;
     using ChunkCoordType = ColumnChunkCoord;
+    using CellBoxType = ColumnBox;
 
     /** The size of one column along X and Y (m). A power of two. */
     double CellSize = 0.0;
@@ -169,6 +241,34 @@ struct ColumnChunkBox
     return ColumnChunkBox{
         ColumnChunkCoord{ static_cast<int32_t>(firstX), static_cast<int32_t>(firstY) },
         ColumnChunkCoord{ static_cast<int32_t>(lastX), static_cast<int32_t>(lastY) },
+    };
+}
+
+/**
+ * The columns whose centers are inside a world box from min to max (both included), seen from above (the heights are not used),
+ * e.g. to turn an area placed in an editor into columns. The same as WorldBoxToCells of a GridSpace, without Z.
+ * If no column center is inside on X or Y, the rectangle is empty (see IsEmpty).
+ *
+ * Fails with ErrorCode::OutOfRange if an end is outside the range of column coordinates (including NaN and infinity), in every build.
+ */
+[[nodiscard]] inline Result<ColumnBox> WorldBoxToCells(const ColumnSpace& space, const WorldPos& min, const WorldPos& max)
+{
+    detail::CellRange x;
+    detail::CellRange y;
+    const bool isXInRange = detail::WorldRangeToCells(min.X, max.X, space.CellSize, x);
+    const bool isYInRange = detail::WorldRangeToCells(min.Y, max.Y, space.CellSize, y);
+    if (!isXInRange || !isYInRange)
+    {
+        return MakeError(ErrorCode::OutOfRange, "the box is outside the range of column coordinates");
+    }
+    if (x.First > x.Last || y.First > y.Last)
+    {
+        // First or Last may be one past int32_t here, as in WorldBoxToCells of a GridSpace
+        return EmptyColumnBox;
+    }
+    return ColumnBox{
+        ColumnCoord{ static_cast<int32_t>(x.First), static_cast<int32_t>(y.First) },
+        ColumnCoord{ static_cast<int32_t>(x.Last), static_cast<int32_t>(y.Last) },
     };
 }
 

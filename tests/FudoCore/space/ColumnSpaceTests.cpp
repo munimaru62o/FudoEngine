@@ -21,6 +21,7 @@
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ChunkView;
+using fudo::core::ColumnBox;
 using fudo::core::ColumnChunkCoord;
 using fudo::core::ColumnCoord;
 using fudo::core::ColumnSpace;
@@ -101,7 +102,63 @@ TEST_CASE("The index of a column in its chunk goes along X first", "[core][colum
     }
 }
 
+TEST_CASE("GetColumnCount counts the columns of a rectangle, and 0 for an empty one", "[core][column-space]")
+{
+    STATIC_REQUIRE(GetColumnCount(ColumnBox{ ColumnCoord{ -1, 2 }, ColumnCoord{ 1, 5 } }) == 12);
+    STATIC_REQUIRE(GetColumnCount(ColumnBox{ ColumnCoord{ 3, 3 }, ColumnCoord{ 3, 3 } }) == 1);
+    STATIC_REQUIRE(GetColumnCount(fudo::core::EmptyColumnBox) == 0);
+
+    // 2^32 x 2^30 = 2^62 columns, which fits in int64_t
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    constexpr int64_t Count62 = int64_t{ 1 } << 62;
+    STATIC_REQUIRE(GetColumnCount(ColumnBox{ ColumnCoord{ Lowest, 0 }, ColumnCoord{ Highest, (int32_t{ 1 } << 30) - 1 } }) == Count62);
+}
+
+TEST_CASE("ForEachColumnInBox visits every column once, along X first, then Y", "[core][column-space]")
+{
+    std::vector<ColumnCoord> columns;
+    ForEachColumnInBox(ColumnBox{ ColumnCoord{ -1, 4 }, ColumnCoord{ 0, 5 } }, [&](const ColumnCoord& column) { columns.push_back(column); });
+    CHECK(columns == std::vector<ColumnCoord>{ ColumnCoord{ -1, 4 }, ColumnCoord{ 0, 4 }, ColumnCoord{ -1, 5 }, ColumnCoord{ 0, 5 } });
+
+    int32_t count = 0;
+    ForEachColumnInBox(fudo::core::EmptyColumnBox, [&](const ColumnCoord&) { ++count; });
+    CHECK(count == 0);
+
+    // A rectangle empty only on X returns at once, without running through its Y range
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    ForEachColumnInBox(ColumnBox{ ColumnCoord{ 1, Lowest }, ColumnCoord{ 0, Highest } }, [&](const ColumnCoord&) { ++count; });
+    CHECK(count == 0);
+
+    // Ends at the largest coordinate
+    count = 0;
+    ForEachColumnInBox(ColumnBox{ ColumnCoord{ Highest, Highest }, ColumnCoord{ Highest, Highest } }, [&](const ColumnCoord&) { ++count; });
+    CHECK(count == 1);
+}
+
+TEST_CASE("HasChunksOver tells whether every column of a rectangle is in a chunk", "[core][column-space]")
+{
+    DenseChunkedGrid<float, ColumnSpace> depths(WaterSpace);
+    depths.CreateChunk(ColumnChunkCoord{ 0, 0 }, 0.0f);
+    depths.CreateChunk(ColumnChunkCoord{ 1, 0 }, 0.0f);
+
+    CHECK(depths.HasChunksOver(ColumnBox{ ColumnCoord{ 2, 2 }, ColumnCoord{ 15, 7 } }));
+    CHECK_FALSE(depths.HasChunksOver(ColumnBox{ ColumnCoord{ 2, 2 }, ColumnCoord{ 16, 7 } }));
+    CHECK_FALSE(depths.HasChunksOver(ColumnBox{ ColumnCoord{ 2, 2 }, ColumnCoord{ 15, 8 } }));
+    CHECK(depths.HasChunksOver(fudo::core::EmptyColumnBox));
+}
+
 #if FUDO_ENABLE_ASSERTS
+TEST_CASE("A rectangle with more columns than int64_t holds is caught by an assert", "[core][column-space]")
+{
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    const fudo::test::ScopedAssertSpy spy;
+    CHECK(GetColumnCount(ColumnBox{ ColumnCoord{ Lowest, Lowest }, ColumnCoord{ Highest, Highest } }) == std::numeric_limits<int64_t>::max());
+    CHECK(spy.GetFailureCount() == 1);
+}
+
 TEST_CASE("A position outside the chunk is caught by an assert", "[core][column-space]")
 {
     const ColumnCoord local = GENERATE(ColumnCoord{ -1, 0 }, ColumnCoord{ 0, -1 }, ColumnCoord{ 8, 0 }, ColumnCoord{ 0, 8 });
@@ -228,5 +285,30 @@ TEST_CASE("WorldBoxToChunks gives the chunks that cover a box", "[core][column-s
         const fudo::core::Result<ColumnChunkBox> chunks = WorldBoxToChunks(space, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0, bad, 0.0 });
         REQUIRE(chunks.HasError());
         CHECK(chunks.GetError().Code == fudo::core::ErrorCode::OutOfRange);
+    }
+}
+
+TEST_CASE("WorldBoxToCells gives the columns whose centers are inside the box, whatever its heights", "[core][column-space]")
+{
+    // 0.5 m columns: the center of column i is at i * 0.5 + 0.25
+    SECTION("A box over whole columns, around the origin")
+    {
+        const fudo::core::Result<ColumnBox> box = WorldBoxToCells(FineSpace, WorldPos{ -0.5, 0.0, 100.0 }, WorldPos{ 0.5, 1.0, -100.0 });
+        REQUIRE(box.HasValue());
+        CHECK(box->Min == ColumnCoord{ -1, 0 });
+        CHECK(box->Max == ColumnCoord{ 0, 1 });
+    }
+    SECTION("A box thinner than a column has none")
+    {
+        const fudo::core::Result<ColumnBox> box = WorldBoxToCells(FineSpace, WorldPos{ 0.0, 0.3, 0.0 }, WorldPos{ 1.0, 0.7, 0.0 });
+        REQUIRE(box.HasValue());
+        CHECK(IsEmpty(*box));
+    }
+    SECTION("A box outside the range of column coordinates fails")
+    {
+        constexpr double Far = 1.0e12;
+        CHECK(WorldBoxToCells(FineSpace, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ Far, 1.0, 0.0 }).GetError().Code == ErrorCode::OutOfRange);
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        CHECK(WorldBoxToCells(FineSpace, WorldPos{ nan, 0.0, 0.0 }, WorldPos{ 1.0, 1.0, 0.0 }).GetError().Code == ErrorCode::OutOfRange);
     }
 }

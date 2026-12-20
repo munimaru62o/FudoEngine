@@ -11,12 +11,15 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <span>
 #include <utility>
+#include <variant>
 
 #include "WindMath.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/space/BoxChunks.h"
+#include "fudo/core/space/CellBox.h"
 
 namespace fudo::sim
 {
@@ -585,14 +588,62 @@ core::ValidationResult Wind::SetObstacles(const core::CellBox& cells, std::span<
     return core::MakeSuccess();
 }
 
-core::ValidationResult Wind::Enqueue(const SetAmbientWindCommand& command)
+core::ValidationResult Wind::Enqueue(const WindCommand& command)
 {
-    if (!IsWithinMaxSpeed(command.Wind))
+    const auto validate = [this]<class T>(const T& typed) -> core::ValidationResult {
+        if constexpr (std::same_as<T, SetAmbientWindCommand>)
+        {
+            if (!IsWithinMaxSpeed(typed.Wind))
+            {
+                return core::MakeError(core::ErrorCode::InvalidArgument, "each component of SetAmbientWindCommand::Wind must be within MaxWindSpeed");
+            }
+        }
+        else if constexpr (std::same_as<T, SetWindForceCommand>)
+        {
+            if (!IsWithinMaxSpeed(typed.Wind))
+            {
+                return core::MakeError(core::ErrorCode::InvalidArgument, "each component of SetWindForceCommand::Wind must be within MaxWindSpeed");
+            }
+            // Written so that NaN fails too
+            if (!(typed.Rate > 0.0f && std::isfinite(typed.Rate)))
+            {
+                return core::MakeError(core::ErrorCode::InvalidArgument, "SetWindForceCommand::Rate must be more than 0 and finite");
+            }
+            if (const core::Result<core::CellBox> cells = FindCells(typed.Min, typed.Max); cells.HasError())
+            {
+                return core::Unexpected{ cells.GetError() };
+            }
+        }
+        else
+        {
+            static_assert(std::same_as<T, RemoveWindForceCommand>);
+        }
+        return core::MakeSuccess();
+    };
+    if (const core::ValidationResult valid = std::visit(validate, command); valid.HasError())
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "each component of SetAmbientWindCommand::Wind must be within MaxWindSpeed");
+        return valid;
     }
     Commands.Push(command);
     return core::MakeSuccess();
+}
+
+core::Result<core::CellBox> Wind::FindCells(const core::WorldPos& min, const core::WorldPos& max) const
+{
+    const core::Result<core::CellBox> cells = core::WorldBoxToCells(Desc.Space, min, max);
+    if (cells.HasError())
+    {
+        return cells;
+    }
+    if (core::IsEmpty(*cells))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the box has no cell center inside");
+    }
+    if (!VelocitiesX.HasChunksOver(*cells))
+    {
+        return core::MakeError(core::ErrorCode::OutOfRange, "a cell of the box is in no wind chunk");
+    }
+    return cells;
 }
 
 void Wind::Step()
@@ -605,6 +656,7 @@ void Wind::Step()
     }
     {
         const core::ProfileScope scope(Profiler, "Fudo Wind Divergences");
+        ApplyForces();
         SetFixedFaces();
         UpdateDivergences();
         UpdatePressureWeights();
@@ -645,7 +697,27 @@ void Wind::UpdateInteriors()
 
 void Wind::ApplyCommands()
 {
-    Commands.ConsumeAll([this](const SetAmbientWindCommand& command) { AmbientWind = command.Wind; });
+    // Enqueue checked each command, and chunks are never removed, so the checks still hold
+    const auto apply = [this]<class T>(const T& command) {
+        if constexpr (std::same_as<T, SetAmbientWindCommand>)
+        {
+            AmbientWind = command.Wind;
+        }
+        else if constexpr (std::same_as<T, SetWindForceCommand>)
+        {
+            // expm1 keeps a tiny share that 1 - exp would round to 0. A share below the smallest float (a Rate of about 1e-44 or less)
+            // still becomes the smallest one, so every force pulls
+            const double share = -std::expm1(-static_cast<double>(command.Rate) * Desc.StepSeconds);
+            const float stepShare = std::max(static_cast<float>(share), std::numeric_limits<float>::denorm_min());
+            ForcesById.insert_or_assign(command.Id, PlacedForce{ *FindCells(command.Min, command.Max), command.Wind, stepShare });
+        }
+        else
+        {
+            static_assert(std::same_as<T, RemoveWindForceCommand>);
+            ForcesById.erase(command.Id);
+        }
+    };
+    Commands.ConsumeAll([&apply](const WindCommand& command) { std::visit(apply, command); });
 }
 
 void Wind::Advect()
@@ -688,6 +760,40 @@ void Wind::Advect()
     std::swap(VelocitiesX, AdvectedVelocitiesX);
     std::swap(VelocitiesY, AdvectedVelocitiesY);
     std::swap(VelocitiesZ, AdvectedVelocitiesZ);
+}
+
+void Wind::ApplyForces()
+{
+    const std::array<FloatGrid*, AxisCount> velocities{ &VelocitiesX, &VelocitiesY, &VelocitiesZ };
+    // In the order of the Ids, so overlapping forces pull in the same order whatever order they were placed in
+    for (const auto& entry : ForcesById)
+    {
+        const PlacedForce& force = entry.second;
+        const auto pull = [&](float& velocity, int32_t axis) { velocity += (force.Wind[axis] - velocity) * force.StepShare; };
+        core::ForEachChunkInBox(Desc.Space, force.Cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+            const core::CellCoord origin = core::ChunkToCell(Desc.Space, chunk);
+            core::ForEachCellInBox(local, [&](const core::CellCoord& cellInChunk) {
+                const std::size_t index = static_cast<std::size_t>(core::LocalToIndex(Desc.Space, cellInChunk));
+                const core::CellCoord cell = origin + cellInChunk;
+                for (int32_t axis = 0; axis < AxisCount; ++axis)
+                {
+                    pull(velocities[axis]->FindChunkData(chunk)[index], axis);
+                    // The face toward - of the cells at the side of the box, held by the cell before it.
+                    // At the edge of the wind no cell holds it, and it keeps the ambient wind like the other faces there
+                    if (cell[axis] != force.Cells.Min[axis] || !IsInInt32Range(int64_t{ cell[axis] } - 1))
+                    {
+                        continue;
+                    }
+                    core::CellCoord before = cell;
+                    --before[axis];
+                    if (float* beforeVelocity = velocities[axis]->TryGet(before); beforeVelocity != nullptr)
+                    {
+                        pull(*beforeVelocity, axis);
+                    }
+                }
+            });
+        });
+    }
 }
 
 void Wind::SetFixedFaces()

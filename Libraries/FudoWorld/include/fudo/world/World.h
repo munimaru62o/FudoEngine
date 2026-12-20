@@ -224,7 +224,7 @@ class World
      *
      * @note The host calls Step once per WorldDesc::StepSeconds.
      *       The wind advances at the first Step and then once every few Steps (see WorldDesc::StepSeconds),
-     *       and keeps the wind of its last advance in between. A SetAmbientWindCommand is applied when it next advances.
+     *       and keeps the wind of its last advance in between. A command of the wind is applied when it next advances.
      */
     FUDO_WORLD_API void Step();
 
@@ -239,17 +239,17 @@ class World
     [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const terrain::EditCommand& command);
 
     /**
-     * Queues water to add at the next Step, after the terrain edits of that step.
+     * Queues a change of the water (e.g. water to add, or a source or a drain to place) for the next Step, after the terrain edits of that step.
      * Fails with ErrorCode::InvalidArgument if the world has no water, or with the error of sim::Water::Enqueue
      * (e.g. ErrorCode::OutOfRange for a position outside the area of the water). Nothing is queued then.
      */
-    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::AddWaterCommand& command);
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::WaterCommand& command);
 
     /**
-     * Queues a change of the ambient wind for the next Step.
+     * Queues a change of the wind (e.g. the ambient wind, or a force to place) for the next Step.
      * Fails with ErrorCode::InvalidArgument if the world has no wind, or with the error of sim::Wind::Enqueue. Nothing is queued then.
      */
-    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::SetAmbientWindCommand& command);
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::WindCommand& command);
 
     // --- Reading ---
 

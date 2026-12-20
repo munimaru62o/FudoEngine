@@ -297,7 +297,7 @@ core::ValidationResult World::Enqueue(const terrain::EditCommand& command)
     return Terrain->Enqueue(command);
 }
 
-core::ValidationResult World::Enqueue(const sim::AddWaterCommand& command)
+core::ValidationResult World::Enqueue(const sim::WaterCommand& command)
 {
     if (Water == nullptr)
     {
@@ -306,7 +306,7 @@ core::ValidationResult World::Enqueue(const sim::AddWaterCommand& command)
     return Water->Enqueue(command);
 }
 
-core::ValidationResult World::Enqueue(const sim::SetAmbientWindCommand& command)
+core::ValidationResult World::Enqueue(const sim::WindCommand& command)
 {
     if (Wind == nullptr)
     {

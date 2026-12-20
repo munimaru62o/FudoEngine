@@ -16,15 +16,6 @@
 #include "fudo/sim/wind/WindVelocity.h"
 #include "fudo/world/World.h"
 
-namespace
-{
-FVector FromFudoVelocity(const fudo::sim::WindVelocity& velocity)
-{
-    return FVector(
-        FudoConversion::FromFudoLength(velocity.X), FudoConversion::FromFudoLength(velocity.Y), FudoConversion::FromFudoLength(velocity.Z));
-}
-} // namespace
-
 AFudoDebugWindView::AFudoDebugWindView()
 {
     Lines = CreateDefaultSubobject<ULineBatchComponent>(TEXT("Lines"));
@@ -40,7 +31,7 @@ void AFudoDebugWindView::Update(const UFudoWorldSubsystem& subsystem)
     }
     const fudo::sim::Wind& wind = *world->GetWind();
     const fudo::core::GridSpace space = wind.GetSpace();
-    FFudoDebugArrows arrows(FudoConversion::FromFudoLength(space.CellSize), FromFudoVelocity(wind.GetAmbientWind()).Length());
+    FFudoDebugArrows arrows(FudoConversion::FromFudoLength(space.CellSize), FudoConversion::FromFudoWindVelocity(wind.GetAmbientWind()).Length());
 
     std::vector<fudo::sim::WindVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));
     for (int32 chunkIndex = 0; chunkIndex < wind.GetChunkCount(); ++chunkIndex)
@@ -55,7 +46,7 @@ void AFudoDebugWindView::Update(const UFudoWorldSubsystem& subsystem)
                 continue;
             }
             const FVector center = FudoConversion::FromFudo(fudo::core::CellToWorldCenter(space, cell));
-            arrows.Add(center, FromFudoVelocity(velocities[static_cast<size_t>(index)]));
+            arrows.Add(center, FudoConversion::FromFudoWindVelocity(velocities[static_cast<size_t>(index)]));
         }
     }
     arrows.Draw(*Lines);

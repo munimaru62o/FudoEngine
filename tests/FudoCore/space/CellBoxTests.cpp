@@ -5,12 +5,14 @@
 
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
+using fudo::core::ForEachCellInBox;
 
 namespace
 {
@@ -69,4 +71,37 @@ TEST_CASE("HasMoreCellsThan is exact for boxes whose cell count does not fit in 
     constexpr CellBox large{ CellCoord{ 0, 0, 0 }, CellCoord{ Highest, Highest, 0 } };
     STATIC_REQUIRE_FALSE(HasMoreCellsThan(large, Count62));
     STATIC_REQUIRE(HasMoreCellsThan(large, Count62 - 1));
+}
+
+TEST_CASE("ForEachCellInBox visits every cell once, along X first, then Y, then Z", "[core][cellbox]")
+{
+    std::vector<CellCoord> cells;
+    ForEachCellInBox(CellBox{ CellCoord{ -1, 0, 5 }, CellCoord{ 0, 1, 6 } }, [&](const CellCoord& cell) { cells.push_back(cell); });
+    const std::vector<CellCoord> expected{
+        CellCoord{ -1, 0, 5 },
+        CellCoord{ 0, 0, 5 },
+        CellCoord{ -1, 1, 5 },
+        CellCoord{ 0, 1, 5 },
+        CellCoord{ -1, 0, 6 },
+        CellCoord{ 0, 0, 6 },
+        CellCoord{ -1, 1, 6 },
+        CellCoord{ 0, 1, 6 },
+    };
+    CHECK(cells == expected);
+}
+
+TEST_CASE("ForEachCellInBox calls nothing for an empty box, and ends at the largest coordinate", "[core][cellbox]")
+{
+    int32_t count = 0;
+    ForEachCellInBox(fudo::core::EmptyCellBox, [&](const CellCoord&) { ++count; });
+    CHECK(count == 0);
+
+    // A box empty only on X returns at once, without running through its Y and Z ranges (2^64 times)
+    ForEachCellInBox(CellBox{ CellCoord{ 1, Lowest, Lowest }, CellCoord{ 0, Highest, Highest } }, [&](const CellCoord&) { ++count; });
+    CHECK(count == 0);
+
+    std::vector<CellCoord> cells;
+    ForEachCellInBox(CellBox{ CellCoord{ Highest - 1, Highest, Highest }, CellCoord{ Highest, Highest, Highest } },
+        [&](const CellCoord& cell) { cells.push_back(cell); });
+    CHECK(cells == std::vector<CellCoord>{ CellCoord{ Highest - 1, Highest, Highest }, CellCoord{ Highest, Highest, Highest } });
 }
