@@ -3,6 +3,8 @@
 
 #include "FudoDebugWaterView.h"
 
+#include <array>
+
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Grid/FudoConversion.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -17,16 +19,45 @@
 
 namespace
 {
-const FLinearColor WaterColor(0.05f, 0.3f, 0.9f);
+/**
+ * @struct FDepthBand
+ * @brief The color of the water shallower than MaxDepth (m), and deeper than the band before it.
+ */
+struct FDepthBand
+{
+    float MaxDepth;
+    FLinearColor Color;
+};
 
-/** Shallower water is not drawn (m). Water that flowed away leaves a film on the ground that gets thinner but never quite disappears. */
-constexpr float MinVisibleDepth = 0.001f;
+/** In order of depth. The last one takes any deeper water. */
+const std::array<FDepthBand, 5> DepthBands{
+    FDepthBand{ fudo::sim::FullyWetDepth, FLinearColor(1.0f, 0.35f, 0.05f) },
+    FDepthBand{ 0.05f, FLinearColor(0.45f, 0.8f, 1.0f) },
+    FDepthBand{ 0.2f, FLinearColor(0.15f, 0.5f, 1.0f) },
+    FDepthBand{ 1.0f, FLinearColor(0.05f, 0.25f, 0.85f) },
+    FDepthBand{ TNumericLimits<float>::Max(), FLinearColor(0.02f, 0.08f, 0.4f) },
+};
+
+/** The index in DepthBands of the band that a depth is in. */
+int32 FindDepthBand(float depth)
+{
+    for (int32 band = 0; band < static_cast<int32>(DepthBands.size()) - 1; ++band)
+    {
+        if (depth < DepthBands[band].MaxDepth)
+        {
+            return band;
+        }
+    }
+    return static_cast<int32>(DepthBands.size()) - 1;
+}
 } // namespace
 
 AFudoDebugWaterView::AFudoDebugWaterView()
 {
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     CubeMaterial = material.Object;
+    MaterialInstances.SetNum(static_cast<int32>(DepthBands.size()));
+    BandComponents.SetNum(static_cast<int32>(DepthBands.size()));
 }
 
 void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
@@ -41,18 +72,15 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
     const double cubeSize = GetCubeSize();
     const double horizontalScale = FudoConversion::FromFudoLength(space.CellSize) / cubeSize;
 
-    ChunkComponents.SetNum(water.GetChunkCount());
-    TArray<FTransform> boxes;
+    std::array<TArray<FTransform>, DepthBands.size()> boxesByBand;
     for (int32 chunkIndex = 0; chunkIndex < water.GetChunkCount(); ++chunkIndex)
     {
         const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(chunkIndex);
         const fudo::core::ChunkView<float, fudo::core::ColumnSpace> groundHeights = water.GetGroundHeightView(chunkIndex);
         const fudo::core::ColumnCoord firstColumn = fudo::core::ChunkToCell(space, depths.GetCoord());
-
-        boxes.Reset();
         for (int32 index = 0; index < depths.GetCellCount(); ++index)
         {
-            const double depth = depths.GetAt(index);
+            const float depth = depths.GetAt(index);
             if (depth < MinVisibleDepth)
             {
                 continue;
@@ -64,18 +92,22 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
                 groundHeights.GetAt(index) + depth / 2.0,
             };
             const FVector scale(horizontalScale, horizontalScale, FudoConversion::FromFudoLength(depth) / cubeSize);
-            boxes.Emplace(FQuat::Identity, FudoConversion::FromFudo(center), scale);
+            boxesByBand[static_cast<size_t>(FindDepthBand(depth))].Emplace(FQuat::Identity, FudoConversion::FromFudo(center), scale);
         }
+    }
 
-        TObjectPtr<UInstancedStaticMeshComponent>& component = ChunkComponents[chunkIndex];
+    for (int32 band = 0; band < static_cast<int32>(DepthBands.size()); ++band)
+    {
+        const TArray<FTransform>& boxes = boxesByBand[static_cast<size_t>(band)];
+        TObjectPtr<UInstancedStaticMeshComponent>& component = BandComponents[band];
         if (component == nullptr)
         {
-            // A chunk gets its component with its first water
+            // A band gets its component with its first water
             if (boxes.IsEmpty())
             {
                 continue;
             }
-            component = CreateCubes(GetMaterialInstance());
+            component = CreateCubes(GetMaterialInstance(band));
             component->SetCastShadow(false);
         }
         component->ClearInstances();
@@ -83,12 +115,13 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
     }
 }
 
-UMaterialInstanceDynamic* AFudoDebugWaterView::GetMaterialInstance()
+UMaterialInstanceDynamic* AFudoDebugWaterView::GetMaterialInstance(int32 band)
 {
-    if (MaterialInstance == nullptr)
+    TObjectPtr<UMaterialInstanceDynamic>& instance = MaterialInstances[band];
+    if (instance == nullptr)
     {
-        MaterialInstance = UMaterialInstanceDynamic::Create(CubeMaterial, this);
-        MaterialInstance->SetVectorParameterValue(ColorParameterName, WaterColor);
+        instance = UMaterialInstanceDynamic::Create(CubeMaterial, this);
+        instance->SetVectorParameterValue(ColorParameterName, DepthBands[static_cast<size_t>(band)].Color);
     }
-    return MaterialInstance;
+    return instance;
 }

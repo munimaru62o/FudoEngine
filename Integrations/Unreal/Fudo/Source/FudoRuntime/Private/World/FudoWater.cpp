@@ -158,7 +158,7 @@ bool UFudoWater::FindSurface(const FVector& Location, FFudoWaterSurface& OutSurf
     }
     OutSurface.Level = FudoConversion::FromFudoLength(surface->Level);
     OutSurface.Depth = FudoConversion::FromFudoLength(surface->Depth);
-    OutSurface.Velocity = FVector(FudoConversion::FromFudoLength(surface->Velocity.X), FudoConversion::FromFudoLength(surface->Velocity.Y), 0.0);
+    OutSurface.Velocity = FudoConversion::FromFudoWaterVelocity(surface->Velocity);
     return true;
 }
 
@@ -280,12 +280,12 @@ void UFudoWater::UpdateSurfaceTexture()
             const float depth = depths.GetAt(index);
             // Added in double: on high ground, a small depth added in float would be rounded away
             const double level = static_cast<double>(groundHeights.GetAt(index)) + static_cast<double>(depth);
-            const fudo::sim::WaterVelocity& velocity = velocities[index];
+            const FVector velocity = FudoConversion::FromFudoWaterVelocity(velocities[index]);
             pixels[(column.Y - FirstColumn.Y) * width + (column.X - FirstColumn.X)] =
                 FLinearColor(static_cast<float>(FudoConversion::FromFudoLength(level)),
                     static_cast<float>(FudoConversion::FromFudoLength(depth)),
-                    static_cast<float>(FudoConversion::FromFudoLength(velocity.X)),
-                    static_cast<float>(FudoConversion::FromFudoLength(velocity.Y)));
+                    static_cast<float>(velocity.X),
+                    static_cast<float>(velocity.Y));
         }
     }
 

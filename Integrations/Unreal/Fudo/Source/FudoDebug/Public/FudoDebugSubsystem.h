@@ -18,13 +18,14 @@ class AFudoDebugView;
  * | Console variable | What it shows |
  * |---|---|
  * | Fudo.Debug.ShowTerrain | Every filled cell as a cube, colored by material |
- * | Fudo.Debug.ShowWater | The water on each column as a blue box |
+ * | Fudo.Debug.ShowWater | The water on each column as a box colored by depth, orange where it is too thin for a floating thing to float on |
+ * | Fudo.Debug.ShowWaterFlow | The flow of the water on each column as an arrow of lines just above the water level, colored by speed |
  * | Fudo.Debug.ShowWind | The wind in each cell as an arrow of lines that points where the air goes, colored by speed |
  *
  * Each part has its own view (an AFudoDebugView), which is spawned when its variable is turned on and destroyed when it is turned off.
  * The views are updated after every frame in which the Fudo world stepped.
  *
- * Usage (in the console, or from code and Blueprints with SetShowTerrain, SetShowWater and SetShowWind):
+ * Usage (in the console, or from code and Blueprints with SetShowTerrain, SetShowWater, SetShowWaterFlow and SetShowWind):
  * @code
  * Fudo.Debug.ShowWater 1
  * @endcode
@@ -48,6 +49,10 @@ class FUDODEBUG_API UFudoDebugSubsystem : public UTickableWorldSubsystem
     /** Shows or hides the water in every world with Fudo.Debug.ShowWater, in the same way as SetShowTerrain. */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Debug")
     static void SetShowWater(bool bShow);
+
+    /** Shows or hides the flow of the water in every world with Fudo.Debug.ShowWaterFlow, in the same way as SetShowTerrain. */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Debug")
+    static void SetShowWaterFlow(bool bShow);
 
     /** Shows or hides the wind in every world with Fudo.Debug.ShowWind, in the same way as SetShowTerrain. */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Debug")
@@ -75,6 +80,9 @@ class FUDODEBUG_API UFudoDebugSubsystem : public UTickableWorldSubsystem
 
     UPROPERTY()
     TObjectPtr<AFudoDebugView> WaterView;
+
+    UPROPERTY()
+    TObjectPtr<AFudoDebugView> WaterFlowView;
 
     UPROPERTY()
     TObjectPtr<AFudoDebugView> WindView;
