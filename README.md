@@ -7,8 +7,13 @@ or rain wears down the terrain until a river changes its course.
 
 The name is the Japanese word *fūdo* (風土), the climate and land of a place, written with the characters for wind and earth.
 
+https://github.com/user-attachments/assets/71e9f6d7-0292-4c00-9a93-dab9349f017a
+
+*Leaves float down a river that Fudo computes on terrain captured from ordinary meshes in Unreal Engine.
+Fudo gives the water and the wind to Niagara, and Unreal Engine draws everything.*
+
 > **Status: early development.** This is a personal project for learning and for working out the design.
-> Terrain and surface water work so far, in the core and in the Unreal plugin.
+> Terrain, surface water and wind work so far, in the core and in the Unreal plugin, and reach Niagara particles.
 > The API changes without notice, and there are no releases.
 
 ## What it is
@@ -26,8 +31,9 @@ The only drawing Fudo has itself is a set of debug views.
 - Edits queued as commands (one cell or a box of cells) and applied at fixed time steps
 - Tracking of changed chunks, so a reader updates only what changed
 - Picking cells along a line segment
-- Water that flows on the surface, and follows the terrain as it is dug or built up
-- Wind in a 3D grid that keeps the air even, with an ambient wind that blows in from the edges, and the terrain blocking it
+- Water that flows on the surface, and follows the terrain as it is dug or built up, with sources and drains that stay until removed
+- Wind in a 3D grid that keeps the air even, with an ambient wind that blows in from the edges,
+  the terrain blocking it face by face (so a thin wall stops it), and forces that pull it toward a velocity in a box
 - Unreal: capturing the collision of landscapes and static meshes into the terrain, so water flows along an ordinary level.
   The highest cell of each column is filled as high as the surface, so slopes do not become steps of whole cells
 - Unreal: baking that terrain in the editor, so the game does not capture the level when it starts
@@ -36,20 +42,21 @@ The only drawing Fudo has itself is a set of debug views.
   and shader functions that read it in a Custom node (`/Plugin/Fudo/FudoWater.ush`)
 - Unreal: a component that makes a physics body float on the water and be carried by its flow (`UFudoBuoyancyComponent`)
 - Unreal: wind in an area placed in the level (`AFudoWindArea`), read at any location from C++ and Blueprint (`UFudoWind`)
-- Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes and the wind as arrows
+- Unreal: the water and the wind for Niagara systems, as user parameters (`UFudoNiagaraParametersComponent`), for example for leaves carried by the river and blown by the wind
+- Unreal: a world subsystem usable from C++ and Blueprint, and debug views that show the cells and the water as boxes colored by depth, and the flow of the water and the wind as arrows
 - Unreal: the time of each part of a step, in `stat Fudo` and in Unreal Insights
 
 ## Planned
 
-1. Handing the water and the wind to Niagara, e.g. for leaves blown by the wind
-2. Heat, updrafts and fire
-3. Rain and erosion
+1. Heat, updrafts and fire
+2. Rain and erosion
 
 ## Documentation
 
 | Topic | For users | How it works |
 |---|---|---|
 | Water | [Using the water](docs/water/Usage.md) | [How the water works](docs/water/HowItWorks.md) |
+| Debug views | [Seeing the terrain, the water and the wind](docs/debug/Usage.md) | |
 | Profiling | [Measuring where the time goes](docs/profiling/Usage.md) | |
 
 ## Layout

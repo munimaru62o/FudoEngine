@@ -3,6 +3,10 @@
 This page shows how to use the water of Fudo in Unreal Engine: what to place in a level, the settings, and how to read, draw and float things on the water.
 To see how the water is calculated, read [How the water works](HowItWorks.md).
 
+https://github.com/user-attachments/assets/819a14e4-10ea-45b6-975c-7619a72d8961
+
+*The dam of a pool opens, and the water carries floating boxes and a log out with it. The pool, the walls and the rocks are ordinary meshes.*
+
 - [What you get](#what-you-get)
 - [Quick start](#quick-start)
 - [Settings](#settings)
@@ -48,7 +52,7 @@ flowchart LR
 | 2. Water area | Place an `AFudoWaterArea` and scale its box over the place where water can be. The bottom of the box is the lowest ground. |
 | 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. |
 | 4. Water | Add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |
-| 5. Look at it | Turn on the debug views (console: `Fudo.Debug.ShowWater 1` for the water colored by depth, orange where it is too thin for floating things, and `Fudo.Debug.ShowWaterFlow 1` for arrows of its flow), or draw it with your own material (see [Drawing the water](#drawing-the-water)). |
+| 5. Look at it | Turn on the debug views (console: `Fudo.Debug.ShowWater 1` for the water colored by depth, orange where it is too thin for floating things, and `Fudo.Debug.ShowWaterFlow 1` for arrows of its flow. See [Debug views](../debug/Usage.md)), or draw it with your own material (see [Drawing the water](#drawing-the-water)). |
 | 6. Float things | Add a `UFudoBuoyancyComponent` to an actor whose root simulates physics (see [Floating objects](#floating-objects)). |
 
 Floating bodies collide with the level through Chaos, not with Fudo terrain, so keep the real collision of the level (for example, a pool needs walls with collision, not only Fudo terrain).
@@ -249,6 +253,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | `L_FudoWater` | A pool and a dam built from Fudo terrain. The dam opens after a few seconds and the water flows downhill. |
 | `L_FudoCapture` | Water flowing along an ordinary level captured into the terrain, with the capture baked in the editor. |
 | `L_FudoBuoyancy` | Logs and boxes floating in a pool and carried through a dam. The pool, walls and rocks are meshes with collision. |
+| `L_FudoNiagara` | A river fed by a source, winding between rocks to a drain, with Niagara leaves floating down it. |
 
 In play, the left mouse button digs, the right one places a material, and F adds water where the camera looks.
 
