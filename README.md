@@ -7,7 +7,7 @@ or rain wears down the terrain until a river changes its course.
 
 The name is the Japanese word *fūdo* (風土), the climate and land of a place, written with the characters for wind and earth.
 
-https://github.com/user-attachments/assets/67c5d201-3dd5-4816-b149-5acf6c4ae75d
+https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 
 *A dam opens, and the water carries floating boxes and a log out of the pool.
 The pool, the walls and the rocks are ordinary meshes in Unreal Engine, turned into Fudo terrain.
@@ -44,7 +44,7 @@ The plugin needs the core's sources inside its folder, so it does not build stra
 [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) is an Unreal Engine 5.9 project with a script that puts the two together.
 It is the easiest way to try Fudo. Only Windows (Win64) is supported for now.
 
-https://github.com/user-attachments/assets/4ebb5d52-46a6-48b3-a200-6a4193331c4d
+https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
 *The default level of the sample: leaves float down a river that winds between rocks, read from Fudo by a Niagara system.*
 
