@@ -9,6 +9,7 @@
 
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/GridOverlap.h"
 
 namespace fudo::world::rules
@@ -104,15 +105,9 @@ void WaterGroundUpdater::CalculateGroundHeights(
         // Create checked that the cells of the area fit in int32_t
         const core::ColumnBox cells = core::GetCellsInColumn(WaterSpace, column, TerrainSpace);
         double highest = static_cast<double>(Area.FloorHeight);
-        // int64_t, since the last cell can be the largest int32_t
-        for (int64_t y = cells.Min.Y; y <= cells.Max.Y; ++y)
-        {
-            for (int64_t x = cells.Min.X; x <= cells.Max.X; ++x)
-            {
-                const core::ColumnCoord cellColumn{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
-                highest = std::max(highest, terrainModule.FindGroundHeight(cellColumn, materials).value_or(highest));
-            }
-        }
+        core::ForEachColumnInBox(cells, [&](const core::ColumnCoord& cellColumn) {
+            highest = std::max(highest, terrainModule.FindGroundHeight(cellColumn, materials).value_or(highest));
+        });
         // The terrain can be higher than the water accepts
         GroundHeights[i] = static_cast<float>(std::min(highest, static_cast<double>(sim::MaxGroundHeight)));
     }

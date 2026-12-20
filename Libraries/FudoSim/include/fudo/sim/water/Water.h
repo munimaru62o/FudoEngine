@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 
@@ -25,7 +26,7 @@ namespace fudo::sim
 /** The ground heights are from -MaxGroundHeight to MaxGroundHeight (m). */
 inline constexpr float MaxGroundHeight = 1.0e6f;
 
-/** The most water that one AddWaterCommand can add, as a depth on its column (m). */
+/** The most water that one AddWaterCommand, or a source in one step, can add, as a depth on a column (m). */
 inline constexpr float MaxAddedDepth = 1.0e6f;
 
 /**
@@ -124,7 +125,8 @@ struct WaterDesc
  * - Each column has one ground height and one body of water on it,
  *   so there is no water under a ceiling (tunnels, caves) and none in the air (waterfalls).
  * - The water does not know the terrain. Whoever owns both gives it the ground heights.
- * - Water is added with Enqueue, and the next Step applies it.
+ * - Water is changed with Enqueue, and the next Step applies it: added once (AddWaterCommand),
+ *   or at every step by sources and drains placed until they are removed (e.g. a spring, and the foot of a river).
  *
  * Usage:
  * @code
@@ -135,6 +137,7 @@ struct WaterDesc
  * water->CreateChunk(ColumnChunkCoord{ 0, 0 }, ground);
  *
  * water->Enqueue(AddWaterCommand{ pos, 2.0f });
+ * water->Enqueue(SetWaterSourceCommand{ 1, sourceMin, sourceMax, 0.5f });   // 0.5 m^3/s until it is removed
  * water->Step();
  * const float depth = water->GetDepth(column);
  * @endcode
@@ -145,6 +148,28 @@ class Water
 {
   private:
     using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
+
+    /**
+     * @struct PlacedSource
+     * @brief A source placed with SetWaterSourceCommand.
+     */
+    struct PlacedSource
+    {
+        /** Never empty, and every column is in a chunk. */
+        core::ColumnBox Columns;
+        /** The depth added to each column at each step (m). */
+        float StepDepth;
+    };
+
+    /**
+     * @struct PlacedDrain
+     * @brief A drain placed with SetWaterDrainCommand.
+     */
+    struct PlacedDrain
+    {
+        /** Never empty, and every column is in a chunk. */
+        core::ColumnBox Columns;
+    };
 
   public:
     /** Fails if desc and gravity fail Validate. */
@@ -190,14 +215,22 @@ class Water
     // --- Changing the water ---
 
     /**
-     * Queues water to add. It changes nothing until the next Step.
+     * Queues a command. It changes nothing until the next Step.
      *
-     * Fails (and queues nothing) with ErrorCode::OutOfRange if the position is not in a chunk of the water,
-     * or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedDepth on the column.
+     * Fails (and queues nothing):
+     * - AddWaterCommand: with ErrorCode::OutOfRange if the position is not in a chunk of the water,
+     *   or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedDepth on the column.
+     * - SetWaterSourceCommand and SetWaterDrainCommand: with ErrorCode::OutOfRange if a column of the box is in no chunk of the water,
+     *   or ErrorCode::InvalidArgument if the box has no column center inside,
+     *   or for a source if the volume per second is not more than 0 or one step of it is deeper than MaxAddedDepth on its columns.
+     * - The commands that remove never fail.
      */
-    [[nodiscard]] core::ValidationResult Enqueue(const AddWaterCommand& command);
+    [[nodiscard]] core::ValidationResult Enqueue(const WaterCommand& command);
 
-    /** Applies the queued commands, then advances the water by StepSeconds. */
+    /**
+     * Applies the queued commands, then the sources and the drains (in this order, so a drain wins where it overlaps a source),
+     * then advances the water by StepSeconds.
+     */
     void Step();
 
     /** Tells profiler where the time of each Step goes, from the next Step. Nothing is told by default. */
@@ -255,6 +288,19 @@ class Water
     FUDO_SIM_API void GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const;
 
   private:
+    // The checks of Enqueue for each command
+    [[nodiscard]] core::ValidationResult ValidateCommand(const AddWaterCommand& command) const;
+    [[nodiscard]] core::ValidationResult ValidateCommand(const SetWaterSourceCommand& command) const;
+    [[nodiscard]] core::ValidationResult ValidateCommand(const SetWaterDrainCommand& command) const;
+    [[nodiscard]] static core::ValidationResult ValidateCommand(const RemoveWaterSourceCommand&) { return core::MakeSuccess(); }
+    [[nodiscard]] static core::ValidationResult ValidateCommand(const RemoveWaterDrainCommand&) { return core::MakeSuccess(); }
+
+    /**
+     * The columns of the box of a source or a drain.
+     * Fails with ErrorCode::OutOfRange if a column of it is in no chunk, or ErrorCode::InvalidArgument if it has no column.
+     */
+    [[nodiscard]] core::Result<core::ColumnBox> FindColumns(const core::WorldPos& min, const core::WorldPos& max) const;
+
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
     [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;
 
@@ -265,6 +311,7 @@ class Water
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
 
     void ApplyCommands();
+    void ApplySourcesAndDrains();
     void UpdateFlows();
     void UpdateOutflowScales();
     void LimitFlows();
@@ -279,7 +326,13 @@ class Water
     /** The acceleration of gravity (m/s^2) given to Create. */
     double Gravity = 0.0;
 
-    core::CommandQueue<AddWaterCommand> Commands;
+    core::CommandQueue<WaterCommand> Commands;
+
+    /** By their Ids. Ordered, so they are applied in the same order whatever order they were placed in. */
+    std::map<uint32_t, PlacedSource> SourcesById;
+
+    /** By their Ids, ordered as well. */
+    std::map<uint32_t, PlacedDrain> DrainsById;
 
     // One value per column in each grid.
     // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.

@@ -22,16 +22,6 @@ namespace fudo::core
 // Both sizes are powers of two and the grids share their origin, so a column then covers whole cells.
 // Both spaces must have passed Validate().
 
-/**
- * @struct ColumnBox
- * @brief A rectangle of columns from Min to Max, with both ends included.
- */
-struct ColumnBox
-{
-    ColumnCoord Min;
-    ColumnCoord Max;
-};
-
 /** Whether the cells that a column covers have coordinates that fit in int32_t. */
 [[nodiscard]] inline bool IsColumnInCellRange(const ColumnSpace& columnSpace, const ColumnCoord& column, const GridSpace& gridSpace)
 {

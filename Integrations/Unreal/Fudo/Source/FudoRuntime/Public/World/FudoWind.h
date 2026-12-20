@@ -6,6 +6,8 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
+#include "World/FudoPlacementOwners.h"
+
 #include "fudo/world/World.h"
 
 #include "FudoWind.generated.h"
@@ -14,7 +16,7 @@ class UVolumeTexture;
 
 /**
  * @class UFudoWind
- * @brief The wind of a Fudo world: changes the ambient wind and reads the wind at a location.
+ * @brief The wind of a Fudo world: changes the ambient wind, places fans, and reads the wind at a location.
  *
  * Get it with UFudoWorldSubsystem::GetWind. A level has wind only if an AFudoWindArea is placed in it.
  * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
@@ -26,6 +28,8 @@ class UVolumeTexture;
  * {
  *     const FVector velocity = wind->FindVelocity(GetActorLocation());   // cm/s
  * }
+ * // A fan blowing along X at 500 cm/s, until this actor is destroyed
+ * wind->AddFan(this, fanBox, FVector(500.0, 0.0, 0.0));
  * @endcode
  */
 UCLASS(BlueprintType)
@@ -44,6 +48,25 @@ class FUDORUNTIME_API UFudoWind : public UObject
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Wind")
     bool EnqueueSetAmbientWind(const FVector& Velocity);
+
+    /**
+     * Places a fan that keeps the wind in Box (cm) at Velocity (cm/s), from when the wind is next calculated, e.g. a fan or a vent.
+     * Every face of the wind cells whose centers are inside Box holds Velocity along its axis, so the air around is drawn in on one side
+     * and blown out on the other. The wind cells are large (UFudoSettings::WindCellSize), so make Box at least one cell across.
+     * Where fans overlap, the one placed last wins.
+     * It stays until RemoveFan is called with its Id, or until Owner is destroyed (checked after each frame that advanced the world),
+     * so an actor that places it in BeginPlay does not have to remove it.
+     *
+     * Returns the Id of the fan (1 or more), or 0 and logs why if Owner is null or being destroyed,
+     * Box is not valid, a cell of it is outside the area of the wind or none is inside it,
+     * a component of Velocity is beyond 100000 cm/s (or not a number), or the game world has ended.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Wind")
+    int32 AddFan(UObject* Owner, const FBox& Box, const FVector& Velocity);
+
+    /** Removes a fan from when the wind is next calculated. Returns false and logs why if FanId is not a fan that is placed, or the game world has ended. */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Wind")
+    bool RemoveFan(int32 FanId);
 
     /** The ambient wind (cm/s), as the last calculation of the wind applied it. Zero after the game world has ended. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Wind")
@@ -94,7 +117,10 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /** Makes the functions do nothing from now on. Called before the world is destroyed. */
     void Disconnect();
 
-    /** Brings what this gives to the game up to date with the wind. Called after the steps of a frame, before OnStepped. */
+    /**
+     * Brings what this gives to the game up to date with the wind, and removes the fans whose owners are gone.
+     * Called after the steps of a frame, before OnStepped.
+     */
     void Update();
 
   private:
@@ -123,4 +149,7 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /** Null until GetVelocityTexture is called. Kept after the game world ends, with the last wind. */
     UPROPERTY()
     TObjectPtr<UVolumeTexture> VelocityTexture;
+
+    /** The owners of the fans, by the Ids given to the Fudo world. */
+    FFudoPlacementOwners FanOwners;
 };

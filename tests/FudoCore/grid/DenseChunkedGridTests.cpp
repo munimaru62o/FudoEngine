@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
 
+using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::DenseChunkedGrid;
@@ -165,6 +167,31 @@ TEST_CASE("TryGet returns nullptr for a cell in a chunk that does not exist", "[
     CHECK(grid.TryGet(CellCoord{ 7, 7, 7 }) != nullptr);
     CHECK(grid.TryGet(CellCoord{ 8, 0, 0 }) == nullptr);
     CHECK(grid.TryGet(CellCoord{ -1, 0, 0 }) == nullptr);
+}
+
+TEST_CASE("HasChunksOver tells whether every cell of a box is in a chunk", "[core][dense-chunked-grid]")
+{
+    DenseChunkedGrid<float> grid(WaterSpace);
+    grid.CreateChunk(ChunkCoord{ -1, 0, 0 }, 0.0f);
+    grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 0.0f);
+    grid.CreateChunk(ChunkCoord{ -1, 0, 1 }, 0.0f);
+    grid.CreateChunk(ChunkCoord{ 0, 0, 1 }, 0.0f);
+
+    CHECK(grid.HasChunksOver(CellBox{ CellCoord{ -8, 0, 0 }, CellCoord{ 7, 7, 15 } }));
+    CHECK(grid.HasChunksOver(CellBox{ CellCoord{ 3, 3, 3 }, CellCoord{ 3, 3, 3 } }));
+    CHECK_FALSE(grid.HasChunksOver(CellBox{ CellCoord{ -9, 0, 0 }, CellCoord{ 7, 7, 15 } }));
+    CHECK_FALSE(grid.HasChunksOver(CellBox{ CellCoord{ -8, 0, 0 }, CellCoord{ 7, 8, 15 } }));
+    CHECK_FALSE(grid.HasChunksOver(CellBox{ CellCoord{ -8, 0, 0 }, CellCoord{ 7, 7, 16 } }));
+    CHECK(grid.HasChunksOver(fudo::core::EmptyCellBox));
+}
+
+TEST_CASE("HasChunksOver ends at the largest chunk coordinate", "[core][dense-chunked-grid]")
+{
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    DenseChunkedGrid<float> grid(WaterSpace);
+    const ChunkCoord last = fudo::core::CellToChunk(WaterSpace, CellCoord{ Highest, Highest, Highest });
+    grid.CreateChunk(last, 0.0f);
+    CHECK(grid.HasChunksOver(CellBox{ CellCoord{ Highest, Highest, Highest }, CellCoord{ Highest, Highest, Highest } }));
 }
 
 TEST_CASE("Chunks are visited in creation order", "[core][dense-chunked-grid]")

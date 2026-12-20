@@ -46,6 +46,7 @@ struct GridSpace
     /** The coordinates of this space, for templates that take a space (DenseChunkedGrid, ChunkView). */
     using CellCoordType = CellCoord;
     using ChunkCoordType = ChunkCoord;
+    using CellBoxType = CellBox;
 
     /** The size of one cell (m). A power of two. */
     double CellSize = 0.0;

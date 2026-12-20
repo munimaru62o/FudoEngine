@@ -1,6 +1,7 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
+#include <cstdint>
 #include <type_traits>
 #include <utility>
 
@@ -31,5 +32,18 @@ static_assert(!CanGetWith<ColumnGrid, CellCoord>);
 static_assert(!CanGetWith<ColumnGrid, ColumnChunkCoord>);
 static_assert(CanGetWith<DenseChunkedGrid<float>, CellCoord>);
 static_assert(!CanGetWith<DenseChunkedGrid<float>, ColumnCoord>);
+
+// A grid asks about the box type of its own space
+static_assert(std::is_same_v<ColumnGrid::CellBoxType, ColumnBox>);
+static_assert(std::is_same_v<DenseChunkedGrid<float>::CellBoxType, CellBox>);
+
+static_assert(GetColumnCount(ColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ 1, 2 } }) == 6);
+
+[[maybe_unused]] int64_t CountColumns(const ColumnBox& box)
+{
+    int64_t count = 0;
+    ForEachColumnInBox(box, [&](const ColumnCoord&) { ++count; });
+    return count;
+}
 } // namespace
 } // namespace fudo::core

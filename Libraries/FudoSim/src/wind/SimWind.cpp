@@ -11,12 +11,15 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <span>
 #include <utility>
+#include <variant>
 
 #include "WindMath.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/space/BoxChunks.h"
+#include "fudo/core/space/CellBox.h"
 
 namespace fudo::sim
 {
@@ -31,6 +34,12 @@ constexpr int32_t AxisCount = core::CellCoord::AxisCount;
 [[nodiscard]] bool IsInInt32Range(int64_t value)
 {
     return value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max();
+}
+
+/** The bit of Wind::FanFaces for the face toward + along an axis. */
+[[nodiscard]] constexpr std::uint8_t GetFanFaceBit(int32_t axis)
+{
+    return static_cast<std::uint8_t>(1u << axis);
 }
 
 /** Whether every component of a wind is within MaxWindSpeed. False for NaN. */
@@ -482,6 +491,7 @@ Wind::Wind(const WindDesc& desc)
     , OpenSharesY(desc.Space)
     , OpenSharesZ(desc.Space)
     , Interiors(desc.Space)
+    , FanFaces(desc.Space)
 {
 }
 
@@ -511,7 +521,10 @@ core::ValidationResult Wind::CreateChunk(const core::ChunkCoord& chunk)
     OpenSharesY.CreateChunk(chunk, 1.0f);
     OpenSharesZ.CreateChunk(chunk, 1.0f);
     Interiors.CreateChunk(chunk, std::uint8_t{ 0 });
+    FanFaces.CreateChunk(chunk, std::uint8_t{ 0 });
     HasNewChunks = true;
+    // A fan at the side of the new chunk may now hold a face of a cell in it
+    AreFanFacesStale = true;
     ++Revision;
     return core::MakeSuccess();
 }
@@ -585,20 +598,64 @@ core::ValidationResult Wind::SetObstacles(const core::CellBox& cells, std::span<
     return core::MakeSuccess();
 }
 
-core::ValidationResult Wind::Enqueue(const SetAmbientWindCommand& command)
+core::ValidationResult Wind::Enqueue(const WindCommand& command)
 {
-    if (!IsWithinMaxSpeed(command.Wind))
+    const auto validate = [this]<class T>(const T& typed) -> core::ValidationResult {
+        if constexpr (std::same_as<T, SetAmbientWindCommand>)
+        {
+            if (!IsWithinMaxSpeed(typed.Wind))
+            {
+                return core::MakeError(core::ErrorCode::InvalidArgument, "each component of SetAmbientWindCommand::Wind must be within MaxWindSpeed");
+            }
+        }
+        else if constexpr (std::same_as<T, SetWindFanCommand>)
+        {
+            if (!IsWithinMaxSpeed(typed.Wind))
+            {
+                return core::MakeError(core::ErrorCode::InvalidArgument, "each component of SetWindFanCommand::Wind must be within MaxWindSpeed");
+            }
+            if (const core::Result<core::CellBox> cells = FindCells(typed.Min, typed.Max); cells.HasError())
+            {
+                return core::Unexpected{ cells.GetError() };
+            }
+        }
+        else
+        {
+            static_assert(std::same_as<T, RemoveWindFanCommand>);
+        }
+        return core::MakeSuccess();
+    };
+    if (const core::ValidationResult valid = std::visit(validate, command); valid.HasError())
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "each component of SetAmbientWindCommand::Wind must be within MaxWindSpeed");
+        return valid;
     }
     Commands.Push(command);
     return core::MakeSuccess();
+}
+
+core::Result<core::CellBox> Wind::FindCells(const core::WorldPos& min, const core::WorldPos& max) const
+{
+    const core::Result<core::CellBox> cells = core::WorldBoxToCells(Desc.Space, min, max);
+    if (cells.HasError())
+    {
+        return cells;
+    }
+    if (core::IsEmpty(*cells))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the box has no cell center inside");
+    }
+    if (!VelocitiesX.HasChunksOver(*cells))
+    {
+        return core::MakeError(core::ErrorCode::OutOfRange, "a cell of the box is in no wind chunk");
+    }
+    return cells;
 }
 
 void Wind::Step()
 {
     UpdateInteriors();
     ApplyCommands();
+    UpdateFanFaces();
     {
         const core::ProfileScope scope(Profiler, "Fudo Wind Advect");
         Advect();
@@ -606,6 +663,7 @@ void Wind::Step()
     {
         const core::ProfileScope scope(Profiler, "Fudo Wind Divergences");
         SetFixedFaces();
+        SetFanVelocities();
         UpdateDivergences();
         UpdatePressureWeights();
     }
@@ -645,7 +703,69 @@ void Wind::UpdateInteriors()
 
 void Wind::ApplyCommands()
 {
-    Commands.ConsumeAll([this](const SetAmbientWindCommand& command) { AmbientWind = command.Wind; });
+    // Enqueue checked each command, and chunks are never removed, so the checks still hold
+    const auto apply = [this]<class T>(const T& command) {
+        if constexpr (std::same_as<T, SetAmbientWindCommand>)
+        {
+            AmbientWind = command.Wind;
+        }
+        else if constexpr (std::same_as<T, SetWindFanCommand>)
+        {
+            FansById.insert_or_assign(command.Id, PlacedFan{ *FindCells(command.Min, command.Max), command.Wind });
+            AreFanFacesStale = true;
+        }
+        else
+        {
+            static_assert(std::same_as<T, RemoveWindFanCommand>);
+            if (FansById.erase(command.Id) > 0)
+            {
+                AreFanFacesStale = true;
+            }
+        }
+    };
+    Commands.ConsumeAll([&apply](const WindCommand& command) { std::visit(apply, command); });
+}
+
+void Wind::UpdateFanFaces()
+{
+    if (!AreFanFacesStale)
+    {
+        return;
+    }
+    AreFanFacesStale = false;
+    for (int32_t i = 0; i < FanFaces.GetChunkCount(); ++i)
+    {
+        const std::span<std::uint8_t> faces = FanFaces.GetChunkData(i);
+        std::fill(faces.begin(), faces.end(), std::uint8_t{ 0 });
+    }
+    constexpr std::uint8_t AllFaces = GetFanFaceBit(0) | GetFanFaceBit(1) | GetFanFaceBit(2);
+    for (const auto& entry : FansById)
+    {
+        const core::CellBox& box = entry.second.Cells;
+        core::ForEachChunkInBox(Desc.Space, box, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+            const std::span<std::uint8_t> faces = FanFaces.FindChunkData(chunk);
+            const core::CellCoord origin = core::ChunkToCell(Desc.Space, chunk);
+            core::ForEachCellInBox(local, [&](const core::CellCoord& cellInChunk) {
+                // Every face of a cell of the box: its own faces toward +, and the faces toward - that the cells before it hold
+                faces[static_cast<std::size_t>(core::LocalToIndex(Desc.Space, cellInChunk))] |= AllFaces;
+                const core::CellCoord cell = origin + cellInChunk;
+                for (int32_t axis = 0; axis < AxisCount; ++axis)
+                {
+                    // The cells before the others are in the box, and already hold all of their faces
+                    if (cell[axis] != box.Min[axis] || !IsInInt32Range(int64_t{ cell[axis] } - 1))
+                    {
+                        continue;
+                    }
+                    core::CellCoord before = cell;
+                    --before[axis];
+                    if (std::uint8_t* beforeFaces = FanFaces.TryGet(before); beforeFaces != nullptr)
+                    {
+                        *beforeFaces |= GetFanFaceBit(axis);
+                    }
+                }
+            });
+        });
+    }
 }
 
 void Wind::Advect()
@@ -718,6 +838,44 @@ void Wind::SetFixedFaces()
     }
 }
 
+void Wind::SetFanVelocities()
+{
+    const std::array<FloatGrid*, AxisCount> velocities{ &VelocitiesX, &VelocitiesY, &VelocitiesZ };
+    const std::array<const FloatGrid*, AxisCount> openShares{ &OpenSharesX, &OpenSharesY, &OpenSharesZ };
+    // In the order of the Ids, so where fans overlap, the one with the larger Id wins
+    for (const auto& entry : FansById)
+    {
+        const PlacedFan& fan = entry.second;
+        core::ForEachChunkInBox(Desc.Space, fan.Cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+            const core::CellCoord origin = core::ChunkToCell(Desc.Space, chunk);
+            core::ForEachCellInBox(local, [&](const core::CellCoord& cellInChunk) {
+                const std::size_t index = static_cast<std::size_t>(core::LocalToIndex(Desc.Space, cellInChunk));
+                const core::CellCoord cell = origin + cellInChunk;
+                for (int32_t axis = 0; axis < AxisCount; ++axis)
+                {
+                    // A closed face stays closed (see SetFixedFaces)
+                    if (openShares[axis]->FindChunkData(chunk)[index] > 0.0f)
+                    {
+                        velocities[axis]->FindChunkData(chunk)[index] = fan.Wind[axis];
+                    }
+                    // The face toward - of the cells at the side of the box, held by the cell before it (see UpdateFanFaces)
+                    if (cell[axis] != fan.Cells.Min[axis] || !IsInInt32Range(int64_t{ cell[axis] } - 1))
+                    {
+                        continue;
+                    }
+                    core::CellCoord before = cell;
+                    --before[axis];
+                    const float* beforeOpenShare = openShares[axis]->TryGet(before);
+                    if (beforeOpenShare != nullptr && *beforeOpenShare > 0.0f)
+                    {
+                        *velocities[axis]->TryGet(before) = fan.Wind[axis];
+                    }
+                }
+            });
+        });
+    }
+}
+
 void Wind::UpdateDivergences()
 {
     const float cellSize = static_cast<float>(Desc.Space.CellSize);
@@ -757,6 +915,7 @@ void Wind::UpdatePressureWeights()
     {
         const core::ChunkCoord chunk = PressureWeights.GetChunkCoord(i);
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
+        const ChunkReader<std::uint8_t> fanFaces(FanFaces, chunk);
         const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
         const std::span<CellPressureWeights> weights = PressureWeights.GetChunkData(i);
         ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
@@ -764,15 +923,17 @@ void Wind::UpdatePressureWeights()
             if (interiors.Get(local) != 0)
             {
                 // An interior cell has a neighbor on every side.
-                // The faces that hold the ambient wind are left out, and closed faces add nothing
+                // The faces that hold the ambient wind or a fan are left out, and closed faces add nothing
                 for (int32_t axis = 0; axis < AxisCount; ++axis)
                 {
                     const float ambientWind = AmbientWind[axis];
-                    if (!wind::IsAmbientFace(*interiors.TryGetBefore(local, axis) != 0, true, ambientWind))
+                    const std::uint8_t bit = GetFanFaceBit(axis);
+                    if (!wind::IsAmbientFace(*interiors.TryGetBefore(local, axis) != 0, true, ambientWind)
+                        && (*fanFaces.TryGetBefore(local, axis) & bit) == 0)
                     {
                         cellWeights.Befores[axis] = openShares.ToBefore(local, axis);
                     }
-                    if (!wind::IsAmbientFace(true, *interiors.TryGetNext(local, axis) != 0, ambientWind))
+                    if (!wind::IsAmbientFace(true, *interiors.TryGetNext(local, axis) != 0, ambientWind) && (fanFaces.Get(local) & bit) == 0)
                     {
                         cellWeights.Nexts[axis] = openShares.ToNext(local, axis);
                     }
@@ -849,14 +1010,16 @@ void Wind::SubtractPressureGradients()
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
         const ChunkReader<float> pressures(Pressures, chunk);
         const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
+        const std::span<const std::uint8_t> fanFaces = FanFaces.GetChunkData(i);
         ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             const bool isInterior = interiors.Get(local) != 0;
             for (int32_t axis = 0; axis < AxisCount; ++axis)
             {
                 const float* nextPressure = pressures.TryGetNext(local, axis);
-                // The closed faces and the faces that hold the ambient wind are not changed (see SetFixedFaces)
+                // The closed faces and the faces that hold the ambient wind or a fan are not changed (see SetFixedFaces, SetFanVelocities)
                 if (nextPressure == nullptr
                     || openShares.ToNext(local, axis) <= 0.0f
+                    || (fanFaces[index] & GetFanFaceBit(axis)) != 0
                     || wind::IsAmbientFace(isInterior, *interiors.TryGetNext(local, axis) != 0, AmbientWind[axis]))
                 {
                     continue;

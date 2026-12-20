@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <span>
 
 #include "fudo/core/base/CommandQueue.h"
@@ -98,6 +99,7 @@ struct WindDesc
  *   The air flows through only that much of a face, and a face that is fully closed has no wind.
  *   A face at the edge of the wind with no cell before it is as open as the cell leaves it.
  * - The ambient wind is changed with Enqueue, and the next Step applies it.
+ *   Fans (SetWindFanCommand) keep the wind in a box at a velocity, from the next Step until they are removed.
  * - The readings (FindVelocity, GetVelocities) give the average velocity over each face: the velocity through its open part,
  *   times how open it is. So the wind weakens smoothly toward a face that is nearly closed, and is 0 on a face that is fully closed.
  *   They change only when GetRevision changes.
@@ -143,6 +145,17 @@ class Wind
     };
 
     using PressureWeightsGrid = core::DenseChunkedGrid<CellPressureWeights, core::GridSpace>;
+
+    /**
+     * @struct PlacedFan
+     * @brief A fan placed with SetWindFanCommand.
+     */
+    struct PlacedFan
+    {
+        /** Never empty, and every cell is in a chunk. */
+        core::CellBox Cells;
+        WindVelocity Wind;
+    };
 
   public:
     /** Fails if desc fails Validate. */
@@ -190,9 +203,15 @@ class Wind
 
     /**
      * Queues a command. It changes nothing until the next Step.
-     * Fails (and queues nothing) with ErrorCode::InvalidArgument if a component of the wind is not within MaxWindSpeed (including NaN).
+     *
+     * Fails (and queues nothing):
+     * - SetAmbientWindCommand and SetWindFanCommand: with ErrorCode::InvalidArgument if a component of the wind is not within MaxWindSpeed
+     *   (including NaN).
+     * - SetWindFanCommand: also with ErrorCode::OutOfRange if a cell of the box is in no chunk,
+     *   or ErrorCode::InvalidArgument if the box has no cell center inside.
+     * - RemoveWindFanCommand never fails.
      */
-    [[nodiscard]] core::ValidationResult Enqueue(const SetAmbientWindCommand& command);
+    [[nodiscard]] core::ValidationResult Enqueue(const WindCommand& command);
 
     /** Applies the queued commands, then advances the wind by StepSeconds. */
     void Step();
@@ -246,14 +265,22 @@ class Wind
     FUDO_SIM_API void GetVelocities(int32_t index, std::span<WindVelocity> velocities) const;
 
   private:
+    /**
+     * The cells of the box of a fan.
+     * Fails with ErrorCode::OutOfRange if a cell of it is in no chunk, or ErrorCode::InvalidArgument if it has no cell.
+     */
+    [[nodiscard]] core::Result<core::CellBox> FindCells(const core::WorldPos& min, const core::WorldPos& max) const;
+
     // The parts of a Step, in order. Each visits every cell,
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
     // (SolvePressures writes the pressures in place, but in two halves that read only each other, so it does not either.)
 
     void UpdateInteriors();
     void ApplyCommands();
+    void UpdateFanFaces();
     void Advect();
     void SetFixedFaces();
+    void SetFanVelocities();
     void UpdateDivergences();
     void UpdatePressureWeights();
     void SolvePressures();
@@ -268,10 +295,16 @@ class Wind
     /** The ambient wind that the edges hold, from the WindDesc or the last SetAmbientWindCommand applied. */
     WindVelocity AmbientWind;
 
-    core::CommandQueue<SetAmbientWindCommand> Commands;
+    core::CommandQueue<WindCommand> Commands;
+
+    /** By their Ids. Ordered, so where fans overlap, the one with the larger Id is applied last and wins. */
+    std::map<uint32_t, PlacedFan> FansById;
 
     /** Whether a chunk was created since the last Step, so Interiors has to be updated. */
     bool HasNewChunks = false;
+
+    /** Whether a fan or a chunk was added or removed since the last Step, so FanFaces has to be updated. */
+    bool AreFanFacesStale = false;
 
     /** See GetRevision. */
     uint64_t Revision = 0;
@@ -328,5 +361,11 @@ class Wind
      * A cell never goes back to the edge, since chunks are never removed.
      */
     FlagGrid Interiors;
+
+    /**
+     * Which faces of the cell a fan holds: bit 0, 1 and 2 for the faces toward +X, +Y and +Z.
+     * Updated at the next Step after a fan or a chunk is added or removed.
+     */
+    FlagGrid FanFaces;
 };
 } // namespace fudo::sim

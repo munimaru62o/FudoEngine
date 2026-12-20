@@ -64,6 +64,7 @@ class DenseChunkedGrid
     using ValueType = T;
     using CellCoordType = typename SpaceType::CellCoordType;
     using ChunkCoordType = typename SpaceType::ChunkCoordType;
+    using CellBoxType = typename SpaceType::CellBoxType;
 
   private:
     /**
@@ -108,6 +109,41 @@ class DenseChunkedGrid
     [[nodiscard]] int32_t GetChunkCount() const { return static_cast<int32_t>(Chunks.size()); }
 
     [[nodiscard]] bool HasChunk(const ChunkCoordType& chunk) const { return Lookup.contains(chunk); }
+
+    /**
+     * Whether every cell of the box is in a chunk of the grid. True for an empty box.
+     * Stops at the first chunk that is missing, so a huge box takes no longer than the chunks there are.
+     */
+    [[nodiscard]] bool HasChunksOver(const CellBoxType& cells) const
+    {
+        if (IsEmpty(cells))
+        {
+            return true;
+        }
+        const ChunkCoordType first = CellToChunk(Space, cells.Min);
+        const ChunkCoordType last = CellToChunk(Space, cells.Max);
+        // Counts through the chunks like an odometer, X first, so one loop serves both 2 and 3 axes.
+        // An axis is stepped only while it is below last, so no coordinate goes past the int32_t range.
+        ChunkCoordType chunk = first;
+        while (true)
+        {
+            if (!HasChunk(chunk))
+            {
+                return false;
+            }
+            int32_t axis = 0;
+            while (axis < ChunkCoordType::AxisCount && chunk[axis] == last[axis])
+            {
+                chunk[axis] = first[axis];
+                ++axis;
+            }
+            if (axis == ChunkCoordType::AxisCount)
+            {
+                return true;
+            }
+            ++chunk[axis];
+        }
+    }
 
     /**
      * Creates a chunk with every cell set to initialValue and returns its values (as FindChunkData does).

@@ -37,7 +37,9 @@ using fudo::sim::MaxWindCellSize;
 using fudo::sim::MaxWindSpeed;
 using fudo::sim::MinOpenShare;
 using fudo::sim::MinWindCellSize;
+using fudo::sim::RemoveWindFanCommand;
 using fudo::sim::SetAmbientWindCommand;
+using fudo::sim::SetWindFanCommand;
 using fudo::sim::Wind;
 using fudo::sim::WindDesc;
 using fudo::sim::WindObstacle;
@@ -568,4 +570,103 @@ TEST_CASE("A wall slows the wind behind it and speeds it up above, and a partly 
     CHECK(partlySolidBehind < openBehind);
     CHECK(partlySolidAbove > openAbove + Tolerance);
     CHECK(partlySolidAbove < solidAbove - Tolerance);
+}
+
+namespace
+{
+/** A fan over the cells from first to last of a wind with 1 m cells. */
+SetWindFanCommand MakeFan(uint32_t id, const CellCoord& first, const CellCoord& last, const WindVelocity& wind)
+{
+    return SetWindFanCommand{
+        id,
+        WorldPos{ static_cast<double>(first.X), static_cast<double>(first.Y), static_cast<double>(first.Z) },
+        WorldPos{ last.X + 1.0, last.Y + 1.0, last.Z + 1.0 },
+        wind,
+    };
+}
+
+void Steps(Wind& wind, int32_t count)
+{
+    for (int32_t i = 0; i < count; ++i)
+    {
+        wind.Step();
+    }
+}
+} // namespace
+
+TEST_CASE("Enqueue rejects a fan with a broken box or wind", "[sim][wind]")
+{
+    Wind wind = MakeWind(ValidDesc);
+    CreateRegion(wind);
+    const CellCoord inside{ 0, 0, 0 };
+    const WindVelocity calm{};
+
+    // The region ends at cell 11 along X
+    CHECK(wind.Enqueue(MakeFan(1, inside, CellCoord{ 12, 0, 0 }, calm)).GetError().Code == ErrorCode::OutOfRange);
+    CHECK(wind.Enqueue(SetWindFanCommand{ 1, WorldPos{ 0.1, 0.1, 0.1 }, WorldPos{ 0.4, 0.4, 0.4 }, calm }).GetError().Code
+        == ErrorCode::InvalidArgument);
+    const float speed = GENERATE(MaxWindSpeed * 2.0f, std::numeric_limits<float>::quiet_NaN());
+    CAPTURE(speed);
+    CHECK(wind.Enqueue(MakeFan(1, inside, inside, WindVelocity{ 0.0f, speed, 0.0f })).GetError().Code == ErrorCode::InvalidArgument);
+
+    CHECK(wind.Enqueue(RemoveWindFanCommand{ 7 }).IsSuccess());
+}
+
+TEST_CASE("A fan keeps its box at its wind, draws the air in before it and blows it out after it", "[sim][wind]")
+{
+    WindDesc desc = ValidDesc;
+    desc.PressureIterations = 60;
+    Wind wind = MakeWind(desc);
+    CreateRegion(wind);
+    constexpr float FanSpeed = 3.0f;
+    REQUIRE(wind.Enqueue(MakeFan(1, CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 1 }, WindVelocity{ FanSpeed, 0.0f, 0.0f })).IsSuccess());
+    Steps(wind, 30);
+
+    CheckVelocity(FindCellVelocity(wind, CellCoord{ 0, 1, 0 }), WindVelocity{ FanSpeed, 0.0f, 0.0f }, SpeedTolerance);
+    const float before = FindCellVelocity(wind, CellCoord{ -2, 0, 0 }).X;
+    const float after = FindCellVelocity(wind, CellCoord{ 3, 0, 0 }).X;
+    const float aside = FindCellVelocity(wind, CellCoord{ 0, -4, 0 }).X;
+    CAPTURE(before, after, aside);
+    CHECK(before > 0.1f);
+    CHECK(after > 0.1f);
+    // Far less wind beside the fan than in line with it
+    CHECK(std::abs(aside) < after);
+}
+
+TEST_CASE("A fan with the Id of one placed replaces it, and a removed fan holds no faces", "[sim][wind]")
+{
+    Wind wind = MakeWind(ValidDesc);
+    CreateRegion(wind);
+    const CellCoord cell{ 0, 0, 0 };
+    REQUIRE(wind.Enqueue(MakeFan(1, cell, cell, WindVelocity{ 3.0f, 0.0f, 0.0f })).IsSuccess());
+    REQUIRE(wind.Enqueue(MakeFan(1, cell, cell, WindVelocity{ 0.0f, -2.0f, 0.0f })).IsSuccess());
+    wind.Step();
+    CheckVelocity(FindCellVelocity(wind, cell), WindVelocity{ 0.0f, -2.0f, 0.0f }, SpeedTolerance);
+
+    // Placed and removed before the next Step, so it never blows
+    Wind removed = MakeWind(ValidDesc);
+    CreateRegion(removed);
+    REQUIRE(removed.Enqueue(MakeFan(1, cell, cell, WindVelocity{ 3.0f, 0.0f, 0.0f })).IsSuccess());
+    REQUIRE(removed.Enqueue(RemoveWindFanCommand{ 1 }).IsSuccess());
+    Steps(removed, 5);
+    CheckVelocity(FindCellVelocity(removed, cell), WindVelocity{}, SpeedTolerance);
+}
+
+TEST_CASE("Where fans overlap, the one with the larger Id wins, whatever order they were placed in", "[sim][wind]")
+{
+    const CellCoord shared{ 1, 0, 0 };
+    const auto run = [&](bool reversed) {
+        Wind wind = MakeWind(ValidDesc);
+        CreateRegion(wind);
+        const SetWindFanCommand lower = MakeFan(1, CellCoord{ 0, 0, 0 }, shared, WindVelocity{ 3.0f, 0.0f, 0.0f });
+        const SetWindFanCommand higher = MakeFan(2, shared, CellCoord{ 2, 0, 0 }, WindVelocity{ 0.0f, 0.0f, 2.0f });
+        REQUIRE(wind.Enqueue(reversed ? higher : lower).IsSuccess());
+        REQUIRE(wind.Enqueue(reversed ? lower : higher).IsSuccess());
+        Steps(wind, 10);
+        return std::pair{ FindCellVelocity(wind, shared), GetChunkVelocities(wind, ChunkCoord{ 0, 0, 0 }) };
+    };
+    const auto [sharedVelocity, chunkVelocities] = run(false);
+    CheckVelocity(sharedVelocity, WindVelocity{ 0.0f, 0.0f, 2.0f }, SpeedTolerance);
+    const auto [reversedSharedVelocity, reversedChunkVelocities] = run(true);
+    CHECK(chunkVelocities == reversedChunkVelocities);
 }

@@ -78,7 +78,7 @@ The world advances in fixed steps (for example 30 per second). In each step:
 
 ```mermaid
 flowchart LR
-    A["Terrain edits<br/>are applied"] --> B["Ground heights<br/>of the water are updated"] --> C["Water is added<br/>(queued commands)"] --> D["Water flows"]
+    A["Terrain edits<br/>are applied"] --> B["Ground heights<br/>of the water are updated"] --> C["Water is added<br/>(queued commands)"] --> S["Sources add water,<br/>drains empty columns"] --> D["Water flows"]
 ```
 
 The water flows in four stages. Each stage reads only what the stages before it wrote, so the result does not depend on the order in which the chunks are visited.
@@ -135,7 +135,8 @@ flowchart LR
     Area -. "no flow across the edge (a wall)" .- Outside
 ```
 
-- Water does not flow out of the area, as if there were a wall around it. So the total amount of water only changes when water is added.
+- Water does not flow out of the area, as if there were a wall around it. So the total amount of water only changes when water is added,
+  or when sources and drains add and remove it. A drain at the foot of a slope is how a river can keep flowing without filling the area.
 - The **floor** of the area is the ground where the terrain has nothing solid above it, for example where nothing was placed or everything was dug away.
 
 ## Ground from the terrain

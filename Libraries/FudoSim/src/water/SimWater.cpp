@@ -11,12 +11,15 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
+#include <variant>
 
 #include "WaterFlow.h"
 #include "WaterSurfaceBlend.h"
 #include "fudo/core/base/Assert.h"
+#include "fudo/core/space/ColumnSpace.h"
 
 namespace fudo::sim
 {
@@ -244,7 +247,17 @@ core::ValidationResult Water::ValidateGroundHeights(std::span<const float> groun
     return core::MakeSuccess();
 }
 
-core::ValidationResult Water::Enqueue(const AddWaterCommand& command)
+core::ValidationResult Water::Enqueue(const WaterCommand& command)
+{
+    if (const core::ValidationResult valid = std::visit([this](const auto& typed) { return ValidateCommand(typed); }, command); valid.HasError())
+    {
+        return valid;
+    }
+    Commands.Push(command);
+    return core::MakeSuccess();
+}
+
+core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) const
 {
     const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, command.Position);
     if (column.HasError())
@@ -261,13 +274,55 @@ core::ValidationResult Water::Enqueue(const AddWaterCommand& command)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not deeper than MaxAddedDepth");
     }
-    Commands.Push(command);
     return core::MakeSuccess();
+}
+
+core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& command) const
+{
+    const core::Result<core::ColumnBox> columns = FindColumns(command.Min, command.Max);
+    if (columns.HasError())
+    {
+        return core::Unexpected{ columns.GetError() };
+    }
+    const double stepDepth =
+        command.VolumePerSecond * Desc.StepSeconds / (static_cast<double>(core::GetColumnCount(*columns)) * core::GetCellArea(Desc.Space));
+    // Written so that NaN fails too
+    if (!(command.VolumePerSecond > 0.0f && stepDepth <= MaxAddedDepth))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument,
+            "SetWaterSourceCommand::VolumePerSecond must be more than 0, and one step of it not deeper than MaxAddedDepth");
+    }
+    return core::MakeSuccess();
+}
+
+core::ValidationResult Water::ValidateCommand(const SetWaterDrainCommand& command) const
+{
+    const core::Result<core::ColumnBox> columns = FindColumns(command.Min, command.Max);
+    return columns.HasError() ? core::ValidationResult{ core::Unexpected{ columns.GetError() } } : core::MakeSuccess();
+}
+
+core::Result<core::ColumnBox> Water::FindColumns(const core::WorldPos& min, const core::WorldPos& max) const
+{
+    const core::Result<core::ColumnBox> columns = core::WorldBoxToCells(Desc.Space, min, max);
+    if (columns.HasError())
+    {
+        return columns;
+    }
+    if (core::IsEmpty(*columns))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the box has no column center inside");
+    }
+    if (!Depths.HasChunksOver(*columns))
+    {
+        return core::MakeError(core::ErrorCode::OutOfRange, "a column of the box is in no water chunk");
+    }
+    return columns;
 }
 
 void Water::Step()
 {
     ApplyCommands();
+    ApplySourcesAndDrains();
     {
         const core::ProfileScope scope(Profiler, "Fudo Water Flows");
         UpdateFlows();
@@ -283,12 +338,54 @@ void Water::Step()
 void Water::ApplyCommands()
 {
     const double cellArea = core::GetCellArea(Desc.Space);
-    Commands.ConsumeAll([this, cellArea](const AddWaterCommand& command) {
-        // Enqueue checked that the chunk exists, and chunks are never removed
-        float* depth = Depths.TryGet(core::WorldToCell(Desc.Space, command.Position));
+    // Enqueue checked each command, and chunks are never removed, so the checks still hold
+    const auto apply = [this, cellArea]<class T>(const T& command) {
+        if constexpr (std::same_as<T, AddWaterCommand>)
+        {
+            float* depth = Depths.TryGet(core::WorldToCell(Desc.Space, command.Position));
+            FUDO_ASSERT_MSG(depth != nullptr, "the water chunk must exist");
+            *depth += static_cast<float>(command.Volume / cellArea);
+        }
+        else if constexpr (std::same_as<T, SetWaterSourceCommand>)
+        {
+            const core::ColumnBox columns = *FindColumns(command.Min, command.Max);
+            const double stepDepth = command.VolumePerSecond * Desc.StepSeconds / (static_cast<double>(core::GetColumnCount(columns)) * cellArea);
+            SourcesById.insert_or_assign(command.Id, PlacedSource{ columns, static_cast<float>(stepDepth) });
+        }
+        else if constexpr (std::same_as<T, RemoveWaterSourceCommand>)
+        {
+            SourcesById.erase(command.Id);
+        }
+        else if constexpr (std::same_as<T, SetWaterDrainCommand>)
+        {
+            DrainsById.insert_or_assign(command.Id, PlacedDrain{ *FindColumns(command.Min, command.Max) });
+        }
+        else
+        {
+            static_assert(std::same_as<T, RemoveWaterDrainCommand>);
+            DrainsById.erase(command.Id);
+        }
+    };
+    Commands.ConsumeAll([&apply](const WaterCommand& command) { std::visit(apply, command); });
+}
+
+void Water::ApplySourcesAndDrains()
+{
+    // Enqueue checked that every column of each box is in a chunk
+    const auto getDepth = [this](const core::ColumnCoord& column) -> float& {
+        float* depth = Depths.TryGet(column);
         FUDO_ASSERT_MSG(depth != nullptr, "the water chunk must exist");
-        *depth += static_cast<float>(command.Volume / cellArea);
-    });
+        return *depth;
+    };
+    for (const auto& entry : SourcesById)
+    {
+        const PlacedSource& source = entry.second;
+        core::ForEachColumnInBox(source.Columns, [&](const core::ColumnCoord& column) { getDepth(column) += source.StepDepth; });
+    }
+    for (const auto& entry : DrainsById)
+    {
+        core::ForEachColumnInBox(entry.second.Columns, [&](const core::ColumnCoord& column) { getDepth(column) = 0.0f; });
+    }
 }
 
 void Water::UpdateFlows()

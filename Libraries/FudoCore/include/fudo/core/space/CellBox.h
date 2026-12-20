@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstdint>
+#include <functional>
 
 #include "fudo/core/space/Coord.h"
 
@@ -68,5 +70,26 @@ inline constexpr CellBox EmptyCellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ -1, -1, 
         count *= extent;
     }
     return false;
+}
+
+/**
+ * Calls fn(cell) for every cell of the box, along X first, then Y, then Z. Nothing is called for an empty box.
+ * A box can end at the largest cell coordinate.
+ */
+template <class Fn>
+    requires std::invocable<Fn&, const CellCoord&>
+void ForEachCellInBox(const CellBox& box, Fn&& fn)
+{
+    // int64_t, so the loops end at the largest coordinate too
+    for (int64_t z = box.Min.Z; z <= box.Max.Z; ++z)
+    {
+        for (int64_t y = box.Min.Y; y <= box.Max.Y; ++y)
+        {
+            for (int64_t x = box.Min.X; x <= box.Max.X; ++x)
+            {
+                std::invoke(fn, CellCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) });
+            }
+        }
+    }
 }
 } // namespace fudo::core
