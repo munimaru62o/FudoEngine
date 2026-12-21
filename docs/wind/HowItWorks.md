@@ -174,7 +174,8 @@ The pull comes before the air is kept even. So the force does not just set the w
 - The air around the box is drawn in on one side and blown out on the other, like a fan.
 - Where the air cannot flow freely (for example in a closed room), the wind in the box stays slower than the velocity.
 - Closed faces and the faces at the edge of the area are not changed by a force.
-- Where forces overlap, each pulls in turn, in the order of their Ids, so the result does not depend on the order in which they were placed.
+- Where forces overlap, each pulls in turn, in the order of their Ids, so the same forces give the same result every time.
+  In Unreal Engine, the Ids are given in the order the forces are placed, so placing them in another order can change the result.
 
 ## The wind at a position
 
@@ -183,8 +184,8 @@ If they took the wind of the cell they are in, it would jump when they cross fro
 
 | Reading | How it is blended |
 |---|---|
-| `FindVelocity` | Each component from the faces of its own axis around the position (trilinear), each face counted by how open it is. So the wind weakens smoothly toward a closed face, and is 0 on it. Zero in a cell that is completely solid. The ambient wind outside the area. |
-| Velocity texture | One texel per cell, with the wind at its center: the average of its two faces along each axis. The GPU blends the eight texels around the position, and clamps at the sides of the area. |
+| `FindVelocity` | Each component from the faces of its own axis around the position (trilinear), each face counted by how open it is. So the wind across a closed face weakens smoothly toward it, and is 0 on it, while the wind along it can still blow. Zero in a cell that is completely solid. The ambient wind outside the area. |
+| Velocity texture | One texel per cell, with the wind at its center: the average of its two faces along each axis, each counted by how open it is, as for `FindVelocity`. The GPU blends the eight texels around the position, and clamps at the sides of the area. |
 
 The two blend different points (faces or centers), so they can differ a little. Outside the area, the texture gives the cells at its nearest side,
 which are close to the ambient wind but not exactly it.

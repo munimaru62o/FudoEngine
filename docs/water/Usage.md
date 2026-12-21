@@ -113,6 +113,7 @@ if (water != nullptr && water->IsInArea(location))
 All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (from `UFudoWorldSubsystem::GetTerrain`): setting the material of cells, filling boxes, and picking cells along a line.
 
 The functions are safe to call at any time: after the game world ends, they do nothing and return the values they return on failure.
+The exception is the surface texture: once it is made, it is kept with the last water, and `GetSurfaceTexture` and `GetSurfaceBounds` still return it and its area.
 
 ### Sources and drains
 
