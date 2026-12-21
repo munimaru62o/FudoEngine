@@ -203,7 +203,7 @@ Particles (for example Niagara) are not handled by this component. See [Particle
 | `FudoWaterBoundsSize` | Vector 2D | The size of the area along X and Y (cm) |
 | `FudoWaterFullyWetDepth` | Float | The depth (cm) from which a column counts fully as wet near the shore |
 
-The same component gives the wind too, to systems that have `FudoWindVelocity`.
+The same component gives the wind too, to systems that have `FudoWindVelocity` (see [Particles (Niagara)](../wind/Usage.md#particles-niagara) of the wind).
 
 ### Reading the water
 

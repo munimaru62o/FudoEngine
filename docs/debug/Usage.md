@@ -37,6 +37,7 @@ Columns too thin to see get no arrow.
 
 `Fudo.Debug.ShowWind`: one arrow in each cell of the wind's grid, also in the air above the ground.
 The wind slows down and turns in front of the wall and behind the hill.
+To set up the wind, see [Using the wind](../wind/Usage.md).
 
 ### Colors of the arrows
 

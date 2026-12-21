@@ -220,7 +220,7 @@ Niagara などのパーティクルは、このコンポーネントでは扱い
 | `FudoWaterBoundsSize` | Vector 2D | X軸・Y軸方向の領域のサイズ（cm） |
 | `FudoWaterFullyWetDepth` | Float | 岸辺付近で、あるカラムを十分に濡れていると判定するための深さ（cm） |
 
-このコンポーネントは、`FudoWindVelocity` を持つSystemに対して風の情報も設定します。
+このコンポーネントは、`FudoWindVelocity` を持つSystemに対して風の情報も設定します（風の[パーティクル（Niagara）](../wind/Usage.ja.md#パーティクルniagara)を参照）。
 
 ### 水面情報の読み取り
 
