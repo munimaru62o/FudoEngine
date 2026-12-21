@@ -202,75 +202,9 @@ Niagara などのパーティクルは、このコンポーネントでは扱い
 
 ## パーティクル（Niagara）
 
-### セットアップ
-
-1. **GPU Emitterを使用してください。** データインターフェースがテクスチャを読み取れるのは、GPUシミュレーションの場合のみです。
-
-   また、以下のUV座標はワールド空間の位置を基準とするため、Local Spaceは無効にしておいてください（デフォルトでは無効です）。
-
-2. Niagaraコンポーネントを持つActorに、`UFudoNiagaraParametersComponent`（モジュール：`FudoNiagara`）を追加します。
-
-3. 以下のユーザーパラメータをNiagara Systemに追加します。ゲーム開始時に、このコンポーネントが `FudoWaterSurface` を持つ各Systemに対してパラメータを設定します。
-
-   その後、ActorにNiagaraコンポーネントを追加したり、使用するSystemを変更したりした場合は、`UpdateNiagaraComponents()` を呼び出してください。
-
-| ユーザーパラメータ | 型 | 値 |
-|---|---|---|
-| `FudoWaterSurface` | Texture | 水面テクスチャ（各チャンネルの詳細は[水の描画](#水の描画)を参照） |
-| `FudoWaterBoundsMin` | Position | XとYが最小となる領域の角の座標（cm）。Zは0 |
-| `FudoWaterBoundsSize` | Vector 2D | X軸・Y軸方向の領域のサイズ（cm） |
-| `FudoWaterFullyWetDepth` | Float | 岸辺付近で、あるカラムを十分に濡れていると判定するための深さ（cm） |
-
-このコンポーネントは、`FudoWindVelocity` を持つSystemに対して風の情報も設定します（風の[パーティクル（Niagara）](../wind/Usage.ja.md#パーティクルniagara)を参照）。
-
-### 水面情報の読み取り
-
-Texture Sampleデータインターフェースを使用し、以下のUV座標で `FudoWaterSurface` をサンプリングします。
-
-```text
-(Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize
-```
-
-水面情報を取得するだけであれば、これだけで十分です。  
-水面より下にあるパーティクルを押し上げたり、水の速度に合わせてパーティクルを移動させたりするエフェクトに利用できます。
-
-### 水面に浮かべる
-
-通常の1回のサンプリングでは、パーティクル周辺のカラムの情報をブレンドします。  
-しかし、岸辺付近では乾いた（水のない）カラムの地面もブレンド対象に含まれるため、その高さに配置したパーティクルが岸辺に沿って上昇してしまいます。
-
-水面上にパーティクルを留めるには、パーティクル周辺の4つのカラムを読み取り、`FudoWaterBlendOnSurface` を使ってブレンドしてください。
-
-この関数は、周囲に十分に濡れたカラム（水深が `FudoWaterFullyWetDepth` 以上）が存在する間は、乾いたカラムの地面を水面の高さに含めません。  
-そして、周囲のカラムが浅くなり、乾いていくにつれて、徐々に地面の高さをブレンドに戻します。
-
-Custom HLSLノードで、Virtual Include File Pathsに `/Plugin/Fudo/FudoWaterColumns.ush` を追加してください。
-
-```hlsl
-// Inputs: Surface (Texture Sample data interface), BoundsMin, BoundsSize, Location, FullyWetDepth. Output: Water (Vector 4)
-float2 columnCounts;
-Surface.GetTextureDimensions(0, columnCounts);
-const FFudoWaterColumnsAround around = FudoWaterGetColumnsAround((Location.xy - BoundsMin.xy) / BoundsSize, columnCounts);
-float4 first, next, above, diagonal;
-Surface.SampleTexture2D(around.FirstUV, 0, first);
-Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, next);
-Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, above);
-Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, diagonal);
-const FFudoWaterColumn column = FudoWaterBlendOnSurface(first, next, above, diagonal, around.Fraction, FullyWetDepth);
-Water = float4(column.Level, column.Depth, column.Velocity);
-```
-
-### 注意点・よくある問題
-
-| 症状 | 原因 | 対処方法 |
-|---|---|---|
-| パーティクルが水面情報を取得できない | エミッターがCPUで実行されている。データインターフェースはCPU上ではテクスチャを読み取れない | GPU Emitterを使用してください。 |
-| 別の場所の水面情報を取得してしまう | Local Spaceが有効になっており、位置がワールド空間の座標になっていない | Local Spaceを無効にするか、位置をあらかじめワールド空間に変換してください。 |
-| 水面に浮かべたパーティクルが岸辺に沿って上昇してしまう | 1回のサンプリングでは、乾いたカラムの地面の高さもブレンドされてしまう | `FudoWaterBlendOnSurface` を使用して、4つのカラムをブレンドしてください（[水面に浮かべる](#水面に浮かべる)を参照）。 |
-| Custom HLSLノードのコンパイルに失敗する | `FudoWater.ush` をインクルードしている。このファイルにはテクスチャを読み取る関数が含まれており、NiagaraはCPU向けにもノードをコンパイルするため | 代わりに `FudoWaterColumns.ush` をインクルードしてください。 |
-| ゲーム上ではパーティクルがほとんど動かないが、Niagaraエディタ上では正常に見える | `Solve Forces and Velocity` の後にSystemが `Particles.Velocity` または `Particles.Position` を設定している。最適化されたビルドでは、ソルバーが書き込んだ値が保持されないため | これらの値はソルバーより前に設定してください。また、Niagaraエディタ上で最適化されたビルドの挙動を確認するには、Performanceモードを有効にしてください。 |
-
-
+Niagaraのシステムは、`UFudoNiagaraParametersComponent`を使って、水面のテクスチャとその範囲として水の情報を読み取ります。  
+浮かべたパーティクルを岸辺付近でも水面に留めるには、周囲の4つのカラムを`FudoWaterBlendOnSurface`でブレンドします。  
+セットアップ方法、シェーダーのコード、注意点については、[Niagaraでの水と風の使い方](../niagara/Usage.ja.md)を参照してください。
 
 ## 単位と座標軸
 

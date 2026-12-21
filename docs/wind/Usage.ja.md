@@ -137,24 +137,8 @@ void AMyVent::BeginPlay()
 
 ## パーティクル（Niagara）
 
-`UFudoNiagaraParametersComponent`（モジュール：FudoNiagara）は、次のユーザーパラメータを持つ、そのアクターのNiagaraシステムに風の情報を渡します。
-
-| ユーザーパラメータ | 型 | 値 |
-|---|---|---|
-| `FudoWindVelocity` | Texture | 風のボリュームテクスチャです。各セルの中心におけるX、Y、Z方向の風速（cm/s）が、それぞれR、G、Bに格納されています。 |
-| `FudoWindBoundsMin` | Position | 領域の最小X、Y、Z座標にある角の位置です（cm）。 |
-| `FudoWindBoundsSize` | Vector | 領域のサイズです（cm）。 |
-
-GPU EmitterでVolume Texture SampleのData Interfaceを使用し、次のUVW座標から`FudoWindVelocity`をサンプリングしてください。
-
-```text
-(Particles.Position - FudoWindBoundsMin) / FudoWindBoundsSize
-```
-
-テクスチャはセルの中心の値をブレンドしますが、`FindVelocity`はセルの面の値をブレンドするため、両者の値はわずかに異なる場合があります。  
-領域外では、テクスチャは最も近い端にあるセルの値を返します。この値は環境風に近いものの、完全に同じではありません。
-
-コンポーネントの設定方法や、Niagaraでテクスチャを読み取る際の注意点は、水の場合と同じです。水の[パーティクル（Niagara）](../water/Usage.ja.md#パーティクルniagara)を参照してください。
+Niagaraのシステムは、`UFudoNiagaraParametersComponent`を使って、風のボリュームテクスチャとその範囲として風の情報を読み取ります。  
+セットアップ方法と注意点については、[Niagaraでの水と風の使い方](../niagara/Usage.ja.md)を参照してください。
 
 ## 単位と座標軸
 
