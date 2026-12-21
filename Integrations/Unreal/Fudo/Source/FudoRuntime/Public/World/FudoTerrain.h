@@ -51,19 +51,23 @@ class FUDORUNTIME_API UFudoTerrain : public UObject
 
   public:
     /**
-     * Queues an edit that sets the material of a cell. It is applied at the next step.
-     * Returns false and logs why if the material is not registered or the game world has ended (nothing is queued then).
+     * Queues an edit that sets the material of a cell, and how high it fills the cell. It is applied at the next step.
+     * Fill is how high the material reaches from the bottom of the cell, as a share of its height from 0 to 1,
+     * e.g. to make a gentle slope with a flat top in each cell. The empty material, or a Fill of 0, digs the cell.
+     * Returns false and logs why if the material is not registered, Fill is outside 0 to 1 (or not a number),
+     * or the game world has ended (nothing is queued then).
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Terrain")
-    bool EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId);
+    bool EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId, float Fill = 1.0f);
 
     /**
-     * Queues an edit that sets the material of every cell from Min to Max (both included). It is applied at the next step.
+     * Queues an edit that sets the material of every cell from Min to Max (both included), and how high it fills each of them
+     * (the same Fill for all, as in EnqueueSetMaterial). It is applied at the next step.
      * Returns false and logs why if Min is above Max on an axis, the box has more than MaxFillCells cells,
-     * the material is not registered, or the game world has ended (nothing is queued then).
+     * the material is not registered, Fill is outside 0 to 1 (or not a number), or the game world has ended (nothing is queued then).
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Terrain")
-    bool EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId);
+    bool EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId, float Fill = 1.0f);
 
     /** The material ID of a cell, as in the materials table. 0 (the empty material) if nothing was placed there. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")

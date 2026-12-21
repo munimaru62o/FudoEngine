@@ -9,6 +9,7 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/WaterVelocity.h"
 #include "fudo/sim/wind/WindVelocity.h"
+#include "fudo/terrain/TerrainCell.h"
 
 /**
  * Conversions between UE's values and the core's.
@@ -99,5 +100,22 @@ inline constexpr double CentimetersPerMeter = 100.0;
         return {};
     }
     return static_cast<fudo::core::MaterialId>(id);
+}
+
+/**
+ * The core's fill of a terrain cell (fudo::terrain::TerrainCell::Fill) for a UE one: how high the material reaches from the bottom
+ * of the cell, as a share of its height from 0 to 1. Unset if it is outside 0 to 1 (including NaN).
+ * UE keeps it as a share, so the steps of the core (1/255 of a cell) stay inside the plugin.
+ *
+ * @note It is rounded to the nearest step, but any share above 0 gives at least the smallest one (fudo::terrain::MakeFill).
+ */
+[[nodiscard]] inline TOptional<uint8_t> ToFudoFill(float fill)
+{
+    // Written so that NaN is outside too
+    if (!(fill >= 0.0f && fill <= 1.0f))
+    {
+        return {};
+    }
+    return fudo::terrain::MakeFill(fill);
 }
 } // namespace FudoConversion

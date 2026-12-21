@@ -110,7 +110,7 @@ if (water != nullptr && water->IsInArea(location))
 | `FindSurface(Location, OutSurface)` | The level, depth and velocity at a location, blended smoothly from the columns around it. False outside the area. |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | The water as a texture, and the area it covers (see [Drawing the water](#drawing-the-water)). |
 
-All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (from `UFudoWorldSubsystem::GetTerrain`): setting the material of cells, filling boxes, and picking cells along a line.
+All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (from `UFudoWorldSubsystem::GetTerrain`): setting the material of cells or boxes of cells, how high it fills them (for example to make a gentle slope), and picking cells along a line.
 
 The functions are safe to call at any time: after the game world ends, they do nothing and return the values they return on failure.
 The exception is the surface texture: once it is made, it is kept with the last water, and `GetSurfaceTexture` and `GetSurfaceBounds` still return it and its area.

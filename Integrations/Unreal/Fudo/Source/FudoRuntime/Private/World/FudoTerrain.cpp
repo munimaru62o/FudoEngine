@@ -13,7 +13,7 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/terrain/Terrain.h"
 
-bool UFudoTerrain::EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId)
+bool UFudoTerrain::EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId, float Fill)
 {
     const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
     if (!material.IsSet())
@@ -21,10 +21,16 @@ bool UFudoTerrain::EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId)
         UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
         return false;
     }
-    return Enqueue(TEXT("EnqueueSetMaterial"), fudo::terrain::SetMaterialCommand{ FudoConversion::ToFudoCell(Cell), *material });
+    const TOptional<uint8_t> fill = FudoConversion::ToFudoFill(Fill);
+    if (!fill.IsSet())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the fill %g is outside 0 to 1"), Fill);
+        return false;
+    }
+    return Enqueue(TEXT("EnqueueSetMaterial"), fudo::terrain::SetMaterialCommand{ FudoConversion::ToFudoCell(Cell), *material, *fill });
 }
 
-bool UFudoTerrain::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId)
+bool UFudoTerrain::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId, float Fill)
 {
     const fudo::core::CellBox box{ FudoConversion::ToFudoCell(Min), FudoConversion::ToFudoCell(Max) };
     if (fudo::core::HasMoreCellsThan(box, MaxFillCells))
@@ -44,7 +50,13 @@ bool UFudoTerrain::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, 
         UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
         return false;
     }
-    return Enqueue(TEXT("EnqueueFillBox"), fudo::terrain::FillBoxCommand{ box, *material });
+    const TOptional<uint8_t> fill = FudoConversion::ToFudoFill(Fill);
+    if (!fill.IsSet())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the fill %g is outside 0 to 1"), Fill);
+        return false;
+    }
+    return Enqueue(TEXT("EnqueueFillBox"), fudo::terrain::FillBoxCommand{ box, *material, *fill });
 }
 
 int32 UFudoTerrain::GetMaterialId(const FIntVector& Cell) const
