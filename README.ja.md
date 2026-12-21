@@ -2,79 +2,74 @@
 
 [English](README.md) | 日本語
 
-Fudo は、水・風・熱・地形などの自然現象を、共通のセル格子上で扱うリアルタイムシミュレーションエンジンです。
-目指しているのは、単純な仕組み同士が影響し合い、予想だにしない結果が生まれる世界です。
+Fudo は、水・風・熱・地形などの自然現象を共通のセルグリッド上で扱うリアルタイムシミュレーションエンジンです。  
+目指しているのは、シンプルなシステム同士が影響し合い、誰も予想しなかった結果を生み出す世界です。  
+たとえば、山火事が上昇気流を生み、風と火を巻き込んで向きを変えることや、  
+雨が地形を削り続けて川の流れが変わることなどです。
 
-たとえば、森林火災によって上昇気流が生まれ、風向きが変わることで火の広がり方も変化する。
-あるいは、雨が地形を削り、川の流れが変わる、といったことです。
-
-名前は、日本語の「風土」から取りました。その土地の気候や大地を表す言葉で、風と土の字で書きます。
+名前の由来は日本語の「**風土**（ふうど）」であり、風と土の文字が当てられた、その土地の気候や大地を表す言葉です。
 
 https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 
-*ダムが開き、水が浮いている箱や丸太をプールの外へ運び出します。
-プールや壁、岩は Unreal Engine の通常のメッシュで、Fudo の地形に取り込んでいます。
-水は事前に計算されたアニメーションではありません。
-Fudo が水の流れる先を計算しているため、ゲーム中に地形を掘ったり盛ったりすると、流れる向きも変わります。*
+*ダムが開くと、水が浮かぶ箱や丸太をプールから押し流します。  
+プールや壁、岩は Unreal Engine 上の通常のメッシュであり、Fudo の地形に変換されています。  
+水は事前計算されたアニメーションではなく、Fudo が流れを計算しているため、ゲーム実行中に地形を掘ったり盛ったりすると流れ方も変わります。*
 
-> **ステータス：開発初期段階です。**  
-> 現在、地形・地表の水・風がコアと Unreal Engine プラグインの両方で動作し、Niagara の粒子にも情報を渡せます。
-> 現時点でリリースは存在せず、API は予告なく変更されます。
+> **ステータス：初期開発段階。**  
+> 現在のところ、コアおよび Unreal Engine プラグインにおいて地形・表層水・風が動作し、Niagara パーティクルにも連携できます。  
+> まだリリース版はなく、API は予告なく変更されます。
 
-## Fudo とは
+## 概要
 
-Fudo は、世界の状態を計算してゲームに渡します。その状態をどのように描画するかは、ゲーム側に委ねられています。
-Fudo 自身が備えている描画機能は、デバッグ表示のみです。
+Fudo はワールドの状態を計算してゲーム側に渡します。その状態を描画するのはゲーム側の役割です。  
+Fudo 自身が持つ描画機能は、デバッグビューのみです。
 
-- **すべてを1つの格子で。** 地形・水・風は、原点を共有する格子上のセルとして扱われます。
-  そのため、それぞれが互いの状態を参照できます。水は地形の上を流れ、地形は風をさえぎります。
-- **状況に反応する。** 地形を掘る・盛る、ダムを開ける、水源を追加するといった変化が、ゲーム中のシミュレーション結果に反映されます。あらかじめフローマップに焼き込んでおく必要はありません。
-- **コア** は、ゲームエンジンに依存しない C++20 のコードで構成されています。CMake でビルドとテストを行います。
-- **Unreal Engine プラグイン** は、コアと Unreal Engine を接続します。単位や設定、レベルの取り込み、マテリアル、物理、Niagara、デバッグ表示などを受け持ちます。
+- **すべてに共通する 1 つのグリッド。** 地形・水・風は共通の原点を持つグリッド上のセルとして扱われるため、  
+  各要素が互いを参照できます（水が地形の上を流れ、地形が風を遮ります）。
+- **リアルタイムに反応する。** 掘削、建築、ダムの開放、ソースの追加などを行うと、ゲーム実行中でも結果が変化します。フローマップなどに事前ベイクされることはありません。
+- **コア** は特定のゲームエンジンに依存しない純粋な C++20 で記述されており、CMake でビルド・テストされます。
+- **Unreal Engine プラグイン** はコアを Unreal Engine に適合させます（単位、設定、レベルのキャプチャ、マテリアル、物理演算、Niagara、デバッグビューなど）。
 
-## 今できること
+## 現在の実装状況
 
 | | コア | Unreal Engine プラグイン |
 |---|---|---|
-| **地形** | 物質のセルをチャンク単位で管理。何かが配置された場所にだけチャンクを生成<br>セルを部分的に埋められるため、地面を小さな段差で表現できる<br>編集内容をコマンドとして蓄積し、一定の刻みで適用<br>線分に沿ってセルを選択 | ランドスケープやスタティックメッシュを地形に取り込む（`AFudoCaptureArea`）<br>エディタ上でベイクする（`AFudoBakedTerrain`）<br>DataTable で物質を定義 |
-| **水** | 地表を流れ、地形を掘ったり盛ったりすると、その変化に沿って流れ方も変わる<br>削除するまで継続する水源と排水口 | 水の範囲（`AFudoWaterArea`）。C++ と Blueprint から水の状態を読み書きする（`UFudoWater`）<br>マテリアル用のテクスチャ（`UFudoWaterParametersComponent`、`FudoWater.ush`）<br>物理オブジェクトを浮かせる（`UFudoBuoyancyComponent`） |
-| **風** | 空気の状態を均す3D格子と、環境風<br>地形が面ごとに風をさえぎるため、薄い壁でも風を止められる<br>指定した範囲内の風を、目標速度へ近づける力 | 風の範囲（`AFudoWindArea`）。C++ と Blueprint から風の状態を読み書きする（`UFudoWind`） |
-| **粒子** | | 水と風の情報を Niagara のシステムに渡す（`UFudoNiagaraParametersComponent`） |
-| **ツール** | 変更されたチャンクを追跡し、読み取り側が変更箇所だけを更新できる | 地形・水・水の流れ・風のデバッグ表示<br>ステップ内の各処理にかかった時間を `stat Fudo` と Unreal Insights で確認 |
+| **地形** | チャンク内のマテリアルセル（何かが配置された場所のみ生成）<br>セルの部分的な充填により、地面が細かい段差で上昇<br>固定ステップで適用されるコマンドとしての編集<br>線分に沿ったセルの取得（ピッキング） | ランドスケープとスタティックメッシュの地形へのキャプチャ（`AFudoCaptureArea`）<br>エディタでのベイク（`AFudoBakedTerrain`）<br>DataTable からのマテリアル定義 |
+| **水** | 表面を流れ、掘削や建築に応じて地形に追従<br>削除されるまで維持されるソースとドレイン | ウォーターエリア（`AFudoWaterArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWater`）<br>マテリアル用テクスチャ（`UFudoWaterParametersComponent`、`FudoWater.ush`）<br>浮力のある物理ボディ（`UFudoBuoyancyComponent`） |
+| **風** | 空気を均一に保つ 3D グリッドと環境風<br>地形によって面ごとに遮られるため、薄い壁でも止まる<br>ボックス内の速度へ引き寄せる力 | ウィンドエリア（`AFudoWindArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWind`） |
+| **パーティクル** | | Niagara システム向けの水と風のパラメータ連携（`UFudoNiagaraParametersComponent`） |
+| **ツール** | 変更されたチャンクの追跡により、リーダー（読み取り側）は変更分のみを更新 | 地形・水とその流れ・風のデバッグビュー<br>`stat Fudo` および Unreal Insights でのステップ内各処理の所要時間計測 |
 
 ## Unreal Engine で試す
 
-プラグインは、フォルダ内にコアのソースコードを必要とするため、このリポジトリ単体ではビルドできません。
-
-[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は、コアとプラグインを組み合わせるスクリプトを含む Unreal Engine 5.9 のプロジェクトです。
-
-Fudo を試すには、こちらが最も簡単です。現時点では Windows（Win64）のみ対応しています。
+プラグインは自身のフォルダ内にコアのソースコードを必要とするため、このリポジトリ単体からはそのままビルドできません。  
+[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は両者を組み合わせるスクリプトを備えた Unreal Engine 5.9 プロジェクトであり、Fudo を試す最も簡単な方法です。現在サポートされているのは Windows（Win64）のみです。
 
 https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
-*サンプルのデフォルトレベル：岩の間を曲がりながら流れる川を、葉が流れていきます。葉は Niagara のシステムで表現されており、Fudo から水の情報を取得しています。*
+*サンプルのデフォルトレベル：岩の間を蛇行する川を葉っぱが流れ落ちていきます（Niagara システムが Fudo から状態を読み取り）。*
 
 ## ドキュメント
 
-| 題材 | 使い方 | 仕組み |
+| トピック | 使い方 | 仕組み |
 |---|---|---|
 | 地形 | [地形の使い方](docs/terrain/Usage.ja.md) | |
 | 水 | [水の使い方](docs/water/Usage.ja.md) | [水の仕組み](docs/water/HowItWorks.ja.md) |
 | 風 | [風の使い方](docs/wind/Usage.ja.md) | [風の仕組み](docs/wind/HowItWorks.ja.md) |
-| Niagara | [Niagaraでの水と風の使い方](docs/niagara/Usage.ja.md) | |
-| デバッグ表示 | [地形、水、風を見る](docs/debug/Usage.ja.md) | |
-| プロファイリング | [時間がどこにかかっているかを測る](docs/profiling/Usage.ja.md) | |
+| Niagara | [Niagara での水と風の使い方](docs/niagara/Usage.ja.md) | |
+| デバッグビュー | [デバッグビュー](docs/debug/Usage.ja.md) | |
+| プロファイリング | [処理時間の計測](docs/profiling/Usage.ja.md) | |
 
 ## 今後の予定
 
 1. 熱・上昇気流・火
-2. 雨と侵食
+2. 雨と浸食
 
-## コアのビルド
+## コアのビルド方法
 
-CMake 3.25 以降、C++20 対応コンパイラ、Ninja（Windows）または Make（Linux）が必要です。Catch2 は構成時にダウンロードされます。
+CMake 3.25 以降、C++20 対応コンパイラ、および Ninja（Windows）または Make（Linux）が必要です。構成時に Catch2 がダウンロードされます。
 
-```bash
+```
 cmake --preset msvc-dev
 cmake --build --preset msvc-dev
 ctest --preset msvc-dev
@@ -83,28 +78,26 @@ ctest --preset msvc-dev
 | プリセット | 用途 |
 |---|---|
 | `msvc-dev` | Windows での開発 |
-| `msvc-ue-compat` | MSVC で Unreal Engine に近いコンパイラ設定を使用 |
-| `clang-ue-compat` | Linux の Clang で Unreal Engine に近いコンパイラ設定を使用 |
-| `clang-asan-ubsan` | Linux の Clang で AddressSanitizer と UndefinedBehaviorSanitizer を有効化 |
+| `msvc-ue-compat` | Unreal に近いコンパイラ設定での MSVC |
+| `clang-ue-compat` | Unreal に近いコンパイラ設定での Linux 上の Clang |
+| `clang-asan-ubsan` | アドレスサニタイザおよび未定義動作サニタイザを有効にした Linux 上の Clang |
 
-MSVC のプリセットは、Developer PowerShell から実行するか、Visual Studio でフォルダを開いて使用します。
+MSVC プリセットは Developer PowerShell から実行するか、Visual Studio でフォルダを開いて実行してください。
 
-## フォルダ構成
+## ディレクトリ構成
 
 | フォルダ | 内容 |
 |---|---|
-| `Libraries/FudoCore` | 座標、チャンク分割された格子、変更の追跡、コマンドキュー、物質 |
-| `Libraries/FudoSim` | シミュレーション：地表を流れる水と風 |
-| `Libraries/FudoTerrain` | 地形、その編集コマンド、バイト列による保存 |
-| `Libraries/FudoWorld` | ホスト側が利用する入口：各モジュールの生成、ステップ単位での更新、モジュール間の変更の受け渡し |
+| `Libraries/FudoCore` | 座標、チャンク分割グリッド、変更追跡、コマンドキュー、マテリアル |
+| `Libraries/FudoSim` | シミュレーション処理：表面を流れる水と風 |
+| `Libraries/FudoTerrain` | 地形、編集コマンド、バイト列としてのシリアライズ／保存 |
+| `Libraries/FudoWorld` | ホスト向けエントリポイント：モジュールの生成、ステップごとの進行、モジュール間の変更受け渡し |
 | `Integrations/Unreal/Fudo` | Unreal Engine プラグイン |
 | `tests` | コアのテスト（Catch2） |
-| `docs` | 各機能の使い方と仕組みを説明するドキュメント |
+| `docs` | ドキュメント：各機能の使い方と仕組み |
 
-依存関係は一方向で、下位のモジュールに向かいます。  
-`FudoWorld` は `FudoSim` と `FudoTerrain` を使用し、これらはすべて `FudoCore` を使用します。`FudoSim` と `FudoTerrain` は互いに依存していません。
+依存関係は一方向（下向き）のみです：`FudoWorld` は `FudoSim` と `FudoTerrain` を利用し、これらすべてが `FudoCore` を利用します。`FudoSim` と `FudoTerrain` は互いを意識しません。
 
 ## ライセンス
 
-[MIT](LICENSE)ライセンスの下で公開されています。  
-サードパーティソフトウェアについては [THIRD_PARTY_LICENSE](THIRD_PARTY_LICENSE) を参照してください。
+[MIT](LICENSE) ライセンスのもとで公開されています。サードパーティ製ソフトウェアについては [THIRD_PARTY_LICENSE](THIRD_PARTY_LICENSE) を参照してください。
