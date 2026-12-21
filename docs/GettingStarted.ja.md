@@ -55,6 +55,7 @@ if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 リリースの代わりに FudoEngine の最新コミットを使用する場合は、サンプルのスクリプトを使います。  
 FudoSampleUnreal から `Tools/sync_deps.py` と `fudo-deps.json` を自分のプロジェクトにコピーし、`python Tools/sync_deps.py` を実行してください。  
 FudoEngine から `Plugins/Fudo/` にプラグインを組み立て、コミットを `fudo-deps.lock.json` に固定します。  
+後で新しいコミットに更新するには、`python Tools/sync_deps.py --update` を実行してください。  
 コマンドの詳細はサンプルの README を参照してください。
 
 ## 設定とマテリアル
@@ -69,7 +70,8 @@ Fudo はプロジェクト設定 > Plugins > Fudo で設定します。
 2. 地形・水・風のセルサイズを設定します。  
    [地形](terrain/Usage.ja.md#設定)・[水](water/Usage.ja.md#設定)・[風](wind/Usage.ja.md#設定) の各設定を参照してください。
 
-設定が有効な場合、Fudo はゲームワールドと共に起動します。無効な場合は何も作成されず、その理由がログに出力されます。
+設定が有効な場合、Fudo はゲームワールドと共に起動します。  
+無効な設定がある場合は、その理由がログに出力され、Fudo 全体、またはその設定が対象とする部分（例：風）が起動しません。
 
 ## レベルに地形・水・風を配置する
 

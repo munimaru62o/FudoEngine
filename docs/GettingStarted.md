@@ -55,6 +55,7 @@ Blueprints need none of this: the Fudo nodes are under the `Fudo` category.
 To use the latest commit of FudoEngine instead of a release, use the script of the sample:
 copy `Tools/sync_deps.py` and `fudo-deps.json` from FudoSampleUnreal into your project, and run `python Tools/sync_deps.py`.
 It assembles the plugin from FudoEngine into `Plugins/Fudo/`, and pins the commit in `fudo-deps.lock.json`.
+To move to a newer commit later, run `python Tools/sync_deps.py --update`.
 See the README of the sample for its commands.
 
 ## Settings and materials
@@ -69,7 +70,8 @@ Its `MaterialsTable` points to the sample's table, so set it to yours afterwards
 2. Set the size of the cells of the terrain, the water and the wind.
    See the settings of the [terrain](terrain/Usage.md#settings), the [water](water/Usage.md#settings) and the [wind](wind/Usage.md#settings).
 
-Fudo starts with the game world when the settings are valid. If they are not, nothing is created and the reason is logged.
+Fudo starts with the game world when the settings are valid.
+When a setting is not valid, the reason is logged, and either Fudo or the part that the setting is for (for example the wind) does not start.
 
 ## Terrain, water and wind in your level
 
