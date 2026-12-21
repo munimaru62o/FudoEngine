@@ -43,7 +43,8 @@ Fudo 自身が持つ描画機能は、デバッグビューのみです。
 ## Unreal Engine で試す
 
 プラグインは自身のフォルダ内にコアのソースコードを必要とするため、このリポジトリ単体からはそのままビルドできません。  
-[Releases](https://github.com/munimaru62o/FudoEngine/releases) ページの zip には両者がまとめて入っているため、C++ プロジェクトの `Plugins` フォルダに展開して使えます。  
+[Releases](https://github.com/munimaru62o/FudoEngine/releases) ページのプラグインの zip（`Fudo-<バージョン>.zip`）には両者がまとめて入っているため、C++ プロジェクトの `Plugins` フォルダに展開して使えます。  
+GitHub がリリースごとに自動で付ける「Source code」はそのままプラグインとしては使えないので注意してください。  
 [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は Fudo の各機能を示すレベルを備えた Unreal Engine 5.9 プロジェクトであり、Fudo の動きを見る最も簡単な方法です。現在サポートされているのは Windows（Win64）のみです。  
 サンプルの試し方と、自分のプロジェクトへの Fudo の追加については、[セットアップガイド](docs/GettingStarted.ja.md) を参照してください。
 

@@ -43,7 +43,8 @@ The only drawing Fudo has itself is a set of debug views.
 ## Trying it in Unreal Engine
 
 The plugin needs the core's sources inside its folder, so it does not build straight from this repository.
-The zip on the [Releases](https://github.com/munimaru62o/FudoEngine/releases) page has the two put together: extract it into the `Plugins` folder of a C++ project.
+The plugin zip on the [Releases](https://github.com/munimaru62o/FudoEngine/releases) page, `Fudo-<version>.zip`, has the two put together: extract it into the `Plugins` folder of a C++ project.
+The "Source code" archives that GitHub adds to every release cannot be used as the plugin directly.
 [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) is an Unreal Engine 5.9 project with levels that show each part of Fudo.
 It is the easiest way to see what Fudo does. Only Windows (Win64) is supported for now.
 See [Getting started](docs/GettingStarted.md) for trying the sample and adding Fudo to a project of your own.

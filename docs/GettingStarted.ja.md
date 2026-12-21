@@ -32,7 +32,8 @@ F キーで見ている場所に水を追加します。サンプルの README �
 
 ## 自分のプロジェクトに Fudo を追加する
 
-1. FudoEngine の [Releases](https://github.com/munimaru62o/FudoEngine/releases) ページからプラグインの zip ファイルをダウンロードします。
+1. FudoEngine の [Releases](https://github.com/munimaru62o/FudoEngine/releases) ページから `Fudo-<バージョン>.zip` をダウンロードします。  
+   GitHub がリリースごとに自動で付ける「Source code」はそのままプラグインとしては使えないので注意してください。
 2. プロジェクトの `Plugins` フォルダに展開し、`Plugins/Fudo/Fudo.uplugin` となるように配置します。
 3. プロジェクトファイルを生成してビルドします。`Plugins` に配置するとプラグインは有効になり、使用している Niagara も有効になります。
 
