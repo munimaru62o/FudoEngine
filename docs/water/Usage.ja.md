@@ -118,7 +118,8 @@ if (water != nullptr && water->IsInArea(location))
 地形の編集には `UFudoTerrain` を使用します（`UFudoWorldSubsystem::GetTerrain` から取得）。  
 セルのマテリアル設定、ボックス領域の塗りつぶし、線に沿ったセルの選択などを行えます。
 
-これらの関数はいつ呼び出しても安全です。ゲームワールドが終了した後に呼び出された場合は何も行わず、失敗時に定義された戻り値を返します。
+これらの関数はいつ呼び出しても安全です。ゲームワールドが終了した後に呼び出された場合は何も行わず、失敗時に定義された戻り値を返します。  
+ただし、水面のテクスチャは例外です。一度作成されると最後の水の状態のまま保持され、`GetSurfaceTexture`と`GetSurfaceBounds`はそのテクスチャと範囲を返し続けます。
 
 ### 水源と排水口
 
@@ -220,7 +221,7 @@ Niagara などのパーティクルは、このコンポーネントでは扱い
 | `FudoWaterBoundsSize` | Vector 2D | X軸・Y軸方向の領域のサイズ（cm） |
 | `FudoWaterFullyWetDepth` | Float | 岸辺付近で、あるカラムを十分に濡れていると判定するための深さ（cm） |
 
-このコンポーネントは、`FudoWindVelocity` を持つSystemに対して風の情報も設定します。
+このコンポーネントは、`FudoWindVelocity` を持つSystemに対して風の情報も設定します（風の[パーティクル（Niagara）](../wind/Usage.ja.md#パーティクルniagara)を参照）。
 
 ### 水面情報の読み取り
 

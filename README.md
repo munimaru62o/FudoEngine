@@ -55,6 +55,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 | Topic | For users | How it works |
 |---|---|---|
 | Water | [Using the water](docs/water/Usage.md) | [How the water works](docs/water/HowItWorks.md) |
+| Wind | [Using the wind](docs/wind/Usage.md) | [How the wind works](docs/wind/HowItWorks.md) |
 | Debug views | [Seeing the terrain, the water and the wind](docs/debug/Usage.md) | |
 | Profiling | [Measuring where the time goes](docs/profiling/Usage.md) | |
 
