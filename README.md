@@ -45,6 +45,7 @@ The only drawing Fudo has itself is a set of debug views.
 The plugin needs the core's sources inside its folder, so it does not build straight from this repository.
 [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) is an Unreal Engine 5.9 project with a script that puts the two together.
 It is the easiest way to try Fudo. Only Windows (Win64) is supported for now.
+See [Getting started](docs/GettingStarted.md) for trying the sample and adding Fudo to a project of your own.
 
 https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
@@ -54,6 +55,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
 | Topic | For users | How it works |
 |---|---|---|
+| Start here | [Getting started](docs/GettingStarted.md) | |
 | Terrain | [Using the terrain](docs/terrain/Usage.md) | |
 | Water | [Using the water](docs/water/Usage.md) | [How the water works](docs/water/HowItWorks.md) |
 | Wind | [Using the wind](docs/wind/Usage.md) | [How the wind works](docs/wind/HowItWorks.md) |

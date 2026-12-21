@@ -24,9 +24,9 @@ https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 Fudo はワールドの状態を計算してゲーム側に渡します。その状態を描画するのはゲーム側の役割です。  
 Fudo 自身が持つ描画機能は、デバッグビューのみです。
 
-- **すべてに共通する 1 つのグリッド。** 地形・水・風は共通の原点を持つグリッド上のセルとして扱われるため、  
+- **すべてに共通する 1 つのグリッド：** 地形・水・風は共通の原点を持つグリッド上のセルとして扱われるため、  
   各要素が互いを参照できます（水が地形の上を流れ、地形が風を遮ります）。
-- **リアルタイムに反応する。** 掘削、建築、ダムの開放、ソースの追加などを行うと、ゲーム実行中でも結果が変化します。フローマップなどに事前ベイクされることはありません。
+- **リアルタイムに反応する：** 掘削、建築、ダムの開放、ソースの追加などを行うと、ゲーム実行中でも結果が変化します。フローマップなどに事前ベイクされることはありません。
 - **コア** は特定のゲームエンジンに依存しない純粋な C++20 で記述されており、CMake でビルド・テストされます。
 - **Unreal Engine プラグイン** はコアを Unreal Engine に適合させます（単位、設定、レベルのキャプチャ、マテリアル、物理演算、Niagara、デバッグビューなど）。
 
@@ -43,7 +43,8 @@ Fudo 自身が持つ描画機能は、デバッグビューのみです。
 ## Unreal Engine で試す
 
 プラグインは自身のフォルダ内にコアのソースコードを必要とするため、このリポジトリ単体からはそのままビルドできません。  
-[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は両者を組み合わせるスクリプトを備えた Unreal Engine 5.9 プロジェクトであり、Fudo を試す最も簡単な方法です。現在サポートされているのは Windows（Win64）のみです。
+[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は両者を組み合わせるスクリプトを備えた Unreal Engine 5.9 プロジェクトであり、Fudo を試す最も簡単な方法です。現在サポートされているのは Windows（Win64）のみです。  
+サンプルの試し方と、自分のプロジェクトへの Fudo の追加については、[セットアップガイド](docs/GettingStarted.ja.md) を参照してください。
 
 https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
@@ -53,6 +54,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
 | トピック | 使い方 | 仕組み |
 |---|---|---|
+| 最初に読む | [セットアップガイド](docs/GettingStarted.ja.md) | |
 | 地形 | [地形の使い方](docs/terrain/Usage.ja.md) | |
 | 水 | [水の使い方](docs/water/Usage.ja.md) | [水の仕組み](docs/water/HowItWorks.ja.md) |
 | 風 | [風の使い方](docs/wind/Usage.ja.md) | [風の仕組み](docs/wind/HowItWorks.ja.md) |
