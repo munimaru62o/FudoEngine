@@ -133,23 +133,8 @@ void AMyVent::BeginPlay()
 
 ## Particles (Niagara)
 
-`UFudoNiagaraParametersComponent` (module FudoNiagara) gives the wind to the Niagara systems of its actor that have these user parameters:
-
-| User parameter | Type | Value |
-|---|---|---|
-| `FudoWindVelocity` | Texture | The volume texture of the wind: R, G and B are the wind along X, Y and Z (cm/s) at the center of each cell |
-| `FudoWindBoundsMin` | Position | The corner of the area with the smallest X, Y and Z (cm) |
-| `FudoWindBoundsSize` | Vector | The size of the area (cm) |
-
-Sample `FudoWindVelocity` with a Volume Texture Sample data interface in a GPU emitter at this UVW:
-
-```
-(Particles.Position - FudoWindBoundsMin) / FudoWindBoundsSize
-```
-
-The texture blends the centers of the cells, while `FindVelocity` blends their faces, so the two can differ a little.
-Outside the area, the texture gives the cells at its nearest side, which are close to the ambient wind but not exactly it.
-The setup of the component, and the pitfalls of reading textures in Niagara, are the same as for the water (see [Particles (Niagara)](../water/Usage.md#particles-niagara) of the water).
+Niagara systems read the wind with `UFudoNiagaraParametersComponent`, as the velocity texture and the area it covers.
+See [Using the water and the wind in Niagara](../niagara/Usage.md) for the setup and the pitfalls.
 
 ## Units and axes
 
