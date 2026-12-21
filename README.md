@@ -17,7 +17,7 @@ The water is not a precomputed animation: Fudo computes where it flows, so it fl
 
 > **Status: early development.**
 > Terrain, surface water and wind work so far, in the core and in the Unreal plugin, and reach Niagara particles.
-> There are no releases yet, and the API changes without notice.
+> The first release, [0.1.0](https://github.com/munimaru62o/FudoEngine/releases/tag/v0.1.0), is for Unreal Engine 5.9 on Windows (Win64). The API still changes without notice between releases.
 
 ## What it is
 
@@ -43,8 +43,9 @@ The only drawing Fudo has itself is a set of debug views.
 ## Trying it in Unreal Engine
 
 The plugin needs the core's sources inside its folder, so it does not build straight from this repository.
-[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) is an Unreal Engine 5.9 project with a script that puts the two together.
-It is the easiest way to try Fudo. Only Windows (Win64) is supported for now.
+The zip on the [Releases](https://github.com/munimaru62o/FudoEngine/releases) page has the two put together: extract it into the `Plugins` folder of a C++ project.
+[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) is an Unreal Engine 5.9 project with levels that show each part of Fudo.
+It is the easiest way to see what Fudo does. Only Windows (Win64) is supported for now.
 See [Getting started](docs/GettingStarted.md) for trying the sample and adding Fudo to a project of your own.
 
 https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
