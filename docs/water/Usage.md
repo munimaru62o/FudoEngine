@@ -52,7 +52,7 @@ flowchart LR
 |---|---|
 | 1. Settings | Set the Fudo settings in Project Settings > Plugins > Fudo (see [Settings](#settings)), including a materials DataTable with at least the empty material (Id 0) and one solid material. |
 | 2. Water area | Place an `AFudoWaterArea` and scale its box over the place where water can be. The bottom of the box is the lowest ground. |
-| 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. |
+| 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. See [Using the terrain](../terrain/Usage.md). |
 | 4. Water | Add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |
 | 5. Look at it | Turn on the debug views (console: `Fudo.Debug.ShowWater 1` for the water colored by depth, orange where it is too thin for floating things, and `Fudo.Debug.ShowWaterFlow 1` for arrows of its flow. See [Debug views](../debug/Usage.md)), or draw it with your own material (see [Drawing the water](#drawing-the-water)). |
 | 6. Float things | Add a `UFudoBuoyancyComponent` to an actor whose root simulates physics (see [Floating objects](#floating-objects)). |
@@ -110,7 +110,7 @@ if (water != nullptr && water->IsInArea(location))
 | `FindSurface(Location, OutSurface)` | The level, depth and velocity at a location, blended smoothly from the columns around it. False outside the area. |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | The water as a texture, and the area it covers (see [Drawing the water](#drawing-the-water)). |
 
-All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (from `UFudoWorldSubsystem::GetTerrain`): setting the material of cells or boxes of cells, how high it fills them (for example to make a gentle slope), and picking cells along a line.
+All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (see [Reading and changing the terrain](../terrain/Usage.md#reading-and-changing-the-terrain)): digging into it or building it up changes where the water flows.
 
 The functions are safe to call at any time: after the game world ends, they do nothing and return the values they return on failure.
 The exception is the surface texture: once it is made, it is kept with the last water, and `GetSurfaceTexture` and `GetSurfaceBounds` still return it and its area.
@@ -224,7 +224,7 @@ In play, the left mouse button digs, the right one places a material, and F adds
 | No water at all (`GetWater` is null) | The level has no `AFudoWaterArea`, or the settings are invalid | Place a water area. Check the log for the settings error. |
 | Water added at a location does not appear | The location is outside the area, or the volume is not more than 0 | `EnqueueAdd` returns false and logs why. Check with `IsInArea`. |
 | A source or a drain is not placed | Its box reaches outside the area, or is thinner than a column | `AddSource` and `AddDrain` return 0 and log why. Keep the box inside the area and at least a column across. |
-| Water flows through the level as if it were not there | The level was not captured into the terrain | Cover it with `AFudoCaptureArea`s with a solid material. Meshes need simple collision, must not be movable, and must block WorldDynamic. |
+| Water flows through the level as if it were not there | The level was not captured into the terrain | Cover it with `AFudoCaptureArea`s with a solid material. Meshes need simple collision, must not be movable, and must block WorldDynamic (see [Capturing the level](../terrain/Usage.md#capturing-the-level)). |
 | Water flows through a thin wall | The wall is thinner than a column and was missed | Captured walls fill every cell they reach into, so check that the wall has simple collision and is inside a capture area. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
 | No water under a bridge or in a tunnel | One ground per column: the water is on top of the highest solid cell | Not supported yet. |
