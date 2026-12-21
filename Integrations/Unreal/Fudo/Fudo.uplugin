@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1.0",
 	"FriendlyName": "Fudo",
-	"Description": "Voxel-grid based real-time simulation of wind, water, heat and terrain.",
+	"Description": "Real-time simulation of terrain, water and wind on a shared grid of cells, for gameplay and effects in Unreal Engine.",
 	"Category": "Simulation",
 	"CreatedBy": "munimaru62o",
 	"CanContainContent": false,

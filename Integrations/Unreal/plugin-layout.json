@@ -1,0 +1,14 @@
+{
+  "mappings": [
+    { "from": "Integrations/Unreal/Fudo", "to": "" },
+    { "from": "Libraries/FudoCore/include", "to": "Source/FudoEngine/FudoCore/include" },
+    { "from": "Libraries/FudoCore/src", "to": "Source/FudoEngine/FudoCore/src" },
+    { "from": "Libraries/FudoSim/include", "to": "Source/FudoEngine/FudoSim/include" },
+    { "from": "Libraries/FudoSim/src", "to": "Source/FudoEngine/FudoSim/src" },
+    { "from": "Libraries/FudoTerrain/include", "to": "Source/FudoEngine/FudoTerrain/include" },
+    { "from": "Libraries/FudoTerrain/src", "to": "Source/FudoEngine/FudoTerrain/src" },
+    { "from": "Libraries/FudoWorld/include", "to": "Source/FudoEngine/FudoWorld/include" },
+    { "from": "Libraries/FudoWorld/src", "to": "Source/FudoEngine/FudoWorld/src" },
+    { "from": "LICENSE", "to": "LICENSE" }
+  ]
+}
