@@ -60,7 +60,7 @@ See the README of the sample for its commands.
 ## Settings and materials
 
 Fudo is set up in Project Settings > Plugins > Fudo.
-They are saved in `Config/DefaultFudo.ini`. The values of the sample can be used as a base: copy that file from the sample, or set them by hand.
+They are saved in `Config/DefaultFudo.ini`. The values of the sample can be used as a base: copy [the sample's file](https://github.com/munimaru62o/FudoSampleUnreal/blob/main/Config/DefaultFudo.ini), or set them by hand.
 Its `MaterialsTable` points to the sample's table, so set it to yours afterwards.
 
 1. Make a DataTable of `FFudoMaterialRow`, with the empty material (Id 0, for example air) and at least one solid material (for example stone, with `bIsSolid` on).

@@ -60,7 +60,7 @@ FudoEngine から `Plugins/Fudo/` にプラグインを組み立て、コミッ�
 ## 設定とマテリアル
 
 Fudo はプロジェクト設定 > Plugins > Fudo で設定します。  
-設定は `Config/DefaultFudo.ini` に保存されます。サンプルの値をベースとして使えるため、サンプルからそのファイルをコピーするか、手動で設定してください。  
+設定は `Config/DefaultFudo.ini` に保存されます。サンプルの値をベースとして使えるため、[サンプルのファイル](https://github.com/munimaru62o/FudoSampleUnreal/blob/main/Config/DefaultFudo.ini)をコピーするか、手動で設定してください。  
 その中の `MaterialsTable` はサンプルのテーブルを指しているため、あとで自分のものに差し替えてください。
 
 1. 空のマテリアル（Id 0、例：空気）と、少なくとも 1 つのソリッドなマテリアル（例：`bIsSolid` をオンにした石）を含む `FFudoMaterialRow` の DataTable を作成します。  
