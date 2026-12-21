@@ -60,7 +60,7 @@ A level always has a terrain once the settings are valid, even without a capture
 
 ## Settings
 
-Project Settings > Plugins > Fudo. The values of the sample project are a good start.
+The settings are in Project Settings > Plugins > Fudo. The values of the sample project can be used as a base.
 
 | Setting | Sample | Meaning |
 |---|---|---|
@@ -150,7 +150,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | `L_FudoSandbox` | A level whose ground is all Fudo terrain, drawn by the debug view, so every cell that is dug or placed can be seen. A sloped river, a pool and obstacles in the wind show how the edits change the water and the wind. |
 | `L_FudoCapture` | An ordinary level captured into the terrain, with the capture baked in the editor. |
 
-In play, the left mouse button digs and the right one places stone, on the cell outlined in view.
+In play, the left mouse button digs or places stone on the cells outlined in view, and the right one switches between the two. The keys 1, 2 and 3 edit 1, 3 or 5 cells along each axis at once.
 
 ## Limits and troubleshooting
 

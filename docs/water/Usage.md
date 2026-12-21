@@ -61,7 +61,7 @@ Floating bodies collide with the level through Chaos, not with Fudo terrain, so 
 
 ## Settings
 
-Project Settings > Plugins > Fudo. The values of the sample project are a good start.
+The settings are in Project Settings > Plugins > Fudo. The values of the sample project can be used as a base.
 
 | Setting | Sample | Meaning |
 |---|---|---|
@@ -215,7 +215,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | `L_FudoBuoyancy` | Logs and boxes floating in a pool and carried through a dam. The pool, walls and rocks are meshes with collision. |
 | `L_FudoNiagara` | A river fed by a source, winding between rocks to a drain, with Niagara leaves floating down it. |
 
-In play, the left mouse button digs, the right one places a material, and F adds water where the camera looks.
+In play, the left mouse button digs or places stone (the right one switches between the two), and F adds water where the camera looks.
 
 ## Limits and troubleshooting
 
