@@ -32,7 +32,8 @@ F adds water where you look. The README of the sample lists every level and cont
 
 ## Adding Fudo to your project
 
-1. Download the zip of the plugin from the [Releases](https://github.com/munimaru62o/FudoEngine/releases) page of FudoEngine.
+1. Download `Fudo-<version>.zip` from the [Releases](https://github.com/munimaru62o/FudoEngine/releases) page of FudoEngine.
+   The "Source code" archives that GitHub adds to every release cannot be used as the plugin directly.
 2. Extract it into the `Plugins` folder of your project, so that the plugin is at `Plugins/Fudo/Fudo.uplugin`.
 3. Generate the project files and build. The plugin is enabled once it is in `Plugins`, and it enables Niagara, which it uses.
 

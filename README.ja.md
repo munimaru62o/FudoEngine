@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 
 > **ステータス：初期開発段階。**  
 > 現在のところ、コアおよび Unreal Engine プラグインにおいて地形・表層水・風が動作し、Niagara パーティクルにも連携できます。  
-> まだリリース版はなく、API は予告なく変更されます。
+> 最初のリリースである [0.1.0](https://github.com/munimaru62o/FudoEngine/releases/tag/v0.1.0) は、Windows（Win64）上の Unreal Engine 5.9 向けです。API はリリース間でも予告なく変更されます。
 
 ## 概要
 
@@ -43,7 +43,9 @@ Fudo 自身が持つ描画機能は、デバッグビューのみです。
 ## Unreal Engine で試す
 
 プラグインは自身のフォルダ内にコアのソースコードを必要とするため、このリポジトリ単体からはそのままビルドできません。  
-[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は両者を組み合わせるスクリプトを備えた Unreal Engine 5.9 プロジェクトであり、Fudo を試す最も簡単な方法です。現在サポートされているのは Windows（Win64）のみです。  
+[Releases](https://github.com/munimaru62o/FudoEngine/releases) ページのプラグインの zip（`Fudo-<バージョン>.zip`）には両者がまとめて入っているため、C++ プロジェクトの `Plugins` フォルダに展開して使えます。  
+GitHub がリリースごとに自動で付ける「Source code」はそのままプラグインとしては使えないので注意してください。  
+[FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) は Fudo の各機能を示すレベルを備えた Unreal Engine 5.9 プロジェクトであり、Fudo の動きを見る最も簡単な方法です。現在サポートされているのは Windows（Win64）のみです。  
 サンプルの試し方と、自分のプロジェクトへの Fudo の追加については、[セットアップガイド](docs/GettingStarted.ja.md) を参照してください。
 
 https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
