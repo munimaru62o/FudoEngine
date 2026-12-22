@@ -99,6 +99,7 @@ See [Drawing the water](water/Usage.md#drawing-the-water) and [Using the water a
 | Topic | For users | How it works |
 |---|---|---|
 | Overall | | [How Fudo works](HowItWorks.md) |
+| Grid | | [How the grid works](grid/HowItWorks.md) |
 | Terrain | [Using the terrain](terrain/Usage.md) | |
 | Water | [Using the water](water/Usage.md) | [How the water works](water/HowItWorks.md) |
 | Wind | [Using the wind](wind/Usage.md) | [How the wind works](wind/HowItWorks.md) |
