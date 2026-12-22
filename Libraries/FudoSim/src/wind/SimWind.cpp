@@ -27,7 +27,7 @@ namespace
 {
 using FloatGrid = core::DenseChunkedGrid<float, core::GridSpace>;
 
-/** X, Y and Z, as the index of an axis (see the operator[] of the coordinates). */
+/** The number of axes: X, Y and Z (see core::AxisX). */
 constexpr int32_t AxisCount = core::CellCoord::AxisCount;
 
 /** One grid for each axis. */
@@ -135,7 +135,7 @@ class FaceSampler
 
   public:
     /**
-     * @param axis The axis of the faces of grid (0 for X).
+     * @param axis The axis of the faces of grid (e.g. core::AxisX).
      * @param outside The velocity outside the chunks of the wind (the ambient wind along the axis).
      * @param obstacles The obstacles of the faces of grid, or none to read the velocities as they are kept.
      */
@@ -600,9 +600,9 @@ void Wind::Advect()
     const double halfCell = Desc.Space.CellSize / 2.0;
     // The steps carry the velocities as they are kept, through the open part of each face
     std::array<FaceSampler, AxisCount> samplers{
-        FaceSampler(Velocities[0], 0, AmbientWind.X, FaceObstacles{}),
-        FaceSampler(Velocities[1], 1, AmbientWind.Y, FaceObstacles{}),
-        FaceSampler(Velocities[2], 2, AmbientWind.Z, FaceObstacles{}),
+        FaceSampler(Velocities[core::AxisX], core::AxisX, AmbientWind.X, FaceObstacles{}),
+        FaceSampler(Velocities[core::AxisY], core::AxisY, AmbientWind.Y, FaceObstacles{}),
+        FaceSampler(Velocities[core::AxisZ], core::AxisZ, AmbientWind.Z, FaceObstacles{}),
     };
     for (int32_t i = 0; i < Interiors.GetChunkCount(); ++i)
     {
@@ -886,6 +886,6 @@ WindVelocity Wind::FindVelocity(const core::WorldPos& pos) const
     const auto sample = [&](int32_t axis) {
         return FaceSampler(Velocities[axis], axis, AmbientWind[axis], FaceObstacles{ &OpenShares[axis], &SolidShares }).Sample(pos);
     };
-    return WindVelocity{ sample(0), sample(1), sample(2) };
+    return WindVelocity{ sample(core::AxisX), sample(core::AxisY), sample(core::AxisZ) };
 }
 } // namespace fudo::sim

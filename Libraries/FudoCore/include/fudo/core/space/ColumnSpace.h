@@ -303,7 +303,7 @@ struct ColumnChunkBox
     return ColumnCoord{ index & mask, index >> space.ChunkShift };
 }
 
-/** How much the index of LocalToIndex grows with one step along an axis (0 for X and 1 for Y), inside the chunk. */
+/** How much the index of LocalToIndex grows with one step along an axis (AxisX or AxisY), inside the chunk. */
 [[nodiscard]] inline int32_t GetIndexStride(const ColumnSpace& space, int32_t axis)
 {
     FUDO_ASSERT_MSG(axis >= 0 && axis < ColumnCoord::AxisCount, "the axis must be 0 or 1");

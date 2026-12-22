@@ -18,6 +18,6 @@ namespace
 static_assert(std::is_same_v<decltype(TryStep(CellCoord{}, FaceStep{})), std::optional<CellCoord>>);
 static_assert(std::is_same_v<decltype(TryStep(ChunkCoord{}, FaceStep{})), std::optional<ChunkCoord>>);
 
-static_assert(TryStep(CellCoord{ 1, 2, 3 }, FaceStep{ 1, -1 }) == CellCoord{ 1, 1, 3 });
+static_assert(TryStep(CellCoord{ 1, 2, 3 }, FaceStep{ AxisY, -1 }) == CellCoord{ 1, 1, 3 });
 } // namespace
 } // namespace fudo::core

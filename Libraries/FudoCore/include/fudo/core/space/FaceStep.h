@@ -26,8 +26,8 @@ namespace fudo::core
  */
 struct FaceStep
 {
-    /** The axis to step along: 0 for X, 1 for Y and 2 for Z. */
-    int32_t Axis = 0;
+    /** The axis to step along: AxisX, AxisY or AxisZ. */
+    int32_t Axis = AxisX;
 
     /** +1 or -1. */
     int32_t Delta = 1;
@@ -35,17 +35,17 @@ struct FaceStep
 
 /** The steps across the six faces: up and down along X, then Y, then Z. */
 inline constexpr std::array<FaceStep, 6> FaceSteps{
-    FaceStep{ 0, 1 },
-    FaceStep{ 0, -1 },
-    FaceStep{ 1, 1 },
-    FaceStep{ 1, -1 },
-    FaceStep{ 2, 1 },
-    FaceStep{ 2, -1 },
+    FaceStep{ AxisX, 1 },
+    FaceStep{ AxisX, -1 },
+    FaceStep{ AxisY, 1 },
+    FaceStep{ AxisY, -1 },
+    FaceStep{ AxisZ, 1 },
+    FaceStep{ AxisZ, -1 },
 };
 
 /**
  * The cell or chunk one step away, or std::nullopt past the end of the coordinates (int32_t).
- * For coordinates of columns too, which have no axis 2.
+ * For coordinates of columns too, which have no AxisZ.
  */
 template <class CoordType>
     requires std::same_as<typename CoordType::ValueType, int32_t>

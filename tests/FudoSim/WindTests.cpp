@@ -26,6 +26,7 @@
 #include "fudo/sim/wind/WindVelocity.h"
 
 using Catch::Approx;
+using fudo::core::AxisX;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
@@ -454,7 +455,7 @@ TEST_CASE("A face open by almost nothing is closed, so the wind stays finite", "
     const CellBox cells{ CellCoord{ -3, -1, -1 }, cell };
     const std::vector<WindObstacle> almostClosed(4, WindObstacle{ 0.0f, { tinyShare, tinyShare, tinyShare } });
     REQUIRE(wind.SetObstacles(cells, almostClosed).IsSuccess());
-    CHECK(*wind.TryGetNextOpenShare(cell, 0) == 0.0f);
+    CHECK(*wind.TryGetNextOpenShare(cell, AxisX) == 0.0f);
     constexpr int32_t StepCount = 5;
     RunSteps(wind, StepCount);
     for (int32_t i = 0; i < wind.GetChunkCount(); ++i)
@@ -469,7 +470,7 @@ TEST_CASE("A face open by almost nothing is closed, so the wind stays finite", "
 
     // A face open by MinOpenShare stays open
     REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 0.0f, { MinOpenShare, 1.0f, 1.0f } } }).IsSuccess());
-    CHECK(*wind.TryGetNextOpenShare(cell, 0) == MinOpenShare);
+    CHECK(*wind.TryGetNextOpenShare(cell, AxisX) == MinOpenShare);
 }
 
 TEST_CASE("No wind blows in a solid cell, even at the edge", "[sim][wind]")

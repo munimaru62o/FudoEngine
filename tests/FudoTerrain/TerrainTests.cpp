@@ -26,6 +26,9 @@
 #include "fudo/terrain/TerrainCell.h"
 
 using Catch::Approx;
+using fudo::core::AxisX;
+using fudo::core::AxisY;
+using fudo::core::AxisZ;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChangeReadResult;
@@ -641,9 +644,6 @@ TEST_CASE("The blocked share sees a box through along an axis, and a partly fill
     // 2 x 2 x 2 cells across a corner of eight chunks, so the cells of each line are in two chunks
     const CellBox box{ CellCoord{ -1, -1, -1 }, CellCoord{ 0, 0, 0 } };
     constexpr double LineCount = 4.0;
-    constexpr int32_t X = 0;
-    constexpr int32_t Y = 1;
-    constexpr int32_t Z = 2;
 
     // No chunks
     for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
@@ -662,17 +662,17 @@ TEST_CASE("The blocked share sees a box through along an axis, and a partly fill
     Enqueue(terrain, SetMaterialCommand{ CellCoord{ -1, 0, 0 }, Sand, LowFill });
     Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Sand, HighFill });
     terrain.ApplyCommands();
-    CHECK(terrain.GetBlockedShare(box, X, materials) == Approx((1.0 + GetFillRatio(HighFill)) / LineCount));
-    CHECK(terrain.GetBlockedShare(box, Z, materials) == Approx(3.0 / LineCount));
+    CHECK(terrain.GetBlockedShare(box, AxisX, materials) == Approx((1.0 + GetFillRatio(HighFill)) / LineCount));
+    CHECK(terrain.GetBlockedShare(box, AxisZ, materials) == Approx(3.0 / LineCount));
 
     // A material that is not solid does not block, and cells outside the box do not count
     SetAndApply(terrain, CellCoord{ -1, -1, 0 }, Leaves);
     SetAndApply(terrain, CellCoord{ -1, -1, 1 }, Stone);
-    CHECK(terrain.GetBlockedShare(box, Z, materials) == Approx(3.0 / LineCount));
+    CHECK(terrain.GetBlockedShare(box, AxisZ, materials) == Approx(3.0 / LineCount));
 
     // A wall one cell thick across the lines along Y closes them exactly, even though the box is only half solid
     FillAndApply(terrain, CellBox{ CellCoord{ -1, 0, -1 }, CellCoord{ 0, 0, 0 } }, Stone);
-    CHECK(terrain.GetBlockedShare(box, Y, materials) == 1.0);
+    CHECK(terrain.GetBlockedShare(box, AxisY, materials) == 1.0);
     CHECK(terrain.GetSolidShare(box, materials) < 1.0);
 }
 

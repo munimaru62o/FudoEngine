@@ -28,12 +28,12 @@ namespace fudo::core
  * const ChunkNeighborReader<float> heats(grid, chunk);
  * ForEachCellInChunk(grid.GetSpace(), [&](std::size_t index, const CellCoord& local) {
  *     const float heat = heats.Get(local);
- *     if (const float* next = heats.TryGetNext(local, 0); next != nullptr) { ... }   // The cell toward +X
+ *     if (const float* next = heats.TryGetNext(local, AxisX); next != nullptr) { ... }   // The cell toward +X
  * });
  * @endcode
  *
  * @tparam T         The value of a cell.
- * @tparam SpaceType GridSpace for a grid of cells, or ColumnSpace for a grid with one value per column (its axes are only 0 and 1).
+ * @tparam SpaceType GridSpace for a grid of cells, or ColumnSpace for a grid with one value per column (which has no AxisZ).
  * @warning Points into the grid, like a ChunkView. It must not be used after a chunk of the grid is created or removed.
  */
 template <class T, class SpaceType = GridSpace>

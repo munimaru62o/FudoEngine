@@ -13,6 +13,9 @@
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/GridSpace.h"
 
+using fudo::core::AxisX;
+using fudo::core::AxisY;
+using fudo::core::AxisZ;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
@@ -273,9 +276,9 @@ TEST_CASE("GetIndexStride is how much the index grows with one step along an axi
 {
     const GridSpace space{ 0.5, GENERATE(1, 3) };
     CAPTURE(space.ChunkShift);
-    CHECK(GetIndexStride(space, 0) == LocalToIndex(space, CellCoord{ 1, 0, 0 }));
-    CHECK(GetIndexStride(space, 1) == LocalToIndex(space, CellCoord{ 0, 1, 0 }));
-    CHECK(GetIndexStride(space, 2) == LocalToIndex(space, CellCoord{ 0, 0, 1 }));
+    CHECK(GetIndexStride(space, AxisX) == LocalToIndex(space, CellCoord{ 1, 0, 0 }));
+    CHECK(GetIndexStride(space, AxisY) == LocalToIndex(space, CellCoord{ 0, 1, 0 }));
+    CHECK(GetIndexStride(space, AxisZ) == LocalToIndex(space, CellCoord{ 0, 0, 1 }));
 }
 
 TEST_CASE("ForEachCellInChunk gives every cell of a chunk in the order of its array", "[core][grid-space]")

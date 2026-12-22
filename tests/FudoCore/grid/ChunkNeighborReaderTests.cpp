@@ -15,6 +15,7 @@
 #include "fudo/core/space/FaceStep.h"
 #include "fudo/core/space/GridSpace.h"
 
+using fudo::core::AxisX;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ChunkNeighborReader;
@@ -86,6 +87,6 @@ TEST_CASE("A ChunkNeighborReader has no neighbors past the ends of the coordinat
     grid.CreateChunk(ChunkCoord{ Highest, 0, 0 }, 2);
 
     const CellCoord local{ 0, 0, 0 };
-    CHECK(ChunkNeighborReader<int32_t>(grid, ChunkCoord{ Lowest, 0, 0 }).TryGetBefore(local, 0) == nullptr);
-    CHECK(ChunkNeighborReader<int32_t>(grid, ChunkCoord{ Highest, 0, 0 }).TryGetNext(local, 0) == nullptr);
+    CHECK(ChunkNeighborReader<int32_t>(grid, ChunkCoord{ Lowest, 0, 0 }).TryGetBefore(local, AxisX) == nullptr);
+    CHECK(ChunkNeighborReader<int32_t>(grid, ChunkCoord{ Highest, 0, 0 }).TryGetNext(local, AxisX) == nullptr);
 }

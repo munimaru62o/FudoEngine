@@ -313,7 +313,7 @@ namespace detail
     return CellCoord{ index & mask, (index >> detail::GetRowShift(space)) & mask, index >> detail::GetLayerShift(space) };
 }
 
-/** How much the index of LocalToIndex grows with one step along an axis (0 for X, 1 for Y and 2 for Z), inside the chunk. */
+/** How much the index of LocalToIndex grows with one step along an axis (AxisX, AxisY or AxisZ), inside the chunk. */
 [[nodiscard]] inline int32_t GetIndexStride(const GridSpace& space, int32_t axis)
 {
     FUDO_ASSERT_MSG(axis >= 0 && axis < CellCoord::AxisCount, "the axis must be 0, 1 or 2");

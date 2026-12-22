@@ -18,6 +18,8 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/GridSpace.h"
 
+using fudo::core::AxisX;
+using fudo::core::AxisY;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ChunkView;
@@ -106,8 +108,8 @@ TEST_CASE("GetIndexStride is how much the index of a column grows with one step 
 {
     const ColumnSpace space{ 0.5, GENERATE(1, 3) };
     CAPTURE(space.ChunkShift);
-    CHECK(GetIndexStride(space, 0) == LocalToIndex(space, ColumnCoord{ 1, 0 }));
-    CHECK(GetIndexStride(space, 1) == LocalToIndex(space, ColumnCoord{ 0, 1 }));
+    CHECK(GetIndexStride(space, AxisX) == LocalToIndex(space, ColumnCoord{ 1, 0 }));
+    CHECK(GetIndexStride(space, AxisY) == LocalToIndex(space, ColumnCoord{ 0, 1 }));
 }
 
 TEST_CASE("ForEachColumnInChunk gives every column of a chunk in the order of its array", "[core][column-space]")

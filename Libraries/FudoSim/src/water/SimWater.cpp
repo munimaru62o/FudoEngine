@@ -27,16 +27,11 @@ namespace
 using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
 using ChunkReader = core::ChunkNeighborReader<float, core::ColumnSpace>;
 
-// The axes of the columns
-
-constexpr int32_t X = 0;
-constexpr int32_t Y = 1;
-
 /** The flows on the sides of a column. Nothing flows through the edge of the water. */
 water::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, const core::ColumnCoord& local)
 {
-    const float* fromBeforeX = flowsX.TryGetBefore(local, X);
-    const float* fromBeforeY = flowsY.TryGetBefore(local, Y);
+    const float* fromBeforeX = flowsX.TryGetBefore(local, core::AxisX);
+    const float* fromBeforeY = flowsY.TryGetBefore(local, core::AxisY);
     return water::ColumnFlows{
         fromBeforeX != nullptr ? *fromBeforeX : 0.0f,
         fromBeforeY != nullptr ? *fromBeforeY : 0.0f,
@@ -298,14 +293,14 @@ void Water::UpdateFlows()
             const float groundHeight = groundHeights.Get(local);
             const float depth = depths.Get(local);
             // At the edge of the water there is no next column, and the flow stays 0
-            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, X); nextGroundHeight != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisX); nextGroundHeight != nullptr)
             {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, X));
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisX));
                 flowsX[index] = water::UpdateFlow(flowsX[index], difference, settings);
             }
-            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, Y); nextGroundHeight != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisY); nextGroundHeight != nullptr)
             {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, Y));
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisY));
                 flowsY[index] = water::UpdateFlow(flowsY[index], difference, settings);
             }
         });
@@ -338,11 +333,11 @@ void Water::LimitFlows()
         const std::span<float> flowsY = FlowsY.GetChunkData(i);
         core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
             const float scale = scales.Get(local);
-            if (const float* nextScale = scales.TryGetNext(local, X); nextScale != nullptr)
+            if (const float* nextScale = scales.TryGetNext(local, core::AxisX); nextScale != nullptr)
             {
                 flowsX[index] = water::LimitFlow(flowsX[index], scale, *nextScale);
             }
-            if (const float* nextScale = scales.TryGetNext(local, Y); nextScale != nullptr)
+            if (const float* nextScale = scales.TryGetNext(local, core::AxisY); nextScale != nullptr)
             {
                 flowsY[index] = water::LimitFlow(flowsY[index], scale, *nextScale);
             }

@@ -32,6 +32,9 @@
 
 // The wind in a world, and how the terrain blocks it
 
+using fudo::core::AxisX;
+using fudo::core::AxisY;
+using fudo::core::AxisZ;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
@@ -61,10 +64,6 @@ using fudo::world::WorldDesc;
 
 namespace
 {
-constexpr int32_t X = 0;
-constexpr int32_t Y = 1;
-constexpr int32_t Z = 2;
-
 constexpr double StepSeconds = 1.0 / 30.0;
 
 /** Terrain cells of 0.5 m. */
@@ -299,11 +298,11 @@ TEST_CASE("A wall thinner than a wind cell closes the faces next to it and stops
 
     const CellCoord inWall{ 1, 1, -2 };
     CHECK(GetSolidShare(world, inWall) == 0.5f);
-    CHECK(GetNextOpenShare(world, inWall, X) == 0.0f);
+    CHECK(GetNextOpenShare(world, inWall, AxisX) == 0.0f);
     // The face before it is seen through the half of each cell next to it, which the wall is not in
-    CHECK(GetNextOpenShare(world, CellCoord{ 0, 1, -2 }, X) == 1.0f);
+    CHECK(GetNextOpenShare(world, CellCoord{ 0, 1, -2 }, AxisX) == 1.0f);
     // Along the wall, the faces are half closed
-    CHECK(GetNextOpenShare(world, inWall, Y) == 0.5f);
+    CHECK(GetNextOpenShare(world, inWall, AxisY) == 0.5f);
 
     // Almost no wind behind it, after the wind has gone around it
     const CellCoord behind{ 2, 1, -2 };
@@ -314,7 +313,7 @@ TEST_CASE("A wall thinner than a wind cell closes the faces next to it and stops
     // Digging opens the faces at the next Step
     Fill(world, wall, EmptyMaterialId);
     world.Step();
-    CHECK(GetNextOpenShare(world, inWall, X) == 1.0f);
+    CHECK(GetNextOpenShare(world, inWall, AxisX) == 1.0f);
     CHECK(GetSolidShare(world, inWall) == 0.0f);
 }
 
@@ -329,12 +328,12 @@ TEST_CASE("A wind cell filled halfway from below leaves its top face open and ha
     world.Step();
 
     CHECK(GetSolidShare(world, windCell) == 0.5f);
-    CHECK(GetNextOpenShare(world, windCell, Z) == 1.0f);
-    CHECK(GetNextOpenShare(world, windCell, X) == 0.5f);
-    CHECK(GetNextOpenShare(world, windCell, Y) == 0.5f);
+    CHECK(GetNextOpenShare(world, windCell, AxisZ) == 1.0f);
+    CHECK(GetNextOpenShare(world, windCell, AxisX) == 0.5f);
+    CHECK(GetNextOpenShare(world, windCell, AxisY) == 0.5f);
     // The faces toward it of the cells before it too
-    CHECK(GetNextOpenShare(world, CellCoord{ -1, 0, 0 }, X) == 0.5f);
-    CHECK(GetNextOpenShare(world, CellCoord{ 0, 0, -1 }, Z) == 0.0f);
+    CHECK(GetNextOpenShare(world, CellCoord{ -1, 0, 0 }, AxisX) == 0.5f);
+    CHECK(GetNextOpenShare(world, CellCoord{ 0, 0, -1 }, AxisZ) == 0.0f);
 }
 
 TEST_CASE("Terrain outside the area of the wind changes nothing", "[world][wind]")

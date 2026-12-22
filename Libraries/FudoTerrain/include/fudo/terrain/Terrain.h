@@ -205,7 +205,7 @@ class Terrain
      * Cells in no chunk are empty. Exactly 1 if every line is blocked completely, so a wall one cell thick closes the box.
      *
      * @param cells     Must not be empty (asserts, and gives 0).
-     * @param axis      0, 1 or 2 for X, Y or Z (asserts otherwise, and gives 0).
+     * @param axis      core::AxisX, AxisY or AxisZ (asserts otherwise, and gives 0).
      * @param materials Tells which materials are solid. Every material in the box must be registered in it.
      * @note The time grows with the number of cells in the box that are in chunks, and with the number of chunks the box touches.
      *       The memory it uses during the call grows with the number of lines.

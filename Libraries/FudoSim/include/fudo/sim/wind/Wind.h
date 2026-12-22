@@ -241,7 +241,7 @@ class Wind
     /**
      * How open the face of a cell toward + along an axis is (WindObstacle::NextOpenShares), or nullptr if the cell is in no chunk.
      *
-     * @param axis 0, 1 or 2 for X, Y or Z (asserts otherwise, and gives nullptr).
+     * @param axis core::AxisX, AxisY or AxisZ (asserts otherwise, and gives nullptr).
      */
     [[nodiscard]] const float* TryGetNextOpenShare(const core::CellCoord& cell, int32_t axis) const;
 
