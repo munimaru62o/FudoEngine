@@ -111,6 +111,7 @@ void LowerWater::UpdatePipes(const WaterGrids& grids, int32_t chunk)
 
 bool LowerWater::IsBefore(const Pipe& a, const Pipe& b)
 {
+    // Tuples are compared by their first element, and by the next one only where those before it are equal
     const auto getKey = [](const Pipe& pipe) { return std::tuple{ pipe.Axis, pipe.From.Column, pipe.From.Layer, pipe.To.Layer }; };
     return getKey(a) < getKey(b);
 }
