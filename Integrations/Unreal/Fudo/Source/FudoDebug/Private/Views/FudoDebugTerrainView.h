@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Views/FudoDebugView.h"
+#include "Views/FudoDebugCubeView.h"
 
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/Coord.h"
@@ -14,7 +14,6 @@
 
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
-class UMaterialInterface;
 
 /**
  * @class AFudoDebugTerrainView
@@ -28,12 +27,9 @@ class UMaterialInterface;
  * or every chunk when it missed too many changes.
  */
 UCLASS(NotPlaceable, Transient)
-class AFudoDebugTerrainView : public AFudoDebugView
+class AFudoDebugTerrainView : public AFudoDebugCubeView
 {
     GENERATED_BODY()
-
-  public:
-    AFudoDebugTerrainView();
 
   public:
     /**
@@ -53,9 +49,6 @@ class AFudoDebugTerrainView : public AFudoDebugView
     UMaterialInstanceDynamic* GetMaterialInstance(const UFudoWorldSubsystem& subsystem, int32 materialId);
 
   private:
-    UPROPERTY()
-    TObjectPtr<UMaterialInterface> CubeMaterial;
-
     UPROPERTY()
     TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> MaterialInstances;
 

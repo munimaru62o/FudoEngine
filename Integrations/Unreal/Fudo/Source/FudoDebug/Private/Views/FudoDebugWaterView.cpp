@@ -8,7 +8,6 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "FudoConversion.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
 #include "World/FudoWorldSubsystem.h"
 
 #include "fudo/core/grid/ChunkView.h"
@@ -54,8 +53,6 @@ int32 FindDepthBand(float depth)
 
 AFudoDebugWaterView::AFudoDebugWaterView()
 {
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    CubeMaterial = material.Object;
     MaterialInstances.SetNum(static_cast<int32>(DepthBands.size()));
     BandComponents.SetNum(static_cast<int32>(DepthBands.size()));
 }
@@ -108,7 +105,6 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
                 continue;
             }
             component = CreateCubes(GetMaterialInstance(band));
-            component->SetCastShadow(false);
         }
         component->ClearInstances();
         component->AddInstances(boxes, false, true);
@@ -120,8 +116,7 @@ UMaterialInstanceDynamic* AFudoDebugWaterView::GetMaterialInstance(int32 band)
     TObjectPtr<UMaterialInstanceDynamic>& instance = MaterialInstances[band];
     if (instance == nullptr)
     {
-        instance = UMaterialInstanceDynamic::Create(CubeMaterial, this);
-        instance->SetVectorParameterValue(ColorParameterName, DepthBands[static_cast<size_t>(band)].Color);
+        instance = CreateCubeMaterial(DepthBands[static_cast<size_t>(band)].Color);
     }
     return instance;
 }

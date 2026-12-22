@@ -9,7 +9,6 @@
 #include "Grid/FudoGridLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Settings/FudoMaterialRow.h"
-#include "UObject/ConstructorHelpers.h"
 #include "World/FudoWorldSubsystem.h"
 
 #include <optional>
@@ -95,12 +94,6 @@ bool IsEnclosedByFullCells(
     return true;
 }
 } // namespace
-
-AFudoDebugTerrainView::AFudoDebugTerrainView()
-{
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    CubeMaterial = material.Object;
-}
 
 void AFudoDebugTerrainView::Update(const UFudoWorldSubsystem& subsystem)
 {
@@ -244,13 +237,12 @@ UMaterialInstanceDynamic* AFudoDebugTerrainView::GetMaterialInstance(const UFudo
     TObjectPtr<UMaterialInstanceDynamic>& instance = MaterialInstances.FindOrAdd(materialId);
     if (instance == nullptr)
     {
-        instance = UMaterialInstanceDynamic::Create(CubeMaterial, this);
         const FFudoMaterialRow* row = subsystem.FindMaterialRow(materialId);
         if (row == nullptr)
         {
             UE_LOG(LogFudoDebug, Warning, TEXT("The material %d has no row in the materials table, so it is drawn white"), materialId);
         }
-        instance->SetVectorParameterValue(ColorParameterName, row != nullptr ? row->Color : FLinearColor::White);
+        instance = CreateCubeMaterial(row != nullptr ? row->Color : FLinearColor::White);
     }
     return instance;
 }

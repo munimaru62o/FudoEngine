@@ -4,13 +4,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Views/FudoDebugView.h"
+#include "Views/FudoDebugCubeView.h"
 
 #include "FudoDebugWaterView.generated.h"
 
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
-class UMaterialInterface;
 
 /**
  * @class AFudoDebugWaterView
@@ -29,7 +28,7 @@ class UMaterialInterface;
  * The boxes are opaque, with the same engine material as the terrain view.
  */
 UCLASS(NotPlaceable, Transient)
-class AFudoDebugWaterView : public AFudoDebugView
+class AFudoDebugWaterView : public AFudoDebugCubeView
 {
     GENERATED_BODY()
 
@@ -48,9 +47,6 @@ class AFudoDebugWaterView : public AFudoDebugView
     UMaterialInstanceDynamic* GetMaterialInstance(int32 band);
 
   private:
-    UPROPERTY()
-    TObjectPtr<UMaterialInterface> CubeMaterial;
-
     /** By depth band. Null until the band is first used. */
     UPROPERTY()
     TArray<TObjectPtr<UMaterialInstanceDynamic>> MaterialInstances;
