@@ -6,7 +6,6 @@
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/World.h"
-#include "FudoConversion.h"
 #include "FudoNiagaraLog.h"
 #include "GameFramework/Actor.h"
 #include "NiagaraComponent.h"
@@ -14,8 +13,6 @@
 #include "World/FudoWater.h"
 #include "World/FudoWind.h"
 #include "World/FudoWorldSubsystem.h"
-
-#include "fudo/sim/water/Water.h"
 
 const FName UFudoNiagaraParametersComponent::WindVelocityParameterName(TEXT("FudoWindVelocity"));
 const FName UFudoNiagaraParametersComponent::WindBoundsMinParameterName(TEXT("FudoWindBoundsMin"));
@@ -75,11 +72,10 @@ bool TryGiveWater(UNiagaraComponent& niagara, UFudoWater* water)
         return false;
     }
     const FBox2D bounds = water->GetSurfaceBounds();
-    const float fullyWetDepth = static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
     niagara.SetVariableTexture(UFudoNiagaraParametersComponent::WaterSurfaceParameterName, texture);
     niagara.SetVariablePosition(UFudoNiagaraParametersComponent::WaterBoundsMinParameterName, FVector(bounds.Min, 0.0));
     niagara.SetVariableVec2(UFudoNiagaraParametersComponent::WaterBoundsSizeParameterName, bounds.GetSize());
-    niagara.SetVariableFloat(UFudoNiagaraParametersComponent::WaterFullyWetDepthParameterName, fullyWetDepth);
+    niagara.SetVariableFloat(UFudoNiagaraParametersComponent::WaterFullyWetDepthParameterName, UFudoWater::GetFullyWetDepth());
     return true;
 }
 } // namespace

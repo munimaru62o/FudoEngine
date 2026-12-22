@@ -147,6 +147,13 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     FBox2D GetSurfaceBounds() const { return SurfaceBounds; }
 
+    /**
+     * The depth (cm) from which a column counts fully as wet near the shore (fudo::sim::FullyWetDepth).
+     * For what draws the surface texture: give it to the functions of FudoWater.ush that take a fullyWetDepth.
+     */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Water")
+    static float GetFullyWetDepth();
+
   private:
     /** Makes the functions use world, which must have water and stay valid until Disconnect. */
     void Connect(fudo::world::World& world);

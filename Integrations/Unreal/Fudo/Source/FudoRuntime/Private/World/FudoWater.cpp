@@ -194,6 +194,11 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
     return SurfaceTexture;
 }
 
+float UFudoWater::GetFullyWetDepth()
+{
+    return static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
+}
+
 void UFudoWater::Connect(fudo::world::World& world)
 {
     check(world.GetWater() != nullptr);
