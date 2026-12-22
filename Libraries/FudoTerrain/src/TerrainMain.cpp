@@ -133,7 +133,8 @@ void Terrain::ForEachGap(const core::ColumnBox& columns, const core::MaterialReg
     bool hasOpenCell = true;
     // One above every chunk. In int64_t, since the highest chunk can be the largest int32_t
     int64_t chunkAbove = int64_t{ std::numeric_limits<int32_t>::max() } + 1;
-    for (std::optional<int32_t> chunkZ = FindChunkZBelow(columns, chunkAbove); chunkZ.has_value(); chunkZ = FindChunkZBelow(columns, chunkAbove))
+    // From the highest chunk down, skipping the ones that do not exist
+    while (const std::optional<int32_t> chunkZ = FindChunkZBelow(columns, chunkAbove))
     {
         // The chunks that do not exist between two others are open
         hasOpenCell = hasOpenCell || chunkAbove - *chunkZ > 1;
