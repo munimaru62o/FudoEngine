@@ -100,7 +100,7 @@ Fudo 自身はゲーム用に何も描画しません。ワールドの状態を
 |---|---|---|
 | 全体 | | [Fudo の仕組み](HowItWorks.ja.md) |
 | グリッド | | [グリッドの仕組み](grid/HowItWorks.ja.md) |
-| 地形 | [地形の使い方](terrain/Usage.ja.md) | |
+| 地形 | [地形の使い方](terrain/Usage.ja.md) | [地形の仕組み](terrain/HowItWorks.ja.md) |
 | 水 | [水の使い方](water/Usage.ja.md) | [水の仕組み](water/HowItWorks.ja.md) |
 | 風 | [風の使い方](wind/Usage.ja.md) | [風の仕組み](wind/HowItWorks.ja.md) |
 | Niagara | [Niagara での水と風の使い方](niagara/Usage.ja.md) | |

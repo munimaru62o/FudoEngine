@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 |---|---|---|
 | Start here | [Getting started](docs/GettingStarted.md) | [How Fudo works](docs/HowItWorks.md) |
 | Grid | | [How the grid works](docs/grid/HowItWorks.md) |
-| Terrain | [Using the terrain](docs/terrain/Usage.md) | |
+| Terrain | [Using the terrain](docs/terrain/Usage.md) | [How the terrain works](docs/terrain/HowItWorks.md) |
 | Water | [Using the water](docs/water/Usage.md) | [How the water works](docs/water/HowItWorks.md) |
 | Wind | [Using the wind](docs/wind/Usage.md) | [How the wind works](docs/wind/HowItWorks.md) |
 | Niagara | [Using the water and the wind in Niagara](docs/niagara/Usage.md) | |

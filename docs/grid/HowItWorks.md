@@ -4,7 +4,7 @@ English | [日本語](HowItWorks.ja.md)
 
 This page explains the grid that the terrain, the water and the wind of Fudo share: how the world is split into cells and chunks,
 how a position finds its cell, how the values are kept in memory, and how grids of different sizes fit together.
-For what the fields do with it, see [How Fudo works](../HowItWorks.md), [How the water works](../water/HowItWorks.md)
+For what the fields do with it, see [How Fudo works](../HowItWorks.md), [How the terrain works](../terrain/HowItWorks.md), [How the water works](../water/HowItWorks.md)
 and [How the wind works](../wind/HowItWorks.md).
 
 The code is in FudoCore (`fudo/core/space/`, `grid/` and `geometry/`). The details of each function are in the comments of the headers.

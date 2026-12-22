@@ -34,7 +34,7 @@ Fudo 自身が持つ描画機能は、デバッグビューのみです。
 
 | | コア | Unreal Engine プラグイン |
 |---|---|---|
-| **地形** | チャンク内のマテリアルセル（何かが配置された場所のみ生成）<br>セルの部分的な充填により、地面が細かい段差で上昇<br>固定ステップで適用されるコマンドとしての編集<br>線分に沿ったセルの取得（ピッキング） | ランドスケープとスタティックメッシュの地形へのキャプチャ（`AFudoCaptureArea`）<br>エディタでのベイク（`AFudoBakedTerrain`）<br>DataTable からのマテリアル定義 |
+| **地形** | チャンク内のマテリアルセル（何かが配置された場所のみ生成）<br>セルごとの埋まり具合により、地面が細かい段差で上昇<br>固定ステップで適用されるコマンドとしての編集<br>線分に沿ったセルの取得（ピッキング） | ランドスケープとスタティックメッシュの地形へのキャプチャ（`AFudoCaptureArea`）<br>エディタでのベイク（`AFudoBakedTerrain`）<br>DataTable からのマテリアル定義 |
 | **水** | 表面を流れ、掘削や建築に応じて地形に追従<br>削除されるまで維持されるソースとドレイン | ウォーターエリア（`AFudoWaterArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWater`）<br>マテリアル用テクスチャ（`UFudoWaterParametersComponent`、`FudoWater.ush`）<br>ソースとドレインのコンポーネント（`UFudoWaterSourceComponent`、`UFudoWaterDrainComponent`）<br>浮力のある物理ボディ（`UFudoBuoyancyComponent`） |
 | **風** | 空気を均一に保つ 3D グリッドと環境風<br>地形によって面ごとに遮られるため、薄い壁でも止まる<br>ボックス内の速度へ引き寄せる力 | ウィンドエリア（`AFudoWindArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWind`）<br>扇風機などの力のコンポーネント（`UFudoWindForceComponent`） |
 | **パーティクル** | | Niagara システム向けの水と風のパラメータ連携（`UFudoNiagaraParametersComponent`） |
@@ -58,7 +58,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 |---|---|---|
 | 最初に読む | [セットアップガイド](docs/GettingStarted.ja.md) | [Fudo の仕組み](docs/HowItWorks.ja.md) |
 | グリッド | | [グリッドの仕組み](docs/grid/HowItWorks.ja.md) |
-| 地形 | [地形の使い方](docs/terrain/Usage.ja.md) | |
+| 地形 | [地形の使い方](docs/terrain/Usage.ja.md) | [地形の仕組み](docs/terrain/HowItWorks.ja.md) |
 | 水 | [水の使い方](docs/water/Usage.ja.md) | [水の仕組み](docs/water/HowItWorks.ja.md) |
 | 風 | [風の使い方](docs/wind/Usage.ja.md) | [風の仕組み](docs/wind/HowItWorks.ja.md) |
 | Niagara | [Niagara での水と風の使い方](docs/niagara/Usage.ja.md) | |
