@@ -135,7 +135,8 @@ that is where a new cell is placed on the surface. A partly filled cell is hit a
 ## From a level to cells
 
 The plugin reads the collision of the level, and the core turns it into cells.
-Everything becomes **columns of cells with a height at the top**: the cells below the highest one are filled completely, and the highest one up to that height.
+Each landscape and each shape of a mesh becomes **columns of cells with a height at the top**. In each column, only the cells that it reaches into are filled:
+the highest of them up to that height, and the others completely. Cells below a shape are left as they are.
 
 <img src="images/capture.svg" alt="A side view of a landscape, a thin wall and a slab, and the cells they fill" width="640">
 
