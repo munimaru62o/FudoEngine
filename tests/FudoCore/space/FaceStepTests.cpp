@@ -14,6 +14,7 @@
 
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
+using fudo::core::ColumnCoord;
 using fudo::core::FaceStep;
 using fudo::core::FaceSteps;
 using fudo::core::TryStep;
@@ -37,6 +38,13 @@ TEST_CASE("FaceSteps gives the six neighbors that share a face", "[core][face-st
             CellCoord{ 10, -20, 1 },
             CellCoord{ 10, -20, -1 },
         });
+}
+
+TEST_CASE("TryStep steps between columns too", "[core][face-step]")
+{
+    CHECK(TryStep(ColumnCoord{ 3, 4 }, FaceStep{ 0, -1 }) == ColumnCoord{ 2, 4 });
+    CHECK(TryStep(ColumnCoord{ 3, 4 }, FaceStep{ 1, 1 }) == ColumnCoord{ 3, 5 });
+    CHECK_FALSE(TryStep(ColumnCoord{ 0, std::numeric_limits<int32_t>::max() }, FaceStep{ 1, 1 }).has_value());
 }
 
 TEST_CASE("TryStep gives nothing past the ends of the coordinates", "[core][face-step]")

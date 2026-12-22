@@ -284,7 +284,7 @@ struct ColumnChunkBox
 
 /**
  * The index of a column in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
- * X changes fastest, as in GridSpace's order. The order is defined only here, in IndexToLocal and in ForEachColumnInChunk.
+ * X changes fastest, as in GridSpace's order. The order is defined only here and in the functions below.
  *
  * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT.
  */
@@ -301,6 +301,13 @@ struct ColumnChunkBox
     FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
     const int32_t mask = GetChunkSizeInCells(space) - 1;
     return ColumnCoord{ index & mask, index >> space.ChunkShift };
+}
+
+/** How much the index of LocalToIndex grows with one step along an axis (0 for X and 1 for Y), inside the chunk. */
+[[nodiscard]] inline int32_t GetIndexStride(const ColumnSpace& space, int32_t axis)
+{
+    FUDO_ASSERT_MSG(axis >= 0 && axis < ColumnCoord::AxisCount, "the axis must be 0 or 1");
+    return int32_t{ 1 } << (axis * space.ChunkShift);
 }
 
 /**

@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "Fakes/AssertSpy.h"
@@ -18,6 +19,7 @@ using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ColumnCoord;
 using fudo::core::GridSpace;
+using fudo::core::IsInCoordRange;
 using fudo::core::WorldPos;
 
 namespace
@@ -33,6 +35,17 @@ concept HasProducts = requires(const C& coord) {
     Cross(coord, coord);
 };
 } // namespace
+
+TEST_CASE("IsInCoordRange accepts exactly the values of int32_t", "[core][coord]")
+{
+    constexpr int64_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int64_t Highest = std::numeric_limits<int32_t>::max();
+    STATIC_REQUIRE(IsInCoordRange(0));
+    STATIC_REQUIRE(IsInCoordRange(Lowest));
+    STATIC_REQUIRE(IsInCoordRange(Highest));
+    STATIC_REQUIRE_FALSE(IsInCoordRange(Lowest - 1));
+    STATIC_REQUIRE_FALSE(IsInCoordRange(Highest + 1));
+}
 
 TEST_CASE("Coordinate types have the documented component types", "[core][coord]")
 {

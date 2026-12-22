@@ -269,6 +269,15 @@ TEST_CASE("LocalToIndex and IndexToLocal are inverses, with X changing fastest",
     }
 }
 
+TEST_CASE("GetIndexStride is how much the index grows with one step along an axis", "[core][grid-space]")
+{
+    const GridSpace space{ 0.5, GENERATE(1, 3) };
+    CAPTURE(space.ChunkShift);
+    CHECK(GetIndexStride(space, 0) == LocalToIndex(space, CellCoord{ 1, 0, 0 }));
+    CHECK(GetIndexStride(space, 1) == LocalToIndex(space, CellCoord{ 0, 1, 0 }));
+    CHECK(GetIndexStride(space, 2) == LocalToIndex(space, CellCoord{ 0, 0, 1 }));
+}
+
 TEST_CASE("ForEachCellInChunk gives every cell of a chunk in the order of its array", "[core][grid-space]")
 {
     const GridSpace space{ 0.5, GENERATE(0, 1, 3) };

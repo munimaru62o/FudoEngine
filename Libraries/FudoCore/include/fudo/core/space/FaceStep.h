@@ -4,8 +4,8 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstdint>
-#include <limits>
 #include <optional>
 
 #include "fudo/core/space/Coord.h"
@@ -43,17 +43,21 @@ inline constexpr std::array<FaceStep, 6> FaceSteps{
     FaceStep{ 2, -1 },
 };
 
-/** The cell or chunk one step away, or std::nullopt past the end of the coordinates (int32_t). */
-template <class Tag>
-[[nodiscard]] constexpr std::optional<Vec3<Tag, int32_t>> TryStep(const Vec3<Tag, int32_t>& coord, const FaceStep& step)
+/**
+ * The cell or chunk one step away, or std::nullopt past the end of the coordinates (int32_t).
+ * For coordinates of columns too, which have no axis 2.
+ */
+template <class CoordType>
+    requires std::same_as<typename CoordType::ValueType, int32_t>
+[[nodiscard]] constexpr std::optional<CoordType> TryStep(const CoordType& coord, const FaceStep& step)
 {
     // In int64_t, since a step past the end would overflow int32_t (undefined behavior)
     const int64_t next = int64_t{ coord[step.Axis] } + step.Delta;
-    if (next < std::numeric_limits<int32_t>::min() || next > std::numeric_limits<int32_t>::max())
+    if (!IsInCoordRange(next))
     {
         return std::nullopt;
     }
-    Vec3<Tag, int32_t> neighbor = coord;
+    CoordType neighbor = coord;
     neighbor[step.Axis] = static_cast<int32_t>(next);
     return neighbor;
 }

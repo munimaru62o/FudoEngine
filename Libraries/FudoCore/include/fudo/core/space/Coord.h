@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "fudo/core/base/Assert.h"
@@ -163,6 +164,15 @@ using ColumnCoord = Vec2<ColumnTag, int32_t>;
 
 /** The index of a chunk in one grid of columns. */
 using ColumnChunkCoord = Vec2<ColumnChunkTag, int32_t>;
+
+/**
+ * Whether a component of a cell, chunk or column coordinate is within int32_t,
+ * for a value calculated in int64_t since it may be past the end (e.g. one step from a coordinate).
+ */
+[[nodiscard]] constexpr bool IsInCoordRange(int64_t value)
+{
+    return value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max();
+}
 
 /**
  * @struct ChunkCoordHash

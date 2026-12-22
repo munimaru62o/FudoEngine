@@ -293,7 +293,7 @@ namespace detail
 /**
  * The index of a cell in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
  * index = x + y * (cells per row) + z * (cells per layer).
- * Every chunk array uses this order, so it is defined only here, in IndexToLocal and in ForEachCellInChunk.
+ * Every chunk array uses this order, so it is defined only here and in the functions below (IndexToLocal, GetIndexStride and ForEachCellInChunk).
  *
  * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT.
  */
@@ -311,6 +311,13 @@ namespace detail
     FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
     const int32_t mask = GetChunkSizeInCells(space) - 1;
     return CellCoord{ index & mask, (index >> detail::GetRowShift(space)) & mask, index >> detail::GetLayerShift(space) };
+}
+
+/** How much the index of LocalToIndex grows with one step along an axis (0 for X, 1 for Y and 2 for Z), inside the chunk. */
+[[nodiscard]] inline int32_t GetIndexStride(const GridSpace& space, int32_t axis)
+{
+    FUDO_ASSERT_MSG(axis >= 0 && axis < CellCoord::AxisCount, "the axis must be 0, 1 or 2");
+    return int32_t{ 1 } << (axis * space.ChunkShift);
 }
 
 /**
