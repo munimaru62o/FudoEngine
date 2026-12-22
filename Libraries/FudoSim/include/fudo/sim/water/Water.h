@@ -5,22 +5,31 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 
 #include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/FunctionRef.h"
 #include "fudo/core/base/Profiler.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
-#include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/Api.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/water/WaterLayer.h"
 #include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim
 {
+namespace water
+{
+class LowerWater;
+class TopWater;
+struct WaterGrids;
+} // namespace water
+
 // The limits of the input. They are far beyond any real use, and far below the largest float,
 // so nothing overflows in the calculation, not even in a difference or a product of the values.
 
@@ -117,8 +126,10 @@ struct WaterDesc
  * so the water has momentum.
  *
  * - Water exists only in the chunks made with CreateChunk. Nothing flows out of them, as if there were a wall around them.
- * - Each column has one ground height and one body of water on it,
- *   so there is no water under a ceiling (tunnels, caves) and none in the air (waterfalls).
+ * - Each column has a ground height with water on it (the top layer),
+ *   and a layer of water for each space under it that it is given (e.g. under a bridge, in a tunnel). There is no water in the air (waterfalls).
+ * - Water flows between the layers of neighboring columns that are open to each other at some height.
+ *   A layer can be under pressure, so water rises on the other side of a tunnel that goes down and up again.
  * - The water does not know the terrain. Whoever owns both gives it the ground heights.
  * - Water is changed with Enqueue, and the next Step applies it: added once (AddWaterCommand),
  *   or at every step by sources and drains placed until they are removed (e.g. a spring, and the foot of a river).
@@ -142,8 +153,6 @@ struct WaterDesc
 class Water
 {
   private:
-    using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
-
     /**
      * @struct PlacedSource
      * @brief A source placed with SetWaterSourceCommand.
@@ -173,15 +182,15 @@ class Water
   public:
     // Move-only like the grids, with noexcept moves so the water can be stored in a Result
     Water(const Water&) = delete;
-    Water(Water&&) noexcept = default;
-    ~Water() = default;
+    FUDO_SIM_API Water(Water&&) noexcept;
+    FUDO_SIM_API ~Water();
 
   private:
     Water(const WaterDesc& desc, double gravity);
 
   public:
     Water& operator=(const Water&) = delete;
-    Water& operator=(Water&&) noexcept = default;
+    FUDO_SIM_API Water& operator=(Water&&) noexcept;
 
   public:
     [[nodiscard]] const core::ColumnSpace& GetSpace() const { return Desc.Space; }
@@ -191,18 +200,23 @@ class Water
     /**
      * Adds a chunk without water. From the next Step, water flows between it and the chunks next to it.
      *
-     * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::InvalidArgument for wrong heights.
+     * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::InvalidArgument for wrong heights or layers.
      *
      * @param groundHeights The height of the ground in each column (m), in the order of LocalToIndex. They are copied.
      *                      There must be GetCellsPerChunk(GetSpace()) of them, each within MaxGroundHeight.
+     * @param lowerLayers   The spaces for water under the ground heights, in the order of their columns,
+     *                      and from the highest to the lowest in a column. They are copied. Each must be within MaxGroundHeight,
+     *                      and under the ground height and the floor of the layer over it.
      */
-    [[nodiscard]] core::ValidationResult CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights);
+    [[nodiscard]] core::ValidationResult CreateChunk(
+        const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers = {});
 
     /**
      * Changes the ground of a chunk, e.g. after digging.
-     * Each column keeps the depth of its water, so the water level moves with the ground.
+     * Each column keeps the depth of its water, so the water level moves with the ground. The lower layers stay as they are.
      *
-     * Fails with ErrorCode::OutOfRange if the chunk does not exist, or ErrorCode::InvalidArgument for wrong heights.
+     * Fails with ErrorCode::OutOfRange if the chunk does not exist,
+     * or ErrorCode::InvalidArgument for wrong heights, also if one would be under the ceiling of a lower layer.
      * The heights are the same as for CreateChunk.
      */
     [[nodiscard]] core::ValidationResult SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights);
@@ -233,6 +247,11 @@ class Water
 
     // --- Reading ---
 
+    // Except for ForEachLayer, only the top layer is read
+
+    /** Calls fn for every layer of water in a column, also dry ones, from the top layer to the lowest. Nothing if its chunk does not exist. */
+    void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
+
     /** The depth of the water on a column (m). 0 if its chunk does not exist. */
     [[nodiscard]] FUDO_SIM_API float GetDepth(const core::ColumnCoord& column) const;
 
@@ -257,21 +276,21 @@ class Water
     // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the water.
     // The i-th view of the depths and of the ground heights are of the same chunk.
 
-    [[nodiscard]] int32_t GetChunkCount() const { return Depths.GetChunkCount(); }
+    [[nodiscard]] FUDO_SIM_API int32_t GetChunkCount() const;
 
     /**
      * The depths of the i-th chunk (m).
      *
      * @warning Valid only until the water is changed (CreateChunk, Step) or destroyed.
      */
-    [[nodiscard]] core::ChunkView<float, core::ColumnSpace> GetDepthView(int32_t index) const { return Depths.GetChunkView(index); }
+    [[nodiscard]] FUDO_SIM_API core::ChunkView<float, core::ColumnSpace> GetDepthView(int32_t index) const;
 
     /**
      * The ground heights of the i-th chunk (m).
      *
      * @warning Valid only until the water is changed (CreateChunk, SetGroundHeights) or destroyed.
      */
-    [[nodiscard]] core::ChunkView<float, core::ColumnSpace> GetGroundHeightView(int32_t index) const { return GroundHeights.GetChunkView(index); }
+    [[nodiscard]] FUDO_SIM_API core::ChunkView<float, core::ColumnSpace> GetGroundHeightView(int32_t index) const;
 
     /**
      * Writes the velocity of the water in each column of the i-th chunk, in the order of LocalToIndex, e.g. to draw how it flows.
@@ -296,15 +315,14 @@ class Water
     /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
     [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
 
-    // The parts of a Step, in order. Each visits every column,
-    // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
+    // const here too, unlike the objects that the pointers give in a const function
+    [[nodiscard]] const water::WaterGrids& GetTopGrids() const;
+    [[nodiscard]] const water::LowerWater& GetLower() const { return *Lower; }
+
+    // The first parts of a Step
 
     void ApplyCommands();
     void ApplySourcesAndDrains();
-    void UpdateFlows();
-    void UpdateOutflowScales();
-    void LimitFlows();
-    void MoveWater();
 
   private:
     WaterDesc Desc;
@@ -323,25 +341,9 @@ class Water
     /** By their Ids, ordered as well. */
     std::map<uint32_t, PlacedDrain> DrainsById;
 
-    // One value per column in each grid.
-    // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.
+    // Pointers, so that how the layers are kept stays out of this header. Never null, except in a moved-from object.
 
-    /** The height of the ground (m). */
-    FloatGrid GroundHeights;
-
-    /** The depth of the water (m). Never below 0. */
-    FloatGrid Depths;
-
-    /**
-     * The flow from the column to the next one along +X (m^3/s). Negative if the water flows the other way.
-     * The flow on the column's other side belongs to the column before it, so each side between two columns has one flow.
-     */
-    FloatGrid FlowsX;
-
-    /** The same along +Y. */
-    FloatGrid FlowsY;
-
-    /** The part of the flows out of the column that its water is enough for (0 to 1). Only used during a Step. */
-    FloatGrid OutflowScales;
+    std::unique_ptr<water::TopWater> Top;
+    std::unique_ptr<water::LowerWater> Lower;
 };
 } // namespace fudo::sim

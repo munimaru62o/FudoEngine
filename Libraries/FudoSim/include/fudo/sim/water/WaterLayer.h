@@ -1,0 +1,51 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include <cstdint>
+
+#include "fudo/sim/water/WaterVelocity.h"
+
+namespace fudo::sim
+{
+// A column has one layer of water for each open space in it, e.g. one on a bridge and one under it.
+// The top layer is the one on the ground height of the column. It is open to the sky.
+
+/**
+ * @struct LowerWaterLayer
+ * @brief The space for a layer of water under the ground height of a column, e.g. under a bridge or in a tunnel.
+ */
+struct LowerWaterLayer
+{
+    /** The column in its chunk, as LocalToIndex gives it. */
+    int32_t ColumnIndex = 0;
+
+    /** The height that the water stands on (m). */
+    float Floor = 0.0f;
+
+    /** The bottom of what is over the water (m). Above Floor. */
+    float Ceiling = 0.0f;
+};
+
+/**
+ * @struct WaterLayer
+ * @brief The water in one layer of a column, as Water::ForEachLayer gives it.
+ */
+struct WaterLayer
+{
+    /** The height that the water stands on (m). */
+    float Floor = 0.0f;
+
+    /** The bottom of what is over the water (m). Infinity for the top layer. */
+    float Ceiling = 0.0f;
+
+    /**
+     * The depth of the water (m). More than the height of the layer if the water is under pressure:
+     * Floor + Depth is the level that the water would rise to if the layer were open to the sky.
+     */
+    float Depth = 0.0f;
+
+    WaterVelocity Velocity;
+};
+} // namespace fudo::sim

@@ -9,12 +9,17 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <variant>
 
+#include "LowerWater.h"
+#include "TopWater.h"
 #include "WaterFlow.h"
+#include "WaterGrids.h"
 #include "WaterSurfaceBlend.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
@@ -24,21 +29,9 @@ namespace fudo::sim
 {
 namespace
 {
-using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
-using ChunkReader = core::ChunkNeighborReader<float, core::ColumnSpace>;
-
-/** The flows on the sides of a column. Nothing flows through the edge of the water. */
-water::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, const core::ColumnCoord& local)
-{
-    const float* fromBeforeX = flowsX.TryGetBefore(local, core::AxisX);
-    const float* fromBeforeY = flowsY.TryGetBefore(local, core::AxisY);
-    return water::ColumnFlows{
-        fromBeforeX != nullptr ? *fromBeforeX : 0.0f,
-        fromBeforeY != nullptr ? *fromBeforeY : 0.0f,
-        flowsX.Get(local),
-        flowsY.Get(local),
-    };
-}
+using water::ChunkReader;
+using water::FloatGrid;
+using water::GetColumnFlows;
 
 /** The value of a column, or nullptr if its chunk does not exist. The coordinates are int64_t, since they can be one past int32_t. */
 const float* TryGetAt(const FloatGrid& grid, int64_t x, int64_t y)
@@ -98,17 +91,20 @@ core::Result<Water> Water::Create(const WaterDesc& desc, double gravity)
 Water::Water(const WaterDesc& desc, double gravity)
     : Desc(desc)
     , Gravity(gravity)
-    , GroundHeights(desc.Space)
-    , Depths(desc.Space)
-    , FlowsX(desc.Space)
-    , FlowsY(desc.Space)
-    , OutflowScales(desc.Space)
+    , Top(std::make_unique<water::TopWater>(desc.Space))
+    , Lower(std::make_unique<water::LowerWater>())
 {
 }
 
-core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
+// Here, where TopWater and LowerWater are complete
+Water::Water(Water&&) noexcept = default;
+Water::~Water() = default;
+Water& Water::operator=(Water&&) noexcept = default;
+
+core::ValidationResult Water::CreateChunk(
+    const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers)
 {
-    if (GroundHeights.HasChunk(chunk))
+    if (Top->GetGrids().GroundHeights.HasChunk(chunk))
     {
         return core::MakeError(core::ErrorCode::AlreadyExists, "the water chunk already exists");
     }
@@ -116,20 +112,20 @@ core::ValidationResult Water::CreateChunk(const core::ColumnChunkCoord& chunk, s
     {
         return valid;
     }
+    if (const core::ValidationResult valid = water::LowerWater::Validate(groundHeights, lowerLayers); valid.HasError())
+    {
+        return valid;
+    }
 
-    // In every grid, so that the i-th chunk stays the same one in all of them
-    std::copy(groundHeights.begin(), groundHeights.end(), GroundHeights.CreateChunk(chunk, 0.0f).begin());
-    Depths.CreateChunk(chunk, 0.0f);
-    FlowsX.CreateChunk(chunk, 0.0f);
-    FlowsY.CreateChunk(chunk, 0.0f);
-    OutflowScales.CreateChunk(chunk, 0.0f);
+    Top->CreateChunk(chunk, groundHeights);
+    Lower->CreateChunk(Top->GetGrids(), lowerLayers);
     return core::MakeSuccess();
 }
 
 core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
 {
-    const std::span<float> storedHeights = GroundHeights.FindChunkData(chunk);
-    if (storedHeights.empty())
+    const std::optional<int32_t> index = Top->GetGrids().GroundHeights.FindChunkIndex(chunk);
+    if (!index.has_value())
     {
         return core::MakeError(core::ErrorCode::OutOfRange, "the water chunk does not exist");
     }
@@ -137,7 +133,12 @@ core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chu
     {
         return valid;
     }
-    std::copy(groundHeights.begin(), groundHeights.end(), storedHeights.begin());
+    if (const core::ValidationResult valid = water::LowerWater::Validate(groundHeights, Lower->GetLayers(*index)); valid.HasError())
+    {
+        return valid;
+    }
+    Top->SetGroundHeights(*index, groundHeights);
+    Lower->UpdatePipes(Top->GetGrids(), *index);
     return core::MakeSuccess();
 }
 
@@ -173,7 +174,7 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
     {
         return core::Unexpected{ column.GetError() };
     }
-    if (!Depths.HasChunk(core::CellToChunk(Desc.Space, *column)))
+    if (!GetTopGrids().Depths.HasChunk(core::CellToChunk(Desc.Space, *column)))
     {
         return core::MakeError(core::ErrorCode::OutOfRange, "there is no water chunk at the position");
     }
@@ -188,7 +189,7 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
 
 core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = Depths.FindCellsInWorldBox(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = GetTopGrids().Depths.FindCellsInWorldBox(command.Min, command.Max);
     if (columns.HasError())
     {
         return core::Unexpected{ columns.GetError() };
@@ -206,23 +207,36 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
 
 core::ValidationResult Water::ValidateCommand(const SetWaterDrainCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = Depths.FindCellsInWorldBox(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = GetTopGrids().Depths.FindCellsInWorldBox(command.Min, command.Max);
     return columns.HasError() ? core::ValidationResult{ core::Unexpected{ columns.GetError() } } : core::MakeSuccess();
+}
+
+const water::WaterGrids& Water::GetTopGrids() const
+{
+    return Top->GetGrids();
 }
 
 void Water::Step()
 {
     ApplyCommands();
     ApplySourcesAndDrains();
+
+    // LowerWater does each part after TopWater, and corrects the top layer where it is joined to lower ones
+    water::WaterGrids& grids = Top->GetGrids();
+    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     {
         const core::ProfileScope scope(Profiler, "Fudo Water Flows");
-        UpdateFlows();
-        UpdateOutflowScales();
-        LimitFlows();
+        Top->UpdateFlows(settings);
+        Lower->UpdateFlows(grids, settings);
+        Top->UpdateOutflowScales(settings);
+        Lower->UpdateOutflowScales(grids, settings);
+        Top->LimitFlows();
+        Lower->LimitFlows(grids);
     }
     {
         const core::ProfileScope scope(Profiler, "Fudo Water Move");
-        MoveWater();
+        Top->MoveWater(settings);
+        Lower->MoveWater(grids, settings);
     }
 }
 
@@ -233,9 +247,13 @@ void Water::ApplyCommands()
     const auto apply = [this, cellArea]<class T>(const T& command) {
         if constexpr (std::same_as<T, AddWaterCommand>)
         {
-            float* depth = Depths.TryGet(core::WorldToCell(Desc.Space, command.Position));
-            FUDO_ASSERT_MSG(depth != nullptr, "the water chunk must exist");
-            *depth += static_cast<float>(command.Volume / cellArea);
+            const core::ColumnCoord column = core::WorldToCell(Desc.Space, command.Position);
+            const std::optional<int32_t> chunk = Top->GetGrids().Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
+            FUDO_ASSERT_MSG(chunk.has_value(), "the water chunk must exist");
+            const int32_t index = core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, column));
+            float* lowerDepth = Lower->FindDepth(*chunk, index, command.Position.Z);
+            float& depth = lowerDepth != nullptr ? *lowerDepth : Top->GetGrids().Depths.GetChunkData(*chunk)[static_cast<std::size_t>(index)];
+            depth += static_cast<float>(command.Volume / cellArea);
         }
         else if constexpr (std::same_as<T, SetWaterSourceCommand>)
         {
@@ -264,7 +282,7 @@ void Water::ApplySourcesAndDrains()
 {
     // Enqueue checked that every column of each box is in a chunk
     const auto getDepth = [this](const core::ColumnCoord& column) -> float& {
-        float* depth = Depths.TryGet(column);
+        float* depth = Top->GetGrids().Depths.TryGet(column);
         FUDO_ASSERT_MSG(depth != nullptr, "the water chunk must exist");
         return *depth;
     };
@@ -279,133 +297,91 @@ void Water::ApplySourcesAndDrains()
     }
 }
 
-void Water::UpdateFlows()
-{
-    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
-    for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
-    {
-        const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
-        const ChunkReader groundHeights(GroundHeights, chunk);
-        const ChunkReader depths(Depths, chunk);
-        const std::span<float> flowsX = FlowsX.GetChunkData(i);
-        const std::span<float> flowsY = FlowsY.GetChunkData(i);
-        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
-            const float groundHeight = groundHeights.Get(local);
-            const float depth = depths.Get(local);
-            // At the edge of the water there is no next column, and the flow stays 0
-            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisX); nextGroundHeight != nullptr)
-            {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisX));
-                flowsX[index] = water::UpdateFlow(flowsX[index], difference, settings);
-            }
-            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisY); nextGroundHeight != nullptr)
-            {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisY));
-                flowsY[index] = water::UpdateFlow(flowsY[index], difference, settings);
-            }
-        });
-    }
-}
-
-void Water::UpdateOutflowScales()
-{
-    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
-    for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
-    {
-        const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
-        const ChunkReader flowsX(FlowsX, chunk);
-        const ChunkReader flowsY(FlowsY, chunk);
-        const std::span<const float> depths = Depths.GetChunkData(i);
-        const std::span<float> scales = OutflowScales.GetChunkData(i);
-        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
-            const float outflow = water::GetOutflow(GetColumnFlows(flowsX, flowsY, local));
-            scales[index] = water::GetOutflowScale(depths[index], outflow, settings);
-        });
-    }
-}
-
-void Water::LimitFlows()
-{
-    for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
-    {
-        const ChunkReader scales(OutflowScales, Depths.GetChunkCoord(i));
-        const std::span<float> flowsX = FlowsX.GetChunkData(i);
-        const std::span<float> flowsY = FlowsY.GetChunkData(i);
-        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
-            const float scale = scales.Get(local);
-            if (const float* nextScale = scales.TryGetNext(local, core::AxisX); nextScale != nullptr)
-            {
-                flowsX[index] = water::LimitFlow(flowsX[index], scale, *nextScale);
-            }
-            if (const float* nextScale = scales.TryGetNext(local, core::AxisY); nextScale != nullptr)
-            {
-                flowsY[index] = water::LimitFlow(flowsY[index], scale, *nextScale);
-            }
-        });
-    }
-}
-
-void Water::MoveWater()
-{
-    const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
-    for (int32_t i = 0; i < Depths.GetChunkCount(); ++i)
-    {
-        const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(i);
-        const ChunkReader flowsX(FlowsX, chunk);
-        const ChunkReader flowsY(FlowsY, chunk);
-        const std::span<float> depths = Depths.GetChunkData(i);
-        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
-            depths[index] = water::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, local), settings);
-        });
-    }
-}
-
 void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const
 {
+    const water::WaterGrids& top = GetTopGrids();
     const bool hasRightSize = velocities.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
     FUDO_ASSERT_MSG(hasRightSize, "velocities must have one element for each column of a chunk");
     if (!hasRightSize)
     {
         return;
     }
-    const core::ColumnChunkCoord chunk = Depths.GetChunkCoord(index);
-    const ChunkReader flowsX(FlowsX, chunk);
-    const ChunkReader flowsY(FlowsY, chunk);
-    const std::span<const float> depths = Depths.GetChunkData(index);
+    const core::ColumnChunkCoord chunk = top.Depths.GetChunkCoord(index);
+    const ChunkReader flowsX(top.FlowsX, chunk);
+    const ChunkReader flowsY(top.FlowsY, chunk);
+    const std::span<const float> depths = top.Depths.GetChunkData(index);
     const float cellSize = static_cast<float>(Desc.Space.CellSize);
+    // Where the top layer is joined to lower ones, the water also flows through those pipes
+    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopFlows(index);
     core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
-        velocities[column] = water::GetVelocity(GetColumnFlows(flowsX, flowsY, local), depths[column], cellSize);
+        const water::ColumnFlows flows = GetColumnFlows(flowsX, flowsY, local);
+        velocities[column] = water::GetVelocity(lowerFlows.empty() ? flows : water::AddFlows(flows, lowerFlows[column]), depths[column], cellSize);
     });
 }
 
 WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
 {
+    const water::WaterGrids& top = GetTopGrids();
     // Nothing flows through the edge of the water, as in GetColumnFlows
     const auto flowOrZero = [](const float* flow) { return flow != nullptr ? *flow : 0.0f; };
     const water::ColumnFlows flows{
-        flowOrZero(TryGetAt(FlowsX, int64_t{ column.X } - 1, column.Y)),
-        flowOrZero(TryGetAt(FlowsY, column.X, int64_t{ column.Y } - 1)),
-        FlowsX.Get(column),
-        FlowsY.Get(column),
+        flowOrZero(TryGetAt(top.FlowsX, int64_t{ column.X } - 1, column.Y)),
+        flowOrZero(TryGetAt(top.FlowsY, column.X, int64_t{ column.Y } - 1)),
+        top.FlowsX.Get(column),
+        top.FlowsY.Get(column),
     };
-    return water::GetVelocity(flows, Depths.Get(column), static_cast<float>(Desc.Space.CellSize));
+    const int32_t chunk = *top.Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
+    const std::size_t index = static_cast<std::size_t>(core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, column)));
+    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopFlows(chunk);
+    return water::GetVelocity(lowerFlows.empty() ? flows : water::AddFlows(flows, lowerFlows[index]),
+        top.Depths.GetChunkData(chunk)[index],
+        static_cast<float>(Desc.Space.CellSize));
+}
+
+void Water::ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const
+{
+    const water::WaterGrids& top = GetTopGrids();
+    const std::optional<int32_t> chunk = top.Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
+    if (!chunk.has_value())
+    {
+        return;
+    }
+    fn(WaterLayer{ top.GroundHeights.Get(column), std::numeric_limits<float>::infinity(), top.Depths.Get(column), GetColumnVelocity(column) });
+    const int32_t index = core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, column));
+    GetLower().ForEachLayer(*chunk, index, static_cast<float>(Desc.Space.CellSize), fn);
+}
+
+int32_t Water::GetChunkCount() const
+{
+    return GetTopGrids().Depths.GetChunkCount();
+}
+
+core::ChunkView<float, core::ColumnSpace> Water::GetDepthView(int32_t index) const
+{
+    return GetTopGrids().Depths.GetChunkView(index);
+}
+
+core::ChunkView<float, core::ColumnSpace> Water::GetGroundHeightView(int32_t index) const
+{
+    return GetTopGrids().GroundHeights.GetChunkView(index);
 }
 
 float Water::GetDepth(const core::ColumnCoord& column) const
 {
-    const float* depth = Depths.TryGet(column);
+    const float* depth = GetTopGrids().Depths.TryGet(column);
     return depth != nullptr ? *depth : 0.0f;
 }
 
 const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
 {
-    return GroundHeights.TryGet(column);
+    return GetTopGrids().GroundHeights.TryGet(column);
 }
 
 std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
 {
+    const water::WaterGrids& top = GetTopGrids();
     const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
-    if (column.HasError() || !Depths.HasChunk(core::CellToChunk(Desc.Space, *column)))
+    if (column.HasError() || !top.Depths.HasChunk(core::CellToChunk(Desc.Space, *column)))
     {
         return std::nullopt;
     }
@@ -422,13 +398,13 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
         // In the order of BlendColumns: along X first, then along Y. A column past int32_t has no chunk
         const int64_t columnX = static_cast<int64_t>(firstX) + static_cast<int64_t>(i % 2);
         const int64_t columnY = static_cast<int64_t>(firstY) + static_cast<int64_t>(i / 2);
-        const float* groundHeight = TryGetAt(GroundHeights, columnX, columnY);
+        const float* groundHeight = TryGetAt(top.GroundHeights, columnX, columnY);
         if (groundHeight == nullptr)
         {
             continue;
         }
         const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
-        waters[i] = water::ColumnWater{ *groundHeight, Depths.Get(around), GetColumnVelocity(around) };
+        waters[i] = water::ColumnWater{ *groundHeight, top.Depths.Get(around), GetColumnVelocity(around) };
         columns[i] = &waters[i];
     }
     return water::BlendColumns(columns, static_cast<float>(x - firstX), static_cast<float>(y - firstY));
@@ -436,17 +412,18 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
 
 bool Water::IsUnderwater(const core::WorldPos& pos) const
 {
+    const water::WaterGrids& top = GetTopGrids();
     const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
     if (column.HasError())
     {
         return false;
     }
-    const float* groundHeight = GroundHeights.TryGet(*column);
+    const float* groundHeight = top.GroundHeights.TryGet(*column);
     if (groundHeight == nullptr)
     {
         return false;
     }
     const double heightAboveGround = pos.Z - static_cast<double>(*groundHeight);
-    return heightAboveGround >= 0.0 && heightAboveGround < static_cast<double>(Depths.Get(*column));
+    return heightAboveGround >= 0.0 && heightAboveGround < static_cast<double>(top.Depths.Get(*column));
 }
 } // namespace fudo::sim
