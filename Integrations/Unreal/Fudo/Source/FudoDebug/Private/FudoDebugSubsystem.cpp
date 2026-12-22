@@ -4,12 +4,12 @@
 #include "FudoDebugSubsystem.h"
 
 #include "Engine/World.h"
-#include "FudoDebugTerrainView.h"
-#include "FudoDebugView.h"
-#include "FudoDebugWaterFlowView.h"
-#include "FudoDebugWaterView.h"
-#include "FudoDebugWindView.h"
 #include "HAL/IConsoleManager.h"
+#include "Views/FudoDebugTerrainView.h"
+#include "Views/FudoDebugView.h"
+#include "Views/FudoDebugWaterFlowView.h"
+#include "Views/FudoDebugWaterView.h"
+#include "Views/FudoDebugWindView.h"
 #include "World/FudoWorldSubsystem.h"
 
 namespace

@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "FudoDebugView.h"
+#include "Views/FudoDebugView.h"
 
 #include "FudoDebugWaterView.generated.h"
 
