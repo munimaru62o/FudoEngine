@@ -4,7 +4,6 @@
 #include "LowerWater.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -116,13 +115,13 @@ bool LowerWater::IsBefore(const Pipe& a, const Pipe& b)
     return getKey(a) < getKey(b);
 }
 
-std::array<int32_t, 2> LowerWater::GetLayerRange(const ChunkLayers& chunk, int32_t column)
+LowerWater::LayerRange LowerWater::GetLayerRange(const ChunkLayers& chunk, int32_t column)
 {
     if (chunk.Layers.empty())
     {
-        return { 0, 0 };
+        return LayerRange{};
     }
-    return { chunk.FirstLayers[static_cast<std::size_t>(column)], chunk.FirstLayers[static_cast<std::size_t>(column) + 1] };
+    return LayerRange{ chunk.FirstLayers[static_cast<std::size_t>(column)], chunk.FirstLayers[static_cast<std::size_t>(column) + 1] };
 }
 
 LowerWaterLayer LowerWater::GetSpace(const WaterGrids& grids, const LayerId& id) const
@@ -193,17 +192,17 @@ void LowerWater::MakePipes(const WaterGrids& grids, int32_t chunk)
 
 void LowerWater::MakePipesBetween(const WaterGrids& grids, const LayerId& from, const LayerId& to, int32_t axis)
 {
-    const std::array<int32_t, 2> fromRange = GetLayerRange(GetChunk(from.Chunk), from.Column);
-    const std::array<int32_t, 2> toRange = GetLayerRange(GetChunk(to.Chunk), to.Column);
-    if (fromRange[0] == fromRange[1] && toRange[0] == toRange[1])
+    const LayerRange fromRange = GetLayerRange(GetChunk(from.Chunk), from.Column);
+    const LayerRange toRange = GetLayerRange(GetChunk(to.Chunk), to.Column);
+    if (fromRange.First == fromRange.End && toRange.First == toRange.End)
     {
         return;
     }
 
     // The top layer, then the lower ones
-    const auto forEachId = [](const LayerId& top, const std::array<int32_t, 2>& range, const auto& fn) {
+    const auto forEachId = [](const LayerId& top, const LayerRange& range, const auto& fn) {
         fn(top);
-        for (int32_t layer = range[0]; layer < range[1]; ++layer)
+        for (int32_t layer = range.First; layer < range.End; ++layer)
         {
             fn(LayerId{ top.Chunk, top.Column, layer });
         }
@@ -213,7 +212,7 @@ void LowerWater::MakePipesBetween(const WaterGrids& grids, const LayerId& from, 
         const LowerWaterLayer spaceB = GetSpace(grids, b);
         return std::max(spaceA.Floor, spaceB.Floor) < std::min(spaceA.Ceiling, spaceB.Ceiling);
     };
-    const auto countJoined = [&](const LayerId& id, const LayerId& otherTop, const std::array<int32_t, 2>& otherRange) {
+    const auto countJoined = [&](const LayerId& id, const LayerId& otherTop, const LayerRange& otherRange) {
         int32_t count = 0;
         forEachId(otherTop, otherRange, [&](const LayerId& other) { count += areJoined(id, other) ? 1 : 0; });
         return count;
@@ -395,9 +394,9 @@ void LowerWater::MoveWater(WaterGrids& grids, const FlowSettings& settings)
 float* LowerWater::FindDepth(int32_t chunk, int32_t column, double height)
 {
     ChunkLayers& layers = GetChunk(chunk);
-    const std::array<int32_t, 2> range = GetLayerRange(layers, column);
+    const LayerRange range = GetLayerRange(layers, column);
     // The lowest layer whose ceiling is above the height, so a height in the ground under a layer belongs to that layer
-    for (int32_t layer = range[1] - 1; layer >= range[0]; --layer)
+    for (int32_t layer = range.End - 1; layer >= range.First; --layer)
     {
         if (height < static_cast<double>(layers.Layers[static_cast<std::size_t>(layer)].Ceiling))
         {
@@ -410,8 +409,8 @@ float* LowerWater::FindDepth(int32_t chunk, int32_t column, double height)
 void LowerWater::ForEachLayer(int32_t chunk, int32_t column, float cellSize, core::FunctionRef<void(const WaterLayer&)> fn) const
 {
     const ChunkLayers& layers = GetChunk(chunk);
-    const std::array<int32_t, 2> range = GetLayerRange(layers, column);
-    for (int32_t i = range[0]; i < range[1]; ++i)
+    const LayerRange range = GetLayerRange(layers, column);
+    for (int32_t i = range.First; i < range.End; ++i)
     {
         const std::size_t index = static_cast<std::size_t>(i);
         const LowerWaterLayer& space = layers.Layers[index];

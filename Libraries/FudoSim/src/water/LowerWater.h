@@ -57,6 +57,16 @@ class LowerWater
     };
 
     /**
+     * @struct LayerRange
+     * @brief The lower layers of one column: the indices in ChunkLayers::Layers from First to before End.
+     */
+    struct LayerRange
+    {
+        int32_t First = 0;
+        int32_t End = 0;
+    };
+
+    /**
      * @struct Pipe
      * @brief The pipe between a layer (From) and one in the next column along an axis (To).
      */
@@ -154,8 +164,8 @@ class LowerWater
     [[nodiscard]] ChunkLayers& GetChunk(int32_t chunk) { return Chunks[static_cast<std::size_t>(chunk)]; }
     [[nodiscard]] const ChunkLayers& GetChunk(int32_t chunk) const { return Chunks[static_cast<std::size_t>(chunk)]; }
 
-    /** The indices in Layers of a column of a chunk, from the first to one past the last. */
-    [[nodiscard]] static std::array<int32_t, 2> GetLayerRange(const ChunkLayers& chunk, int32_t column);
+    /** Empty (First is End) if the column has no lower layers. */
+    [[nodiscard]] static LayerRange GetLayerRange(const ChunkLayers& chunk, int32_t column);
 
     /** The floor and the ceiling of a layer. */
     [[nodiscard]] LowerWaterLayer GetSpace(const WaterGrids& grids, const LayerId& id) const;

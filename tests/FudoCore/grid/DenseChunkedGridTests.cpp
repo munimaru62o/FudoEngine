@@ -231,9 +231,9 @@ TEST_CASE("FindNeighbors gives the chunks that share a face", "[core][dense-chun
     }
 
     // The chunk itself does not exist, and { 1, 1, 0 } shares only an edge with it
-    const ChunkNeighbors<3> neighbors = grid.FindNeighbors(ChunkCoord{ 0, 0, 0 });
-    CHECK(neighbors.Befores == std::array<std::optional<int32_t>, 3>{ 1, std::nullopt, 4 });
-    CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, 3>{ std::nullopt, 0, 2 });
+    const ChunkNeighbors<ChunkCoord::AxisCount> neighbors = grid.FindNeighbors(ChunkCoord{ 0, 0, 0 });
+    CHECK(neighbors.Befores == std::array<std::optional<int32_t>, ChunkCoord::AxisCount>{ 1, std::nullopt, 4 });
+    CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, ChunkCoord::AxisCount>{ std::nullopt, 0, 2 });
 }
 
 TEST_CASE("There are no neighbors past the end of the chunk coordinates", "[core][dense-chunked-grid]")
@@ -245,9 +245,9 @@ TEST_CASE("There are no neighbors past the end of the chunk coordinates", "[core
     (void)grid.CreateChunk(ColumnChunkCoord{ Highest, Highest }, 0.0f);
     (void)grid.CreateChunk(ColumnChunkCoord{ Lowest, Lowest }, 0.0f);
 
-    const ChunkNeighbors<2> neighbors = grid.FindNeighbors(ColumnChunkCoord{ Lowest, Highest });
-    CHECK(neighbors.Befores == std::array<std::optional<int32_t>, 2>{});
-    CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, 2>{});
+    const ChunkNeighbors<ColumnChunkCoord::AxisCount> neighbors = grid.FindNeighbors(ColumnChunkCoord{ Lowest, Highest });
+    CHECK(neighbors.Befores == std::array<std::optional<int32_t>, ColumnChunkCoord::AxisCount>{});
+    CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, ColumnChunkCoord::AxisCount>{});
 }
 
 TEST_CASE("The same CreateChunk / RemoveChunk calls give the same order", "[core][dense-chunked-grid]")
