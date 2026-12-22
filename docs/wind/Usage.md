@@ -107,6 +107,12 @@ Smooth it in your own code if something needs a wind that changes smoothly.
 ### Forces
 
 A force pulls the wind in a box toward a velocity at every calculation, until it is removed.
+
+**With a component.** Add a `UFudoWindForceComponent` (Fudo Wind Force) to an actor, scale its box, and turn it so its arrow points where the air should go.
+`Speed` is the velocity along the arrow (cm/s), and `Rate` is described below.
+It is turned on and off, changed and moved during play like the [sources and drains of the water](../water/Usage.md#sources-and-drains).
+
+**From code.** Use `AddForce` to place one without a component.
 Like the sources of the water, each force has an **owner**, and it is removed when the owner is destroyed.
 
 ```cpp
@@ -127,9 +133,7 @@ void AMyVent::BeginPlay()
 - The air keeps even, so the air around the box is drawn in on one side and blown out on the other.
   Where the air cannot flow freely (for example in a closed room), the wind in the box stays slower than the velocity.
 - Where forces overlap, both pull, and the wind ends up between their velocities.
-- An owner that is destroyed is noticed after the next frame that advances the world.
-
-`AFudoSampleFan` in the sample project is a complete example.
+- An owner that is destroyed is noticed after the next frame that advances the world. A component removes its own right away.
 
 ## Particles (Niagara)
 

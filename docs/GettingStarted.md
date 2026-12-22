@@ -80,9 +80,9 @@ When a setting is not valid, the reason is logged, and either Fudo or the part t
 When play begins, it turns what is in its box into cells. The meshes need simple collision.
 See [Using the terrain](terrain/Usage.md).
 
-**Water.** Place an `AFudoWaterArea` and scale its box over the place where water can be. Then add water in play, for example in the level Blueprint:
-on BeginPlay, get the Fudo World Subsystem, get its water, and call Enqueue Add with a location in the area and a volume in cubic meters.
-To keep water coming, Add Source places a spring instead. See [Using the water](water/Usage.md).
+**Water.** Place an `AFudoWaterArea` and scale its box over the place where water can be. Then add a Fudo Water Source component to an actor inside the area, and water comes out of its box while playing.
+To add water once instead, for example in the level Blueprint, get the Fudo World Subsystem, get its water, and call Enqueue Add
+with a location in the area and a volume in cubic meters. See [Using the water](water/Usage.md).
 
 **Wind.** Place an `AFudoWindArea` over the air where the wind should be, a little larger than the place to watch, and set its `AmbientWind`.
 See [Using the wind](wind/Usage.md).

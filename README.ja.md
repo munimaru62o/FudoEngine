@@ -35,8 +35,8 @@ Fudo 自身が持つ描画機能は、デバッグビューのみです。
 | | コア | Unreal Engine プラグイン |
 |---|---|---|
 | **地形** | チャンク内のマテリアルセル（何かが配置された場所のみ生成）<br>セルの部分的な充填により、地面が細かい段差で上昇<br>固定ステップで適用されるコマンドとしての編集<br>線分に沿ったセルの取得（ピッキング） | ランドスケープとスタティックメッシュの地形へのキャプチャ（`AFudoCaptureArea`）<br>エディタでのベイク（`AFudoBakedTerrain`）<br>DataTable からのマテリアル定義 |
-| **水** | 表面を流れ、掘削や建築に応じて地形に追従<br>削除されるまで維持されるソースとドレイン | ウォーターエリア（`AFudoWaterArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWater`）<br>マテリアル用テクスチャ（`UFudoWaterParametersComponent`、`FudoWater.ush`）<br>浮力のある物理ボディ（`UFudoBuoyancyComponent`） |
-| **風** | 空気を均一に保つ 3D グリッドと環境風<br>地形によって面ごとに遮られるため、薄い壁でも止まる<br>ボックス内の速度へ引き寄せる力 | ウィンドエリア（`AFudoWindArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWind`） |
+| **水** | 表面を流れ、掘削や建築に応じて地形に追従<br>削除されるまで維持されるソースとドレイン | ウォーターエリア（`AFudoWaterArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWater`）<br>マテリアル用テクスチャ（`UFudoWaterParametersComponent`、`FudoWater.ush`）<br>ソースとドレインのコンポーネント（`UFudoWaterSourceComponent`、`UFudoWaterDrainComponent`）<br>浮力のある物理ボディ（`UFudoBuoyancyComponent`） |
+| **風** | 空気を均一に保つ 3D グリッドと環境風<br>地形によって面ごとに遮られるため、薄い壁でも止まる<br>ボックス内の速度へ引き寄せる力 | ウィンドエリア（`AFudoWindArea`）、C++ およびブループリントからの読み取りと変更（`UFudoWind`）<br>扇風機などの力のコンポーネント（`UFudoWindForceComponent`） |
 | **パーティクル** | | Niagara システム向けの水と風のパラメータ連携（`UFudoNiagaraParametersComponent`） |
 | **ツール** | 変更されたチャンクの追跡により、リーダー（読み取り側）は変更分のみを更新 | 地形・水とその流れ・風のデバッグビュー<br>`stat Fudo` および Unreal Insights でのステップ内各処理の所要時間計測 |
 

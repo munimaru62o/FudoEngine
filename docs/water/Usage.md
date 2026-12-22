@@ -53,7 +53,7 @@ flowchart LR
 | 1. Settings | Set the Fudo settings in Project Settings > Plugins > Fudo (see [Settings](#settings)), including a materials DataTable with at least the empty material (Id 0) and one solid material. |
 | 2. Water area | Place an `AFudoWaterArea` and scale its box over the place where water can be. The bottom of the box is the lowest ground. |
 | 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. See [Using the terrain](../terrain/Usage.md). |
-| 4. Water | Add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |
+| 4. Water | Add a Fudo Water Source component to an actor inside the area for a spring (see [Sources and drains](#sources-and-drains)), or add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |
 | 5. Look at it | Turn on the debug views (console: `Fudo.Debug.ShowWater 1` for the water colored by depth, orange where it is too thin for floating things, and `Fudo.Debug.ShowWaterFlow 1` for arrows of its flow. See [Debug views](../debug/Usage.md)), or draw it with your own material (see [Drawing the water](#drawing-the-water)). |
 | 6. Float things | Add a `UFudoBuoyancyComponent` to an actor whose root simulates physics (see [Floating objects](#floating-objects)). |
 
@@ -119,6 +119,15 @@ The exception is the surface texture: once it is made, it is kept with the last 
 ### Sources and drains
 
 A source or a drain stays until it is removed, so the water keeps coming in or going out at the same rate whatever the frame rate is.
+
+**With a component.** Add a `UFudoWaterSourceComponent` (Fudo Water Source) or a `UFudoWaterDrainComponent` (Fudo Water Drain) to an actor,
+and scale its box over the columns. No code is needed: it works from when play begins until it is destroyed.
+
+- `CubicMetersPerSecond` is how much water a source adds in all. Change it during play with `SetCubicMetersPerSecond`.
+- `Deactivate` stops it, and `Activate` starts it again. Turn off **Auto Activate** to begin play without it.
+- After moving or resizing the box during play, call `UpdatePlacement`.
+
+**From code.** Use `AddSource` and `AddDrain` to place one without a component.
 Each one has an **owner**: when the owner is destroyed, it is removed for you, so an actor can place one in `BeginPlay` and forget it.
 
 ```cpp
@@ -137,7 +146,7 @@ void AMySpring::BeginPlay()
   Every column must be inside the area, and at least one must be inside the box.
 - Where a drain overlaps a source, the drain wins.
 - To remove one early, keep the Id that `AddSource` or `AddDrain` returns and call `RemoveSource` or `RemoveDrain`.
-  An owner that is destroyed is noticed after the next frame that advances the world, so its source or drain works for one more frame at most.
+  An owner that is destroyed is noticed after the next frame that advances the world, so its source or drain works for one more frame at most. A component removes its own right away.
 
 ## Drawing the water
 
