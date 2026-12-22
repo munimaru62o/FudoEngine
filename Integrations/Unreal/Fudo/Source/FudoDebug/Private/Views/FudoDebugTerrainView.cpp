@@ -14,47 +14,13 @@
 #include <optional>
 
 #include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/space/FaceStep.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
 namespace
 {
-/**
- * @struct FFaceStep
- * @brief The step to a neighbor that shares a face with a cell or a chunk.
- */
-struct FFaceStep
-{
-    int32 X = 0;
-    int32 Y = 0;
-    int32 Z = 0;
-};
-
-constexpr FFaceStep FaceSteps[] = {
-    FFaceStep{ 1, 0, 0 },
-    FFaceStep{ -1, 0, 0 },
-    FFaceStep{ 0, 1, 0 },
-    FFaceStep{ 0, -1, 0 },
-    FFaceStep{ 0, 0, 1 },
-    FFaceStep{ 0, 0, -1 },
-};
-
-/** A coordinate one step away, or std::nullopt past the end of int32 (the end of the cell coordinates). */
-template <class Coord>
-std::optional<Coord> TakeStep(const Coord& coord, const FFaceStep& step)
-{
-    const int64 x = int64{ coord.X } + step.X;
-    const int64 y = int64{ coord.Y } + step.Y;
-    const int64 z = int64{ coord.Z } + step.Z;
-    const auto isInRange = [](int64 value) { return value >= MIN_int32 && value <= MAX_int32; };
-    if (!isInRange(x) || !isInRange(y) || !isInRange(z))
-    {
-        return std::nullopt;
-    }
-    return Coord{ static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z) };
-}
-
 /**
  * Whether the six neighbors of a cell are all full, so no part of the cell can be seen.
  * A partly filled neighbor leaves a part of the cell open (e.g. the top of a full cell under a partly filled one).
@@ -67,17 +33,12 @@ bool IsEnclosedByFullCells(
     const fudo::core::GridSpace space = chunk.GetSpace();
     const int32 lastLocal = fudo::core::GetChunkSizeInCells(space) - 1;
     const fudo::core::CellCoord firstCell = fudo::core::ChunkToCell(space, chunk.GetCoord());
-    for (const FFaceStep& step : FaceSteps)
+    for (const fudo::core::FaceStep& step : fudo::core::FaceSteps)
     {
         // Inside the chunk by its own view, which is faster than asking the terrain
-        const fudo::core::CellCoord neighborLocal{ local.X + step.X, local.Y + step.Y, local.Z + step.Z };
-        const bool isInChunk = neighborLocal.X >= 0
-            && neighborLocal.X <= lastLocal
-            && neighborLocal.Y >= 0
-            && neighborLocal.Y <= lastLocal
-            && neighborLocal.Z >= 0
-            && neighborLocal.Z <= lastLocal;
-        if (isInChunk)
+        fudo::core::CellCoord neighborLocal = local;
+        neighborLocal[step.Axis] += step.Delta;
+        if (neighborLocal[step.Axis] >= 0 && neighborLocal[step.Axis] <= lastLocal)
         {
             if (chunk.Get(neighborLocal).Fill != fudo::terrain::FullFill)
             {
@@ -85,7 +46,7 @@ bool IsEnclosedByFullCells(
             }
             continue;
         }
-        const std::optional<fudo::core::CellCoord> neighbor = TakeStep(firstCell + local, step);
+        const std::optional<fudo::core::CellCoord> neighbor = fudo::core::TryStep(firstCell + local, step);
         if (!neighbor.has_value() || terrain.GetCell(*neighbor).Fill != fudo::terrain::FullFill)
         {
             return false;
@@ -127,9 +88,9 @@ void AFudoDebugTerrainView::Update(const UFudoWorldSubsystem& subsystem)
             RemoveChunk(change.Coord);
         }
         addChunk(change.Coord);
-        for (const FFaceStep& step : FaceSteps)
+        for (const fudo::core::FaceStep& step : fudo::core::FaceSteps)
         {
-            if (const std::optional<fudo::core::ChunkCoord> neighbor = TakeStep(change.Coord, step); neighbor.has_value())
+            if (const std::optional<fudo::core::ChunkCoord> neighbor = fudo::core::TryStep(change.Coord, step); neighbor.has_value())
             {
                 addChunk(*neighbor);
             }
