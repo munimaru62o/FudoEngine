@@ -73,19 +73,9 @@ class FUDODEBUG_API UFudoDebugSubsystem : public UTickableWorldSubsystem
     void ShowView(bool shouldShow, TSubclassOf<AFudoDebugView> viewClass, TObjectPtr<AFudoDebugView>& view);
 
   private:
-    // The views while their console variables are on, or null
-
+    /** The view of each part while its console variable is on, or null. In the order of ViewKinds in the .cpp file. */
     UPROPERTY()
-    TObjectPtr<AFudoDebugView> TerrainView;
-
-    UPROPERTY()
-    TObjectPtr<AFudoDebugView> WaterView;
-
-    UPROPERTY()
-    TObjectPtr<AFudoDebugView> WaterFlowView;
-
-    UPROPERTY()
-    TObjectPtr<AFudoDebugView> WindView;
+    TArray<TObjectPtr<AFudoDebugView>> Views;
 
     FDelegateHandle SteppedHandle;
 };
