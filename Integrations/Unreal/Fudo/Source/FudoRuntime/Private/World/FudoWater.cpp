@@ -19,6 +19,21 @@
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
 
+namespace
+{
+// Removing never fails
+
+void EnqueueRemoveSource(fudo::world::World& world, uint32_t id)
+{
+    verify(!world.Enqueue(fudo::sim::RemoveWaterSourceCommand{ id }).HasError());
+}
+
+void EnqueueRemoveDrain(fudo::world::World& world, uint32_t id)
+{
+    verify(!world.Enqueue(fudo::sim::RemoveWaterDrainCommand{ id }).HasError());
+}
+} // namespace
+
 bool UFudoWater::EnqueueAdd(const FVector& Location, float CubicMeters)
 {
     if (FudoWorld == nullptr)
@@ -37,85 +52,27 @@ bool UFudoWater::EnqueueAdd(const FVector& Location, float CubicMeters)
 
 int32 UFudoWater::AddSource(UObject* Owner, const FBox& Box, float CubicMetersPerSecond)
 {
-    if (FudoWorld == nullptr)
-    {
-        UE_LOG(LogFudo, Warning, TEXT("AddSource: the Fudo world of this water has ended"));
-        return 0;
-    }
-    const int32 id = SourceOwners.Add(TEXT("AddSource"), Owner, Box);
-    if (id == 0)
-    {
-        return 0;
-    }
-    const fudo::sim::SetWaterSourceCommand command{
-        static_cast<uint32_t>(id),
-        FudoConversion::ToFudo(Box.Min),
-        FudoConversion::ToFudo(Box.Max),
-        CubicMetersPerSecond,
-    };
-    if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
-    {
-        SourceOwners.Remove(id);
-        LogFudoError(TEXT("AddSource"), result.GetError());
-        return 0;
-    }
-    return id;
+    return Sources.Place(TEXT("AddSource"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t id) {
+        return world.Enqueue(
+            fudo::sim::SetWaterSourceCommand{ id, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max), CubicMetersPerSecond });
+    });
 }
 
 bool UFudoWater::RemoveSource(int32 SourceId)
 {
-    if (FudoWorld == nullptr)
-    {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveSource: the Fudo world of this water has ended"));
-        return false;
-    }
-    if (!SourceOwners.Remove(SourceId))
-    {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveSource: %d is not a source that is placed"), SourceId);
-        return false;
-    }
-    // Removing never fails
-    verify(!FudoWorld->Enqueue(fudo::sim::RemoveWaterSourceCommand{ static_cast<uint32_t>(SourceId) }).HasError());
-    return true;
+    return Sources.Remove(TEXT("RemoveSource"), FudoWorld, SourceId, &EnqueueRemoveSource);
 }
 
 int32 UFudoWater::AddDrain(UObject* Owner, const FBox& Box)
 {
-    if (FudoWorld == nullptr)
-    {
-        UE_LOG(LogFudo, Warning, TEXT("AddDrain: the Fudo world of this water has ended"));
-        return 0;
-    }
-    const int32 id = DrainOwners.Add(TEXT("AddDrain"), Owner, Box);
-    if (id == 0)
-    {
-        return 0;
-    }
-    const fudo::sim::SetWaterDrainCommand command{ static_cast<uint32_t>(id), FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max) };
-    if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
-    {
-        DrainOwners.Remove(id);
-        LogFudoError(TEXT("AddDrain"), result.GetError());
-        return 0;
-    }
-    return id;
+    return Drains.Place(TEXT("AddDrain"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t id) {
+        return world.Enqueue(fudo::sim::SetWaterDrainCommand{ id, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max) });
+    });
 }
 
 bool UFudoWater::RemoveDrain(int32 DrainId)
 {
-    if (FudoWorld == nullptr)
-    {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveDrain: the Fudo world of this water has ended"));
-        return false;
-    }
-    if (!DrainOwners.Remove(DrainId))
-    {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveDrain: %d is not a drain that is placed"), DrainId);
-        return false;
-    }
-    // Removing never fails
-    verify(!FudoWorld->Enqueue(fudo::sim::RemoveWaterDrainCommand{ static_cast<uint32_t>(DrainId) }).HasError());
-    return true;
+    return Drains.Remove(TEXT("RemoveDrain"), FudoWorld, DrainId, &EnqueueRemoveDrain);
 }
 
 bool UFudoWater::IsInArea(const FVector& Location) const
@@ -246,11 +203,8 @@ void UFudoWater::RemoveGonePlacements()
     {
         return;
     }
-    // Removing never fails
-    SourceOwners.RemoveGone(
-        [this](int32 id) { verify(!FudoWorld->Enqueue(fudo::sim::RemoveWaterSourceCommand{ static_cast<uint32_t>(id) }).HasError()); });
-    DrainOwners.RemoveGone(
-        [this](int32 id) { verify(!FudoWorld->Enqueue(fudo::sim::RemoveWaterDrainCommand{ static_cast<uint32_t>(id) }).HasError()); });
+    Sources.RemoveGone(*FudoWorld, &EnqueueRemoveSource);
+    Drains.RemoveGone(*FudoWorld, &EnqueueRemoveDrain);
 }
 
 void UFudoWater::UpdateSurfaceTexture()

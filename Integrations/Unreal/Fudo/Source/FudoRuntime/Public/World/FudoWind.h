@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
-#include "World/FudoPlacementOwners.h"
+#include "World/FudoPlacements.h"
 
 #include "fudo/world/World.h"
 
@@ -156,6 +156,5 @@ class FUDORUNTIME_API UFudoWind : public UObject
     UPROPERTY()
     TObjectPtr<UVolumeTexture> VelocityTexture;
 
-    /** The owners of the forces, by the Ids given to the Fudo world. */
-    FFudoPlacementOwners ForceOwners;
+    FFudoPlacements Forces;
 };

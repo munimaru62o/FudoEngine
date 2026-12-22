@@ -21,6 +21,15 @@
 #include "fudo/sim/wind/WindCommand.h"
 #include "fudo/sim/wind/WindVelocity.h"
 
+namespace
+{
+void EnqueueRemoveForce(fudo::world::World& world, uint32_t id)
+{
+    // Removing never fails
+    verify(!world.Enqueue(fudo::sim::RemoveWindForceCommand{ id }).HasError());
+}
+} // namespace
+
 bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
 {
     if (FudoWorld == nullptr)
@@ -39,47 +48,20 @@ bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
 
 int32 UFudoWind::AddForce(UObject* Owner, const FBox& Box, const FVector& Velocity, float Rate)
 {
-    if (FudoWorld == nullptr)
-    {
-        UE_LOG(LogFudo, Warning, TEXT("AddForce: the Fudo world of this wind has ended"));
-        return 0;
-    }
-    const int32 id = ForceOwners.Add(TEXT("AddForce"), Owner, Box);
-    if (id == 0)
-    {
-        return 0;
-    }
-    const fudo::sim::SetWindForceCommand command{
-        static_cast<uint32_t>(id),
-        FudoConversion::ToFudo(Box.Min),
-        FudoConversion::ToFudo(Box.Max),
-        FudoConversion::ToFudoWindVelocity(Velocity),
-        Rate,
-    };
-    if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
-    {
-        ForceOwners.Remove(id);
-        LogFudoError(TEXT("AddForce"), result.GetError());
-        return 0;
-    }
-    return id;
+    return Forces.Place(TEXT("AddForce"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t id) {
+        return world.Enqueue(fudo::sim::SetWindForceCommand{
+            id,
+            FudoConversion::ToFudo(Box.Min),
+            FudoConversion::ToFudo(Box.Max),
+            FudoConversion::ToFudoWindVelocity(Velocity),
+            Rate,
+        });
+    });
 }
 
 bool UFudoWind::RemoveForce(int32 ForceId)
 {
-    if (FudoWorld == nullptr)
-    {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveForce: the Fudo world of this wind has ended"));
-        return false;
-    }
-    if (!ForceOwners.Remove(ForceId))
-    {
-        UE_LOG(LogFudo, Warning, TEXT("RemoveForce: %d is not a force that is placed"), ForceId);
-        return false;
-    }
-    // Removing never fails
-    verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindForceCommand{ static_cast<uint32_t>(ForceId) }).HasError());
-    return true;
+    return Forces.Remove(TEXT("RemoveForce"), FudoWorld, ForceId, &EnqueueRemoveForce);
 }
 
 FVector UFudoWind::GetAmbientWind() const
@@ -182,9 +164,7 @@ void UFudoWind::Update()
 {
     if (FudoWorld != nullptr)
     {
-        // Removing never fails
-        ForceOwners.RemoveGone(
-            [this](int32 id) { verify(!FudoWorld->Enqueue(fudo::sim::RemoveWindForceCommand{ static_cast<uint32_t>(id) }).HasError()); });
+        Forces.RemoveGone(*FudoWorld, &EnqueueRemoveForce);
     }
     // The wind is calculated only every few steps of the world, and the texture changes only then
     if (VelocityTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWind()->GetRevision() != TextureRevision)

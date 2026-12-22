@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
-#include "World/FudoPlacementOwners.h"
+#include "World/FudoPlacements.h"
 
 #include "fudo/world/World.h"
 
@@ -194,9 +194,8 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UPROPERTY()
     TObjectPtr<UTexture2D> SurfaceTexture;
 
-    /** The owners of the sources, by the Ids given to the Fudo world. */
-    FFudoPlacementOwners SourceOwners;
+    FFudoPlacements Sources;
 
-    /** The owners of the drains, with Ids of their own. */
-    FFudoPlacementOwners DrainOwners;
+    /** With Ids of their own. */
+    FFudoPlacements Drains;
 };
