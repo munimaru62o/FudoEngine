@@ -175,8 +175,10 @@ sequenceDiagram
 
 - The tracker does not know its readers, and reading clears nothing. So any number of readers can follow the same grid, each at its own pace.
 - A chunk that changed many times since then is given only once.
-- The record has a limited length (`TerrainMaxTrackedChunks` in the settings). When it is full, the oldest changes are dropped,
-  and a reader that has not seen them yet is told to rebuild everything. A reader that missed no more than that many chunks never has to.
+- The record has a limited length, set by `TerrainMaxTrackedChunks` in the settings. When it holds more than twice that many changes,
+  it is shortened: repeated changes of the same chunk are merged first, and if more chunks than the setting still remain, the oldest are dropped.
+- A reader that has not seen the dropped changes yet is told to rebuild everything.
+  This never happens to a reader that missed no more chunks than the setting.
 - The grid does not record changes by itself. The code that writes the cells tells the tracker.
 
 ## From shapes to cells
@@ -191,6 +193,8 @@ These parts know only the grid, not what is in the cells, so any field can use t
 | Heights of the ground | Columns of cells, from the bottom of the area up to the ground | Capturing landscapes |
 
 - A box that is thinner than a cell can lie between two centers, and then has no cells.
+- Where a line passes exactly through an edge or a corner of cells, it also gives cells beside it that the line only touches,
+  so that each cell still shares a face with the one before. Picking can therefore select such a cell.
 - For a shape, there is a choice of which columns count, seen from above: those whose centers it covers, or every column it touches.
   The capture uses the second one, so thin walls have no holes, but become up to one cell thicker on each side.
 - The height of the top decides how much of the highest cell is filled, so slopes rise in steps smaller than a cell.
