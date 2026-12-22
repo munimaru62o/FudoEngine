@@ -5,6 +5,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -266,6 +267,19 @@ TEST_CASE("LocalToIndex and IndexToLocal are inverses, with X changing fastest",
             }
         }
     }
+}
+
+TEST_CASE("ForEachCellInChunk gives every cell of a chunk in the order of its array", "[core][grid-space]")
+{
+    const GridSpace space{ 0.5, GENERATE(0, 1, 3) };
+    CAPTURE(space.ChunkShift);
+    std::size_t expected = 0;
+    ForEachCellInChunk(space, [&](std::size_t index, const CellCoord& local) {
+        REQUIRE(index == expected);
+        REQUIRE(local == IndexToLocal(space, static_cast<int32_t>(index)));
+        ++expected;
+    });
+    CHECK(expected == static_cast<std::size_t>(GetCellsPerChunk(space)));
 }
 
 TEST_CASE("GetCellsPerChunk fits the largest ChunkShift", "[core][grid-space]")

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -283,7 +284,7 @@ struct ColumnChunkBox
 
 /**
  * The index of a column in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
- * X changes fastest, as in GridSpace's order. The order is defined only here and in IndexToLocal.
+ * X changes fastest, as in GridSpace's order. The order is defined only here, in IndexToLocal and in ForEachColumnInChunk.
  *
  * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT.
  */
@@ -300,5 +301,24 @@ struct ColumnChunkBox
     FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
     const int32_t mask = GetChunkSizeInCells(space) - 1;
     return ColumnCoord{ index & mask, index >> space.ChunkShift };
+}
+
+/**
+ * Calls fn(index, local) for every column of a chunk, in the order of LocalToIndex:
+ * its index in the chunk's array, and its position inside the chunk (see ForEachCellInChunk).
+ */
+template <class Fn>
+    requires std::invocable<Fn&, std::size_t, const ColumnCoord&>
+void ForEachColumnInChunk(const ColumnSpace& space, Fn&& fn)
+{
+    const int32_t size = GetChunkSizeInCells(space);
+    std::size_t index = 0;
+    for (int32_t y = 0; y < size; ++y)
+    {
+        for (int32_t x = 0; x < size; ++x, ++index)
+        {
+            std::invoke(fn, index, ColumnCoord{ x, y });
+        }
+    }
 }
 } // namespace fudo::core

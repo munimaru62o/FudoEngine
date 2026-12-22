@@ -1,6 +1,7 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -43,6 +44,13 @@ static_assert(GetColumnCount(ColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ 1, 2 }
 {
     int64_t count = 0;
     ForEachColumnInBox(box, [&](const ColumnCoord&) { ++count; });
+    return count;
+}
+
+[[maybe_unused]] std::size_t CountColumnsInChunk(const ColumnSpace& space)
+{
+    std::size_t count = 0;
+    ForEachColumnInChunk(space, [&](std::size_t, const ColumnCoord&) { ++count; });
     return count;
 }
 } // namespace

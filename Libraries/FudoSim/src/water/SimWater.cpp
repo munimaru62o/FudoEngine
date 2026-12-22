@@ -9,7 +9,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -123,22 +122,6 @@ const float* TryGetAt(const FloatGrid& grid, int64_t x, int64_t y)
         return nullptr;
     }
     return grid.TryGet(core::ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-}
-
-/** Calls fn(index, x, y) for every column of a chunk, in the order of LocalToIndex. */
-template <class Fn>
-    requires std::invocable<Fn&, std::size_t, int32_t, int32_t>
-void ForEachColumn(const core::ColumnSpace& space, Fn&& fn)
-{
-    const int32_t size = core::GetChunkSizeInCells(space);
-    std::size_t index = 0;
-    for (int32_t y = 0; y < size; ++y)
-    {
-        for (int32_t x = 0; x < size; ++x, ++index)
-        {
-            std::invoke(fn, index, x, y);
-        }
-    }
 }
 } // namespace
 
@@ -398,18 +381,18 @@ void Water::UpdateFlows()
         const ChunkReader depths(Depths, chunk);
         const std::span<float> flowsX = FlowsX.GetChunkData(i);
         const std::span<float> flowsY = FlowsY.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float groundHeight = groundHeights.Get(x, y);
-            const float depth = depths.Get(x, y);
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const float groundHeight = groundHeights.Get(local.X, local.Y);
+            const float depth = depths.Get(local.X, local.Y);
             // At the edge of the water there is no next column, and the flow stays 0
-            if (const float* nextGroundHeight = groundHeights.TryGetNextX(x, y); nextGroundHeight != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNextX(local.X, local.Y); nextGroundHeight != nullptr)
             {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextX(x, y));
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextX(local.X, local.Y));
                 flowsX[index] = water::UpdateFlow(flowsX[index], difference, settings);
             }
-            if (const float* nextGroundHeight = groundHeights.TryGetNextY(x, y); nextGroundHeight != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNextY(local.X, local.Y); nextGroundHeight != nullptr)
             {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextY(x, y));
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextY(local.X, local.Y));
                 flowsY[index] = water::UpdateFlow(flowsY[index], difference, settings);
             }
         });
@@ -426,8 +409,8 @@ void Water::UpdateOutflowScales()
         const ChunkReader flowsY(FlowsY, chunk);
         const std::span<const float> depths = Depths.GetChunkData(i);
         const std::span<float> scales = OutflowScales.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float outflow = water::GetOutflow(GetColumnFlows(flowsX, flowsY, x, y));
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const float outflow = water::GetOutflow(GetColumnFlows(flowsX, flowsY, local.X, local.Y));
             scales[index] = water::GetOutflowScale(depths[index], outflow, settings);
         });
     }
@@ -440,13 +423,13 @@ void Water::LimitFlows()
         const ChunkReader scales(OutflowScales, Depths.GetChunkCoord(i));
         const std::span<float> flowsX = FlowsX.GetChunkData(i);
         const std::span<float> flowsY = FlowsY.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float scale = scales.Get(x, y);
-            if (const float* nextScale = scales.TryGetNextX(x, y); nextScale != nullptr)
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const float scale = scales.Get(local.X, local.Y);
+            if (const float* nextScale = scales.TryGetNextX(local.X, local.Y); nextScale != nullptr)
             {
                 flowsX[index] = water::LimitFlow(flowsX[index], scale, *nextScale);
             }
-            if (const float* nextScale = scales.TryGetNextY(x, y); nextScale != nullptr)
+            if (const float* nextScale = scales.TryGetNextY(local.X, local.Y); nextScale != nullptr)
             {
                 flowsY[index] = water::LimitFlow(flowsY[index], scale, *nextScale);
             }
@@ -463,8 +446,8 @@ void Water::MoveWater()
         const ChunkReader flowsX(FlowsX, chunk);
         const ChunkReader flowsY(FlowsY, chunk);
         const std::span<float> depths = Depths.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            depths[index] = water::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, x, y), settings);
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            depths[index] = water::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, local.X, local.Y), settings);
         });
     }
 }
@@ -482,8 +465,8 @@ void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) co
     const ChunkReader flowsY(FlowsY, chunk);
     const std::span<const float> depths = Depths.GetChunkData(index);
     const float cellSize = static_cast<float>(Desc.Space.CellSize);
-    ForEachColumn(Desc.Space, [&](std::size_t column, int32_t x, int32_t y) {
-        velocities[column] = water::GetVelocity(GetColumnFlows(flowsX, flowsY, x, y), depths[column], cellSize);
+    core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
+        velocities[column] = water::GetVelocity(GetColumnFlows(flowsX, flowsY, local.X, local.Y), depths[column], cellSize);
     });
 }
 

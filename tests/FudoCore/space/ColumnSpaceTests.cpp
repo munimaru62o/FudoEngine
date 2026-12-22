@@ -102,6 +102,19 @@ TEST_CASE("The index of a column in its chunk goes along X first", "[core][colum
     }
 }
 
+TEST_CASE("ForEachColumnInChunk gives every column of a chunk in the order of its array", "[core][column-space]")
+{
+    const ColumnSpace space{ 0.5, GENERATE(0, 1, 3) };
+    CAPTURE(space.ChunkShift);
+    std::size_t expected = 0;
+    ForEachColumnInChunk(space, [&](std::size_t index, const ColumnCoord& local) {
+        REQUIRE(index == expected);
+        REQUIRE(local == IndexToLocal(space, static_cast<int32_t>(index)));
+        ++expected;
+    });
+    CHECK(expected == static_cast<std::size_t>(GetCellsPerChunk(space)));
+}
+
 TEST_CASE("GetColumnCount counts the columns of a rectangle, and 0 for an empty one", "[core][column-space]")
 {
     STATIC_REQUIRE(GetColumnCount(ColumnBox{ ColumnCoord{ -1, 2 }, ColumnCoord{ 1, 5 } }) == 12);

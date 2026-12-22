@@ -9,7 +9,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <map>
 #include <span>
@@ -129,25 +128,6 @@ class ChunkReader
     std::array<std::span<const T>, AxisCount> Befores;
     std::array<std::span<const T>, AxisCount> Nexts;
 };
-
-/** Calls fn(index, local) for every cell of a chunk, in the order of LocalToIndex. */
-template <class Fn>
-    requires std::invocable<Fn&, std::size_t, const core::CellCoord&>
-void ForEachCell(const core::GridSpace& space, Fn&& fn)
-{
-    const int32_t size = core::GetChunkSizeInCells(space);
-    std::size_t index = 0;
-    for (int32_t z = 0; z < size; ++z)
-    {
-        for (int32_t y = 0; y < size; ++y)
-        {
-            for (int32_t x = 0; x < size; ++x, ++index)
-            {
-                std::invoke(fn, index, core::CellCoord{ x, y, z });
-            }
-        }
-    }
-}
 
 /**
  * @class OpenShareReader
@@ -684,7 +664,7 @@ void Wind::UpdateInteriors()
         // Only whether the neighbors exist is read, so it does not matter that the values are being written
         const ChunkReader<std::uint8_t> cells(Interiors, Interiors.GetChunkCoord(i));
         const std::span<std::uint8_t> interiors = Interiors.GetChunkData(i);
-        ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+        core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             bool hasEveryNeighbor = true;
             for (int32_t axis = 0; axis < AxisCount; ++axis)
             {
@@ -734,7 +714,7 @@ void Wind::Advect()
     for (int32_t i = 0; i < VelocitiesX.GetChunkCount(); ++i)
     {
         const core::CellCoord origin = core::ChunkToCell(Desc.Space, VelocitiesX.GetChunkCoord(i));
-        ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+        core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             const core::CellCoord cell = origin + local;
             const core::WorldPos center = core::CellToWorldCenter(Desc.Space, cell);
             for (int32_t axis = 0; axis < AxisCount; ++axis)
@@ -804,7 +784,7 @@ void Wind::SetFixedFaces()
         const core::ChunkCoord chunk = Interiors.GetChunkCoord(i);
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
         const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
-        ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+        core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             const bool isInterior = interiors.Get(local) != 0;
             for (int32_t axis = 0; axis < AxisCount; ++axis)
             {
@@ -838,7 +818,7 @@ void Wind::UpdateDivergences()
             ChunkReader<float>(VelocitiesZ, chunk),
         };
         const std::span<float> divergences = Divergences.GetChunkData(i);
-        ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+        core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             if (interiors.Get(local) == 0)
             {
                 divergences[index] = 0.0f;
@@ -865,7 +845,7 @@ void Wind::UpdatePressureWeights()
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
         const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
         const std::span<CellPressureWeights> weights = PressureWeights.GetChunkData(i);
-        ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+        core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             CellPressureWeights cellWeights{};
             if (interiors.Get(local) != 0)
             {
@@ -910,7 +890,7 @@ void Wind::SolvePressures()
                 const std::span<const CellPressureWeights> weights = PressureWeights.GetChunkData(i);
                 const std::span<const float> divergences = Divergences.GetChunkData(i);
                 const std::span<float> refinedPressures = Pressures.GetChunkData(i);
-                ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+                core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
                     const core::CellCoord cell = origin + local;
                     // The bitwise and keeps the parity right for negative coordinates too
                     if (((cell.X ^ cell.Y ^ cell.Z) & 1) != parity)
@@ -955,7 +935,7 @@ void Wind::SubtractPressureGradients()
         const ChunkReader<std::uint8_t> interiors(Interiors, chunk);
         const ChunkReader<float> pressures(Pressures, chunk);
         const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
-        ForEachCell(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
+        core::ForEachCellInChunk(Desc.Space, [&](std::size_t index, const core::CellCoord& local) {
             const bool isInterior = interiors.Get(local) != 0;
             for (int32_t axis = 0; axis < AxisCount; ++axis)
             {
@@ -988,7 +968,7 @@ void Wind::GetVelocities(int32_t index, std::span<WindVelocity> velocities) cons
         ChunkReader<float>(VelocitiesZ, chunk),
     };
     const OpenShareReader openShares(SolidShares, { &OpenSharesX, &OpenSharesY, &OpenSharesZ }, chunk);
-    ForEachCell(Desc.Space, [&](std::size_t cell, const core::CellCoord& local) {
+    core::ForEachCellInChunk(Desc.Space, [&](std::size_t cell, const core::CellCoord& local) {
         std::array<float, AxisCount> centers{};
         for (int32_t axis = 0; axis < AxisCount; ++axis)
         {

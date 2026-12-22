@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 
 #include "fudo/core/Api.h"
 #include "fudo/core/base/Assert.h"
@@ -290,7 +293,7 @@ namespace detail
 /**
  * The index of a cell in its chunk's array, from a position inside the chunk (as CellToLocal returns it).
  * index = x + y * (cells per row) + z * (cells per layer).
- * Every chunk array uses this order, so it is defined only here and in IndexToLocal.
+ * Every chunk array uses this order, so it is defined only here, in IndexToLocal and in ForEachCellInChunk.
  *
  * @warning A position outside the chunk is a bug and is caught by FUDO_ASSERT.
  */
@@ -308,6 +311,29 @@ namespace detail
     FUDO_ASSERT_MSG(index >= 0 && index < GetCellsPerChunk(space), "the index is outside the chunk");
     const int32_t mask = GetChunkSizeInCells(space) - 1;
     return CellCoord{ index & mask, (index >> detail::GetRowShift(space)) & mask, index >> detail::GetLayerShift(space) };
+}
+
+/**
+ * Calls fn(index, local) for every cell of a chunk, in the order of LocalToIndex:
+ * its index in the chunk's array, and its position inside the chunk.
+ * For the inner loops of a simulation, since the index only counts up, and is not calculated from the position for each cell.
+ */
+template <class Fn>
+    requires std::invocable<Fn&, std::size_t, const CellCoord&>
+void ForEachCellInChunk(const GridSpace& space, Fn&& fn)
+{
+    const int32_t size = GetChunkSizeInCells(space);
+    std::size_t index = 0;
+    for (int32_t z = 0; z < size; ++z)
+    {
+        for (int32_t y = 0; y < size; ++y)
+        {
+            for (int32_t x = 0; x < size; ++x, ++index)
+            {
+                std::invoke(fn, index, CellCoord{ x, y, z });
+            }
+        }
+    }
 }
 
 /** The chunk that contains a world position. */
