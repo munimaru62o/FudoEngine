@@ -170,7 +170,8 @@ flowchart TB
   It finds the areas in the level: `AFudoCaptureArea` for the terrain (or its baked terrain), `AFudoWaterArea` and `AFudoWindArea`.
   If the settings are not valid, the reason is logged, and either the world or the part that the setting is for is not created.
 - **Each frame:** the time of the frame is added up, and the world runs as many fixed steps as fit in it, up to `MaxStepsPerFrame`.
-  Time that does not fit is dropped, so a slow frame does not make the next frames slower too.
+  A remainder shorter than one step is kept for the next frame.
+  If the frame reaches `MaxStepsPerFrame` with a step or more still left, that time is dropped, so a slow frame does not make the next frames slower too.
   After the steps, the water and wind objects (`UFudoWater`, `UFudoWind`) refresh what they give out, and the subsystem broadcasts `OnStepped`.
 - **Reading:** the components that hand Fudo to the scene (the water texture, Niagara, floating bodies) read the water and wind objects,
   which convert centimeters and meters.
@@ -180,7 +181,7 @@ and [Using the water and the wind in Niagara](niagara/Usage.md) for each part.
 
 ## Determinism
 
-The same build, given the same edits at the same steps, gives the same results.
+The same build, starting from the same world (the same settings, terrain and areas) and given the same edits at the same steps, gives the same results.
 
 - The world advances in fixed steps, and the edits are applied only at step boundaries, in the order they were queued.
 - The calculation of a step does not depend on the order in which chunks are visited: each part reads only what the parts before it wrote.
