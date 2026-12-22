@@ -3,7 +3,7 @@
 
 #include "Grid/FudoGridLibrary.h"
 
-#include "Grid/FudoConversion.h"
+#include "FudoConversion.h"
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
