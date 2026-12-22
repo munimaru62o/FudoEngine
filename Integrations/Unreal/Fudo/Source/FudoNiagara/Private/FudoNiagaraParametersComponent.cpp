@@ -33,6 +33,55 @@ bool HasTextureParameter(UNiagaraComponent& niagara, FName name)
     // The store finds a user parameter by its name without "User."
     return niagara.GetOverrideParameters().FindParameterOffset(FNiagaraVariableBase(FNiagaraTypeDefinition::GetUTextureDef(), name)) != nullptr;
 }
+
+/**
+ * Gives a Niagara component the wind, if its system reads it and there is a wind (nullptr for none).
+ * The texture is asked for only then, so a level whose systems do not read the wind does not create it for nothing.
+ *
+ * @return Whether the wind was given.
+ */
+bool TryGiveWind(UNiagaraComponent& niagara, UFudoWind* wind)
+{
+    if (!HasTextureParameter(niagara, UFudoNiagaraParametersComponent::WindVelocityParameterName))
+    {
+        return false;
+    }
+    UVolumeTexture* texture = wind != nullptr ? wind->GetVelocityTexture() : nullptr;
+    if (texture == nullptr)
+    {
+        // Not a warning: a system may read both the wind and the water, in a level that has only one of them
+        UE_LOG(LogFudoNiagara, Log, TEXT("There is no wind to give %s"), *niagara.GetPathName());
+        return false;
+    }
+    const FBox bounds = wind->GetVelocityBounds();
+    niagara.SetVariableTexture(UFudoNiagaraParametersComponent::WindVelocityParameterName, texture);
+    niagara.SetVariablePosition(UFudoNiagaraParametersComponent::WindBoundsMinParameterName, bounds.Min);
+    niagara.SetVariableVec3(UFudoNiagaraParametersComponent::WindBoundsSizeParameterName, bounds.GetSize());
+    return true;
+}
+
+/** Gives a Niagara component the water, in the same way as TryGiveWind. */
+bool TryGiveWater(UNiagaraComponent& niagara, UFudoWater* water)
+{
+    if (!HasTextureParameter(niagara, UFudoNiagaraParametersComponent::WaterSurfaceParameterName))
+    {
+        return false;
+    }
+    UTexture2D* texture = water != nullptr ? water->GetSurfaceTexture() : nullptr;
+    if (texture == nullptr)
+    {
+        // Not a warning, for the same reason as the wind
+        UE_LOG(LogFudoNiagara, Log, TEXT("There is no water to give %s"), *niagara.GetPathName());
+        return false;
+    }
+    const FBox2D bounds = water->GetSurfaceBounds();
+    const float fullyWetDepth = static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
+    niagara.SetVariableTexture(UFudoNiagaraParametersComponent::WaterSurfaceParameterName, texture);
+    niagara.SetVariablePosition(UFudoNiagaraParametersComponent::WaterBoundsMinParameterName, FVector(bounds.Min, 0.0));
+    niagara.SetVariableVec2(UFudoNiagaraParametersComponent::WaterBoundsSizeParameterName, bounds.GetSize());
+    niagara.SetVariableFloat(UFudoNiagaraParametersComponent::WaterFullyWetDepthParameterName, fullyWetDepth);
+    return true;
+}
 } // namespace
 
 UFudoNiagaraParametersComponent::UFudoNiagaraParametersComponent()
@@ -45,51 +94,14 @@ int32 UFudoNiagaraParametersComponent::UpdateNiagaraComponents()
     const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
     UFudoWind* wind = subsystem != nullptr ? subsystem->GetWind() : nullptr;
     UFudoWater* water = subsystem != nullptr ? subsystem->GetWater() : nullptr;
-    // Asked only if a system reads them, so a level without wind or water does not create the other texture for nothing
-    UVolumeTexture* windTexture = nullptr;
-    UTexture2D* waterTexture = nullptr;
 
     int32 updatedCount = 0;
     TInlineComponentArray<UNiagaraComponent*> niagaras(GetOwner());
     for (UNiagaraComponent* niagara : niagaras)
     {
-        bool isUpdated = false;
-        if (HasTextureParameter(*niagara, WindVelocityParameterName))
-        {
-            windTexture = windTexture != nullptr ? windTexture : (wind != nullptr ? wind->GetVelocityTexture() : nullptr);
-            if (windTexture != nullptr)
-            {
-                const FBox bounds = wind->GetVelocityBounds();
-                niagara->SetVariableTexture(WindVelocityParameterName, windTexture);
-                niagara->SetVariablePosition(WindBoundsMinParameterName, bounds.Min);
-                niagara->SetVariableVec3(WindBoundsSizeParameterName, bounds.GetSize());
-                isUpdated = true;
-            }
-            else
-            {
-                // Not a warning: a system may read both, in a level that has only one of them
-                UE_LOG(LogFudoNiagara, Log, TEXT("%s: there is no wind to give %s"), *GetPathName(), *niagara->GetPathName());
-            }
-        }
-        if (HasTextureParameter(*niagara, WaterSurfaceParameterName))
-        {
-            waterTexture = waterTexture != nullptr ? waterTexture : (water != nullptr ? water->GetSurfaceTexture() : nullptr);
-            if (waterTexture != nullptr)
-            {
-                const FBox2D bounds = water->GetSurfaceBounds();
-                niagara->SetVariableTexture(WaterSurfaceParameterName, waterTexture);
-                niagara->SetVariablePosition(WaterBoundsMinParameterName, FVector(bounds.Min, 0.0));
-                niagara->SetVariableVec2(WaterBoundsSizeParameterName, bounds.GetSize());
-                niagara->SetVariableFloat(
-                    WaterFullyWetDepthParameterName, static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth)));
-                isUpdated = true;
-            }
-            else
-            {
-                UE_LOG(LogFudoNiagara, Log, TEXT("%s: there is no water to give %s"), *GetPathName(), *niagara->GetPathName());
-            }
-        }
-        updatedCount += isUpdated ? 1 : 0;
+        const bool isWindGiven = TryGiveWind(*niagara, wind);
+        const bool isWaterGiven = TryGiveWater(*niagara, water);
+        updatedCount += isWindGiven || isWaterGiven ? 1 : 0;
     }
     return updatedCount;
 }
