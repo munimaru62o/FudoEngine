@@ -38,6 +38,8 @@ TEST_CASE("A FunctionRef takes a temporary, a const object and a function pointe
     const auto subtract = [](int value) { return value - 1; };
     CHECK(Call(subtract, 4) == 3);
     CHECK(Call(&Double, 4) == 8);
+    int (*volatile function)(int) = &Double;
+    CHECK(Call(function, 4) == 8);
 }
 
 TEST_CASE("A const object is called as const", "[core][function-ref]")

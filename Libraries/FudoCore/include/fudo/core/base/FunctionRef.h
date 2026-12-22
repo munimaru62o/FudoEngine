@@ -37,6 +37,9 @@ class FunctionRef;
 template <class Return, class... Args>
 class FunctionRef<Return(Args...)>
 {
+    // A callback that returns a value could be converted to a reference to a temporary, which dangles as soon as the call returns
+    static_assert(!std::is_reference_v<Return>, "a FunctionRef must not return a reference. Return a pointer instead");
+
   public:
     /** Not explicit, so a lambda can be passed as it is. */
     template <class Fn>
@@ -44,8 +47,8 @@ class FunctionRef<Return(Args...)>
                     && std::is_object_v<std::remove_reference_t<Fn>>
                     && std::is_invocable_r_v<Return, std::remove_reference_t<Fn>&, Args...>)
     FunctionRef(Fn&& fn)
-        // The const is only taken away to store the pointer. Call gives it back
-        : Object(const_cast<void*>(static_cast<const void*>(std::addressof(fn))))
+        // const and volatile are only taken away to store the pointer. Call gives them back
+        : Object(const_cast<void*>(static_cast<const volatile void*>(std::addressof(fn))))
         , Function(&Call<std::remove_reference_t<Fn>>)
     {
     }
