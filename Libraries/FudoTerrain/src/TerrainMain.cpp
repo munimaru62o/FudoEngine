@@ -136,8 +136,10 @@ void Terrain::ForEachGap(const core::ColumnBox& columns, const core::MaterialReg
     // From the highest chunk down, skipping the ones that do not exist
     while (const std::optional<int32_t> chunkZ = FindChunkZBelow(columns, chunkAbove))
     {
-        // The chunks that do not exist between two others are open
-        hasOpenCell = hasOpenCell || chunkAbove - *chunkZ > 1;
+        // All cells of a chunk that does not exist are open
+        const bool hasMissingChunkBetween = chunkAbove - *chunkZ > 1;
+        hasOpenCell = hasOpenCell || hasMissingChunkBetween;
+
         GetHighestSolidFills(columns, *chunkZ, materials, fills);
         const double firstZ = core::ChunkToCell(space, core::ChunkCoord{ 0, 0, *chunkZ }).Z;
         for (int32_t z = core::GetChunkSizeInCells(space) - 1; z >= 0; --z)
