@@ -96,6 +96,8 @@ Because the origin is the same, a cell of one field can always find the cells of
 - The water and the wind cells must not be smaller than the terrain cells. The same size as the terrain gives the most detail to the water.
 - The water and the wind exist only in an area (a box of chunks) that is created with the world. The terrain has no such limit.
 
+How a position finds its cell, how the values are kept, and how grids of different sizes line up is on its own page: [How the grid works](grid/HowItWorks.md).
+
 ## One step
 
 The world advances in **fixed steps** (for example 30 per second), not in the time of each frame.
