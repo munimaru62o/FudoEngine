@@ -3,22 +3,28 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
+#include "Fakes/AssertSpy.h"
 #include "Support/CellBoxes.h"
 #include "Support/CoreStringMakers.h"
 #include "Support/TerrainStringMakers.h"
+#include "fudo/core/base/Assert.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/geometry/ShapeCells.h"
 #include "fudo/core/grid/ChangeTracker.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/EditCommand.h"
@@ -34,6 +40,7 @@ using fudo::core::CellCoord;
 using fudo::core::ChangeReadResult;
 using fudo::core::ChunkChangeKind;
 using fudo::core::ChunkCoord;
+using fudo::core::ColumnBox;
 using fudo::core::ColumnCoord;
 using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
@@ -52,8 +59,10 @@ using fudo::terrain::Terrain;
 using fudo::terrain::TerrainCell;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
+using fudo::terrain::TerrainGap;
 using fudo::terrain::TerrainHit;
 using fudo::tests::IsInBox;
+using fudo::tests::ScopedAssertSpy;
 
 namespace
 {
@@ -98,6 +107,27 @@ void FillAndApply(Terrain& terrain, const CellBox& box, MaterialId material)
 {
     Enqueue(terrain, FillBoxCommand{ box, material });
     terrain.ApplyCommands();
+}
+
+constexpr double NoCeiling = std::numeric_limits<double>::infinity();
+
+std::vector<TerrainGap> GetGaps(const Terrain& terrain, const ColumnBox& columns)
+{
+    std::vector<TerrainGap> gaps;
+    terrain.ForEachGap(columns, MakeMaterials(), [&gaps](const TerrainGap& gap) { gaps.push_back(gap); });
+    return gaps;
+}
+
+/** The gap over cell floorZ, filled as much as floorFill, and under cell ceilingZ. */
+TerrainGap MakeGap(int32_t floorZ, uint8_t floorFill, int32_t ceilingZ)
+{
+    return TerrainGap{ (floorZ + GetFillRatio(floorFill)) * TerrainSpace.CellSize, ceilingZ * TerrainSpace.CellSize };
+}
+
+/** The gap over cell floorZ, open to the sky. */
+TerrainGap MakeOpenGap(int32_t floorZ, uint8_t floorFill)
+{
+    return TerrainGap{ (floorZ + GetFillRatio(floorFill)) * TerrainSpace.CellSize, NoCeiling };
 }
 
 /**
@@ -592,6 +622,179 @@ TEST_CASE("The ground can be at the smallest and largest cell coordinates", "[te
     SetAndApply(terrain, CellCoord{ First, Last, Last }, Stone);
     CHECK(terrain.FindGroundHeight(ColumnCoord{ First, Last }, materials) == (static_cast<double>(Last) + 1.0) * TerrainSpace.CellSize);
 }
+
+TEST_CASE("The gaps of a column are the open spaces over its solid cells, from the highest to the lowest", "[terrain]")
+{
+    constexpr uint8_t PartFill = 51;
+    Terrain terrain = MakeTerrain();
+    const ColumnCoord column{ -3, 5 };
+    const ColumnBox columns{ column, column };
+    const auto setCell = [&](int32_t z, MaterialId material, uint8_t fill = FullFill) {
+        Enqueue(terrain, SetMaterialCommand{ CellCoord{ column.X, column.Y, z }, material, fill });
+        terrain.ApplyCommands();
+    };
+
+    // Nothing solid, so there is no floor
+    CHECK(GetGaps(terrain, columns).empty());
+    setCell(2, Leaves);
+    CHECK(GetGaps(terrain, columns).empty());
+
+    // The ground only. What is under it is not a gap
+    setCell(1, Stone, PartFill);
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(1, PartFill) });
+
+    // A bridge in the same chunk column, with chunks that do not exist in between.
+    // The leaves under it do not close the gap, and its underside is the bottom of its cell even if it is partly filled
+    setCell(30, Sand, PartFill);
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(30, PartFill), MakeGap(1, PartFill, 30) });
+
+    // A tunnel below the ground
+    setCell(-10, Stone);
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(30, PartFill), MakeGap(1, PartFill, 30), MakeGap(-10, FullFill, 1) });
+
+    // Without the ground, the bridge and the bottom of the tunnel are left
+    setCell(1, EmptyMaterialId);
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(30, PartFill), MakeGap(-10, FullFill, 30) });
+
+    // The next column is not affected
+    const ColumnCoord nextColumn{ column.X + 1, column.Y };
+    CHECK(GetGaps(terrain, ColumnBox{ nextColumn, nextColumn }).empty());
+}
+
+TEST_CASE("A gap needs a cell that is open completely", "[terrain]")
+{
+    constexpr uint8_t PartFill = 51;
+    // The ceiling is at the bottom of a chunk, or inside one
+    const int32_t ceilingZ = GENERATE(4, 6);
+    CAPTURE(ceilingZ);
+    Terrain terrain = MakeTerrain();
+    const ColumnBox columns{ ColumnCoord{ 0, 0 }, ColumnCoord{ 0, 0 } };
+    SetAndApply(terrain, CellCoord{ 0, 0, ceilingZ }, Stone);
+
+    // The open part of the cell right under the ceiling is not a gap
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, ceilingZ - 1 }, Stone, PartFill });
+    terrain.ApplyCommands();
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(ceilingZ, FullFill) });
+
+    // One open cell is
+    SetAndApply(terrain, CellCoord{ 0, 0, ceilingZ - 1 }, EmptyMaterialId);
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, ceilingZ - 2 }, Stone, PartFill });
+    terrain.ApplyCommands();
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(ceilingZ, FullFill), MakeGap(ceilingZ - 2, PartFill, ceilingZ) });
+}
+
+TEST_CASE("The gaps of several columns go through all of them", "[terrain]")
+{
+    constexpr uint8_t LowFill = 51;
+    constexpr uint8_t HighFill = 204;
+    Terrain terrain = MakeTerrain();
+    // 2 x 2 columns across a corner of four chunks
+    const ColumnBox columns{ ColumnCoord{ -1, -1 }, ColumnCoord{ 0, 0 } };
+
+    // The highest fill at the height of the floor counts
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ -1, -1, 0 }, Stone, LowFill });
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Stone, HighFill });
+    // One solid cell closes its height, also in a chunk that the other columns do not have
+    Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, -1, 9 }, Stone });
+    terrain.ApplyCommands();
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(9, FullFill), MakeGap(0, HighFill, 9) });
+
+    // Each of the columns has open cells, but no height is open in both
+    Enqueue(terrain, FillBoxCommand{ CellBox{ CellCoord{ -1, 0, 1 }, CellCoord{ -1, 0, 4 } }, Stone });
+    Enqueue(terrain, FillBoxCommand{ CellBox{ CellCoord{ 0, 0, 5 }, CellCoord{ 0, 0, 8 } }, Stone });
+    terrain.ApplyCommands();
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(9, FullFill) });
+
+    // Cells outside the columns do not count
+    SetAndApply(terrain, CellCoord{ 1, 0, 20 }, Stone);
+    CHECK(GetGaps(terrain, columns) == std::vector{ MakeOpenGap(9, FullFill) });
+}
+
+TEST_CASE("The gaps can reach the smallest and largest cell coordinates", "[terrain]")
+{
+    constexpr int32_t First = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Last = std::numeric_limits<int32_t>::max();
+    Terrain terrain = MakeTerrain();
+    SetAndApply(terrain, CellCoord{ Last, First, First }, Stone);
+    SetAndApply(terrain, CellCoord{ Last - 1, First, Last }, Stone);
+
+    // In double, since the top of the highest cell does not fit in int32_t
+    const double floor = (static_cast<double>(First) + 1.0) * TerrainSpace.CellSize;
+    const double ceiling = static_cast<double>(Last) * TerrainSpace.CellSize;
+    CHECK(GetGaps(terrain, ColumnBox{ ColumnCoord{ Last - 1, First }, ColumnCoord{ Last, First } })
+        == std::vector{ TerrainGap{ ceiling + TerrainSpace.CellSize, NoCeiling }, TerrainGap{ floor, ceiling } });
+}
+
+TEST_CASE("The gaps of random terrain are the ones found cell by cell", "[terrain]")
+{
+    constexpr int32_t Size = 7;
+    constexpr int32_t Height = 24;
+    std::mt19937 random(12345);
+    // Taken from the generator directly, since the standard distributions differ between libraries
+    const auto getRandom = [&random](uint32_t count) { return static_cast<int32_t>(random() % count); };
+
+    Terrain terrain = MakeTerrain();
+    const MaterialRegistry materials = MakeMaterials();
+    for (int32_t i = 0; i < 200; ++i)
+    {
+        const CellCoord cell{ getRandom(Size), getRandom(Size), getRandom(Height) };
+        const auto material = static_cast<MaterialId>(getRandom(4));
+        Enqueue(terrain, SetMaterialCommand{ cell, material, static_cast<uint8_t>(getRandom(FullFill + 1)) });
+    }
+    terrain.ApplyCommands();
+
+    for (int32_t i = 0; i < 100; ++i)
+    {
+        const ColumnCoord min{ getRandom(Size), getRandom(Size) };
+        const ColumnBox columns{ min, ColumnCoord{ min.X + getRandom(3), min.Y + getRandom(3) } };
+        CAPTURE(columns.Min, columns.Max);
+
+        std::vector<TerrainGap> expected;
+        double highestGround = -NoCeiling;
+        double ceiling = NoCeiling;
+        int32_t openCount = 1;
+        for (int32_t z = Height - 1; z >= 0; --z)
+        {
+            uint8_t fill = 0;
+            for (int32_t y = columns.Min.Y; y <= columns.Max.Y; ++y)
+            {
+                for (int32_t x = columns.Min.X; x <= columns.Max.X; ++x)
+                {
+                    const TerrainCell cell = terrain.GetCell(CellCoord{ x, y, z });
+                    fill = std::max(fill, materials.Get(cell.Material).IsSolid ? cell.Fill : uint8_t{ 0 });
+                    highestGround = std::max(highestGround, terrain.FindGroundHeight(ColumnCoord{ x, y }, materials).value_or(highestGround));
+                }
+            }
+            if (fill == 0)
+            {
+                ++openCount;
+                continue;
+            }
+            if (openCount > 0)
+            {
+                expected.push_back(TerrainGap{ (z + GetFillRatio(fill)) * TerrainSpace.CellSize, ceiling });
+            }
+            ceiling = z * TerrainSpace.CellSize;
+            openCount = 0;
+        }
+
+        const std::vector<TerrainGap> gaps = GetGaps(terrain, columns);
+        REQUIRE(gaps == expected);
+        // The highest gap stands on the ground
+        REQUIRE((gaps.empty() ? -NoCeiling : gaps.front().Floor) == highestGround);
+    }
+}
+
+#if FUDO_ENABLE_ASSERTS
+TEST_CASE("An empty box of columns asserts and has no gaps", "[terrain]")
+{
+    Terrain terrain = MakeTerrain();
+    SetAndApply(terrain, CellCoord{ 0, 0, 0 }, Stone);
+    const ScopedAssertSpy spy;
+    CHECK(GetGaps(terrain, fudo::core::EmptyColumnBox).empty());
+    CHECK(spy.GetFailureCount() == 1);
+}
+#endif
 
 TEST_CASE("The solid share counts the solid cells of a box by their fill", "[terrain]")
 {

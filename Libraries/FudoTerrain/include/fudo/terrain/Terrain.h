@@ -16,12 +16,14 @@
 
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/base/CommandQueue.h"
+#include "fudo/core/base/FunctionRef.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChangeTracker.h"
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Api.h"
@@ -68,6 +70,21 @@ struct TerrainChunkChange
      * @warning Valid only until the terrain is changed (ApplyCommands) or destroyed.
      */
     std::optional<core::ChunkView<TerrainCell>> View;
+};
+
+/**
+ * @struct TerrainGap
+ * @brief An open space above the ground, given by Terrain::ForEachGap: from the solid ground up to the solid cells over it.
+ */
+struct TerrainGap
+{
+    friend bool operator==(const TerrainGap&, const TerrainGap&) = default;
+
+    /** The top of the filled part of the cell under the gap (m). */
+    double Floor;
+
+    /** The bottom of the cell over the gap (m). Infinity if there is none, so the gap is open to the sky. */
+    double Ceiling;
 };
 
 /**
@@ -184,6 +201,26 @@ class Terrain
     [[nodiscard]] std::optional<double> FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const;
 
     /**
+     * Gives fn every gap between the solid cells (MaterialDef::IsSolid) of some columns, seen as one wide column, from the highest to the lowest,
+     * e.g. where water can be on and under a bridge.
+     *
+     * - A height is closed where any of the columns has a solid cell, and the floor of a gap is the highest one at that height.
+     *   So a gap goes through all the columns, and nothing gets past a wall thinner than them.
+     * - A gap has at least one cell of height that is open in all the columns.
+     *   The open part of a partly filled cell right under a solid one is not a gap.
+     * - The space under the lowest solid cell is not a gap, since it has no floor. So there are no gaps if the columns have no solid cell.
+     *
+     * If there are any gaps, the first one is open to the sky, and its floor is the highest FindGroundHeight of the columns.
+     *
+     * @param columns   The X and Y of the cells, in the terrain's own cell coordinates. Must not be empty (asserts, and gives no gaps).
+     * @param materials Tells which materials are solid. Every material in the columns must be registered in it.
+     * @param fn        Called as fn(const TerrainGap&).
+     * @warning fn must not call ApplyCommands on this terrain.
+     * @note Unlike FindGroundHeight, it goes through every cell of the columns that is in a chunk, down to the lowest chunk.
+     */
+    void ForEachGap(const core::ColumnBox& columns, const core::MaterialRegistry& materials, core::FunctionRef<void(const TerrainGap&)> fn) const;
+
+    /**
      * The share of a box of cells that solid materials (MaterialDef::IsSolid) fill, from 0 to 1,
      * e.g. how much of a coarser cell of another grid the terrain blocks.
      * A partly filled cell counts by its TerrainCell::Fill. Cells in no chunk are empty.
@@ -273,6 +310,18 @@ class Terrain
     }
 
   private:
+    /** The Z of the highest chunk that exists below chunkZ and has cells of the columns, or std::nullopt if there is none. */
+    [[nodiscard]] std::optional<int32_t> FindChunkZBelow(const core::ColumnBox& columns, int64_t chunkZ) const;
+
+    /**
+     * Writes the highest fill of the solid cells of the columns at each height of the chunks at chunkZ, from the lowest height up.
+     * 0 where none is solid.
+     *
+     * @param fills One for each cell along Z of a chunk.
+     */
+    void GetHighestSolidFills(
+        const core::ColumnBox& columns, int32_t chunkZ, const core::MaterialRegistry& materials, std::span<uint8_t> fills) const;
+
     void Apply(const SetMaterialCommand& command);
     void Apply(const FillBoxCommand& command);
 

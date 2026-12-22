@@ -7,13 +7,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
 
+#include "fudo/core/base/FunctionRef.h"
 #include "fudo/core/geometry/CellTraversal.h"
 #include "fudo/core/space/BoxChunks.h"
 #include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/ColumnSpace.h"
 
 namespace fudo::terrain
 {
@@ -112,6 +116,50 @@ std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column,
         }
     }
     return std::nullopt;
+}
+
+void Terrain::ForEachGap(const core::ColumnBox& columns, const core::MaterialRegistry& materials, core::FunctionRef<void(const TerrainGap&)> fn) const
+{
+    FUDO_ASSERT_MSG(!core::IsEmpty(columns), "the box must have columns");
+    if (core::IsEmpty(columns))
+    {
+        return;
+    }
+    const core::GridSpace& space = Cells.GetSpace();
+    std::vector<uint8_t> fills(static_cast<std::size_t>(core::GetChunkSizeInCells(space)));
+
+    // Above the highest chunk, everything is open
+    double ceiling = std::numeric_limits<double>::infinity();
+    bool hasOpenCell = true;
+    // One above every chunk. In int64_t, since the highest chunk can be the largest int32_t
+    int64_t chunkAbove = int64_t{ std::numeric_limits<int32_t>::max() } + 1;
+    // From the highest chunk down, skipping the ones that do not exist
+    while (const std::optional<int32_t> chunkZ = FindChunkZBelow(columns, chunkAbove))
+    {
+        // All cells of a chunk that does not exist are open
+        const bool hasMissingChunkBetween = chunkAbove - *chunkZ > 1;
+        hasOpenCell = hasOpenCell || hasMissingChunkBetween;
+
+        GetHighestSolidFills(columns, *chunkZ, materials, fills);
+        const double firstZ = core::ChunkToCell(space, core::ChunkCoord{ 0, 0, *chunkZ }).Z;
+        for (int32_t z = core::GetChunkSizeInCells(space) - 1; z >= 0; --z)
+        {
+            const uint8_t fill = fills[static_cast<std::size_t>(z)];
+            if (fill == 0)
+            {
+                hasOpenCell = true;
+                continue;
+            }
+            if (hasOpenCell)
+            {
+                const TerrainGap gap{ (firstZ + z + GetFillRatio(fill)) * space.CellSize, ceiling };
+                fn(gap);
+            }
+            ceiling = (firstZ + z) * space.CellSize;
+            hasOpenCell = false;
+        }
+        chunkAbove = *chunkZ;
+    }
 }
 
 double Terrain::GetSolidShare(const core::CellBox& cells, const core::MaterialRegistry& materials) const
@@ -227,6 +275,62 @@ std::optional<TerrainHit> Terrain::Trace(const core::WorldPos& from, const core:
         return true;
     });
     return traversed.HasError() ? std::nullopt : hit;
+}
+
+std::optional<int32_t> Terrain::FindChunkZBelow(const core::ColumnBox& columns, int64_t chunkZ) const
+{
+    const core::GridSpace& space = Cells.GetSpace();
+    const core::ChunkCoord firstChunk = core::CellToChunk(space, core::CellCoord{ columns.Min.X, columns.Min.Y, 0 });
+    const core::ChunkCoord lastChunk = core::CellToChunk(space, core::CellCoord{ columns.Max.X, columns.Max.Y, 0 });
+    std::optional<int32_t> highest;
+    // int64_t, since the last chunk can be the largest int32_t
+    for (int64_t y = firstChunk.Y; y <= lastChunk.Y; ++y)
+    {
+        for (int64_t x = firstChunk.X; x <= lastChunk.X; ++x)
+        {
+            const auto chunkZs = ChunkZsByColumn.find(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
+            if (chunkZs == ChunkZsByColumn.end())
+            {
+                continue;
+            }
+            // They go from the highest to the lowest, so the first one below chunkZ is the highest
+            const auto below = std::upper_bound(chunkZs->second.begin(), chunkZs->second.end(), chunkZ, std::greater<>{});
+            if (below != chunkZs->second.end())
+            {
+                highest = std::max(highest.value_or(*below), *below);
+            }
+        }
+    }
+    return highest;
+}
+
+void Terrain::GetHighestSolidFills(
+    const core::ColumnBox& columns, int32_t chunkZ, const core::MaterialRegistry& materials, std::span<uint8_t> fills) const
+{
+    const core::GridSpace& space = Cells.GetSpace();
+    std::ranges::fill(fills, uint8_t{ 0 });
+    const int32_t firstZ = core::ChunkToCell(space, core::ChunkCoord{ 0, 0, chunkZ }).Z;
+    // Subtracted before it is added to firstZ, since the end of the highest chunk is the largest int32_t
+    const int32_t lastLocal = core::GetChunkSizeInCells(space) - 1;
+    const core::CellBox box{
+        core::CellCoord{ columns.Min.X, columns.Min.Y, firstZ },
+        core::CellCoord{ columns.Max.X, columns.Max.Y, firstZ + lastLocal },
+    };
+    core::ForEachChunkInBox(space, box, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+        const std::span<const TerrainCell> cells = Cells.FindChunkData(chunk);
+        if (cells.empty())
+        {
+            return;
+        }
+        core::ForEachCellInBox(local, [&](const core::CellCoord& cell) {
+            const TerrainCell& terrainCell = cells[static_cast<std::size_t>(core::LocalToIndex(space, cell))];
+            if (materials.Get(terrainCell.Material).IsSolid)
+            {
+                uint8_t& fill = fills[static_cast<std::size_t>(cell.Z)];
+                fill = std::max(fill, terrainCell.Fill);
+            }
+        });
+    });
 }
 
 std::span<TerrainCell> Terrain::CreateChunk(const core::ChunkCoord& chunk)
