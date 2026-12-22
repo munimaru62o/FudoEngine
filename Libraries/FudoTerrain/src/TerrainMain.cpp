@@ -310,9 +310,11 @@ void Terrain::GetHighestSolidFills(
     const core::GridSpace& space = Cells.GetSpace();
     std::ranges::fill(fills, uint8_t{ 0 });
     const int32_t firstZ = core::ChunkToCell(space, core::ChunkCoord{ 0, 0, chunkZ }).Z;
+    // Subtracted before it is added to firstZ, since the end of the highest chunk is the largest int32_t
+    const int32_t lastLocal = core::GetChunkSizeInCells(space) - 1;
     const core::CellBox box{
         core::CellCoord{ columns.Min.X, columns.Min.Y, firstZ },
-        core::CellCoord{ columns.Max.X, columns.Max.Y, firstZ + core::GetChunkSizeInCells(space) - 1 },
+        core::CellCoord{ columns.Max.X, columns.Max.Y, firstZ + lastLocal },
     };
     core::ForEachChunkInBox(space, box, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
         const std::span<const TerrainCell> cells = Cells.FindChunkData(chunk);
