@@ -193,7 +193,7 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
 
 core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = FindColumns(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = Depths.FindCellsInWorldBox(command.Min, command.Max);
     if (columns.HasError())
     {
         return core::Unexpected{ columns.GetError() };
@@ -211,26 +211,8 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
 
 core::ValidationResult Water::ValidateCommand(const SetWaterDrainCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = FindColumns(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = Depths.FindCellsInWorldBox(command.Min, command.Max);
     return columns.HasError() ? core::ValidationResult{ core::Unexpected{ columns.GetError() } } : core::MakeSuccess();
-}
-
-core::Result<core::ColumnBox> Water::FindColumns(const core::WorldPos& min, const core::WorldPos& max) const
-{
-    const core::Result<core::ColumnBox> columns = core::WorldBoxToCells(Desc.Space, min, max);
-    if (columns.HasError())
-    {
-        return columns;
-    }
-    if (core::IsEmpty(*columns))
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the box has no column center inside");
-    }
-    if (!Depths.HasChunksOver(*columns))
-    {
-        return core::MakeError(core::ErrorCode::OutOfRange, "a column of the box is in no water chunk");
-    }
-    return columns;
 }
 
 void Water::Step()
@@ -262,7 +244,7 @@ void Water::ApplyCommands()
         }
         else if constexpr (std::same_as<T, SetWaterSourceCommand>)
         {
-            const core::ColumnBox columns = *FindColumns(command.Min, command.Max);
+            const core::ColumnBox columns = *core::WorldBoxToCells(Desc.Space, command.Min, command.Max);
             const double stepDepth = command.VolumePerSecond * Desc.StepSeconds / (static_cast<double>(core::GetColumnCount(columns)) * cellArea);
             SourcesById.insert_or_assign(command.Id, PlacedSource{ columns, static_cast<float>(stepDepth) });
         }
@@ -272,7 +254,7 @@ void Water::ApplyCommands()
         }
         else if constexpr (std::same_as<T, SetWaterDrainCommand>)
         {
-            DrainsById.insert_or_assign(command.Id, PlacedDrain{ *FindColumns(command.Min, command.Max) });
+            DrainsById.insert_or_assign(command.Id, PlacedDrain{ *core::WorldBoxToCells(Desc.Space, command.Min, command.Max) });
         }
         else
         {

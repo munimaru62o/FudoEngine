@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "fudo/core/base/Assert.h"
+#include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
@@ -143,6 +144,29 @@ class DenseChunkedGrid
             }
             ++chunk[axis];
         }
+    }
+
+    /**
+     * The cells whose centers are inside a world box (m), when every one of them is in a chunk of the grid.
+     * Fails with ErrorCode::InvalidArgument if the box has no cell center inside,
+     * or ErrorCode::OutOfRange if one of the cells is in no chunk, or an end of the box is outside the range of cell coordinates.
+     */
+    [[nodiscard]] Result<CellBoxType> FindCellsInWorldBox(const WorldPos& min, const WorldPos& max) const
+    {
+        const Result<CellBoxType> cells = WorldBoxToCells(Space, min, max);
+        if (cells.HasError())
+        {
+            return cells;
+        }
+        if (IsEmpty(*cells))
+        {
+            return MakeError(ErrorCode::InvalidArgument, "the box has no cell center inside");
+        }
+        if (!HasChunksOver(*cells))
+        {
+            return MakeError(ErrorCode::OutOfRange, "a cell of the box is in no chunk");
+        }
+        return cells;
     }
 
     /**

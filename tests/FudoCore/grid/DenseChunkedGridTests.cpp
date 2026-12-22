@@ -21,7 +21,10 @@ using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::DenseChunkedGrid;
+using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
+using fudo::core::Result;
+using fudo::core::WorldPos;
 
 namespace
 {
@@ -138,6 +141,26 @@ TEST_CASE("HasChunksOver ends at the largest chunk coordinate", "[core][dense-ch
     const ChunkCoord last = fudo::core::CellToChunk(WaterSpace, CellCoord{ Highest, Highest, Highest });
     grid.CreateChunk(last, 0.0f);
     CHECK(grid.HasChunksOver(CellBox{ CellCoord{ Highest, Highest, Highest }, CellCoord{ Highest, Highest, Highest } }));
+}
+
+TEST_CASE("FindCellsInWorldBox gives the cells of a box only if all are in chunks", "[core][dense-chunked-grid]")
+{
+    // The chunk has cells 0 to 7 along each axis
+    DenseChunkedGrid<float> grid(WaterSpace);
+    grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 0.0f);
+
+    const Result<CellBox> cells = grid.FindCellsInWorldBox(WorldPos{ 0.0, 1.0, 2.0 }, WorldPos{ 8.0, 3.0, 4.0 });
+    REQUIRE(cells.HasValue());
+    CHECK(cells->Min == CellCoord{ 0, 1, 2 });
+    CHECK(cells->Max == CellCoord{ 7, 2, 3 });
+
+    const auto getError = [&grid](const WorldPos& min, const WorldPos& max) { return grid.FindCellsInWorldBox(min, max).GetError().Code; };
+    // Between two cell centers
+    CHECK(getError(WorldPos{ 0.6, 0.0, 0.0 }, WorldPos{ 1.4, 1.0, 1.0 }) == ErrorCode::InvalidArgument);
+    // One cell past the chunk
+    CHECK(getError(WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 9.0, 1.0, 1.0 }) == ErrorCode::OutOfRange);
+    // Outside the range of cell coordinates
+    CHECK(getError(WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0e300, 1.0, 1.0 }) == ErrorCode::OutOfRange);
 }
 
 TEST_CASE("Chunks are visited in creation order", "[core][dense-chunked-grid]")

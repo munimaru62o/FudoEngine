@@ -122,6 +122,9 @@ class Wind
     using FloatGrid = core::DenseChunkedGrid<float, core::GridSpace>;
     using FlagGrid = core::DenseChunkedGrid<std::uint8_t, core::GridSpace>;
 
+    /** One grid for each axis: X, Y and Z. */
+    using AxisGrids = std::array<FloatGrid, core::CellCoord::AxisCount>;
+
     /**
      * @struct CellPressureWeights
      * @brief How much the pressure of each neighbor of a cell counts when the pressure of the cell is refined (see wind::RelaxPressure).
@@ -253,9 +256,9 @@ class Wind
 
     // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the wind.
 
-    [[nodiscard]] int32_t GetChunkCount() const { return VelocitiesX.GetChunkCount(); }
+    [[nodiscard]] int32_t GetChunkCount() const { return Interiors.GetChunkCount(); }
 
-    [[nodiscard]] core::ChunkCoord GetChunkCoord(int32_t index) const { return VelocitiesX.GetChunkCoord(index); }
+    [[nodiscard]] core::ChunkCoord GetChunkCoord(int32_t index) const { return Interiors.GetChunkCoord(index); }
 
     /**
      * Writes the wind at the center of each cell of the i-th chunk, in the order of LocalToIndex, e.g. to draw it.
@@ -267,12 +270,6 @@ class Wind
     FUDO_SIM_API void GetVelocities(int32_t index, std::span<WindVelocity> velocities) const;
 
   private:
-    /**
-     * The cells of the box of a force.
-     * Fails with ErrorCode::OutOfRange if a cell of it is in no chunk, or ErrorCode::InvalidArgument if it has no cell.
-     */
-    [[nodiscard]] core::Result<core::CellBox> FindCells(const core::WorldPos& min, const core::WorldPos& max) const;
-
     // The parts of a Step, in order. Each visits every cell (ApplyForces only the cells of the forces),
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
     // (SolvePressures writes the pressures in place, but in two halves that read only each other, so it does not either.)
@@ -310,20 +307,11 @@ class Wind
     // One value per cell in each grid.
     // Every grid has the same chunks, created in the same order, so the i-th chunk is the same one in all of them.
 
-    /** The velocity on the face of the cell toward +X (m/s). The face toward -X belongs to the cell before it. */
-    FloatGrid VelocitiesX;
+    /** The velocity on the face of the cell toward + along each axis (m/s). The face toward - belongs to the cell before it. */
+    AxisGrids Velocities;
 
-    /** The same toward +Y. */
-    FloatGrid VelocitiesY;
-
-    /** The same toward +Z. */
-    FloatGrid VelocitiesZ;
-
-    // The velocities after the advection of a Step, before they replace the ones above. Only used during a Step.
-
-    FloatGrid AdvectedVelocitiesX;
-    FloatGrid AdvectedVelocitiesY;
-    FloatGrid AdvectedVelocitiesZ;
+    /** The velocities after the advection of a Step, before they replace the ones above. Only used during a Step. */
+    AxisGrids AdvectedVelocities;
 
     /**
      * How much more air flows out of the cell than into it, per second (1/s). Only used during a Step.
@@ -345,14 +333,8 @@ class Wind
     /** How much of the cell solid things fill, from 0 (open) to 1 (solid). Set by SetObstacles. */
     FloatGrid SolidShares;
 
-    /** How open the face of the cell toward +X is, from 0 (closed) to 1 (open). Set by SetObstacles. */
-    FloatGrid OpenSharesX;
-
-    /** The same toward +Y. */
-    FloatGrid OpenSharesY;
-
-    /** The same toward +Z. */
-    FloatGrid OpenSharesZ;
+    /** How open the face of the cell toward + along each axis is, from 0 (closed) to 1 (open). Set by SetObstacles. */
+    AxisGrids OpenShares;
 
     /**
      * 1 if the cell has a neighbor on every side, and 0 at the edge of the wind. Updated at the next Step after a chunk is created.
