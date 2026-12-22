@@ -103,6 +103,24 @@ Run the MSVC presets from a Developer PowerShell, or open the folder in Visual S
 
 Dependencies only go down: `FudoWorld` uses `FudoSim` and `FudoTerrain`, and all of them use `FudoCore`. `FudoSim` and `FudoTerrain` do not know each other.
 
+## Use of AI
+
+Fudo is developed with an AI coding tool, [Claude Code](https://claude.com/claude-code).
+The author decides the design and its boundaries (the layers, what each module owns, how they are coupled) and the coding rules,
+and most of the code and the documentation is written with the AI, following those decisions.
+
+How closely the author has reviewed each part so far:
+
+| Part | Review |
+|---|---|
+| The core (`Libraries/`) and the plugin, except its debug views | Reviewed |
+| The debug views of the plugin (`FudoDebug`) | Roughly reviewed |
+| The tests (`tests/`) | Roughly reviewed. They run in CI on every change (MSVC and Clang, with sanitizers) |
+| The build, CI and scripts | Roughly reviewed |
+| The documentation | Reviewed. The Japanese pages are translated with the AI, then reviewed and edited by the author |
+
+The changes to the plugin are built and tried in Unreal Engine by the author.
+
 ## License
 
 Released under the [MIT](LICENSE) license. Third-party software is listed in [THIRD_PARTY_LICENSE](THIRD_PARTY_LICENSE).
