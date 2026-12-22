@@ -11,7 +11,7 @@
 using fudo::core::AssertHandler;
 using fudo::core::GetAssertHandler;
 using fudo::core::SetAssertHandler;
-using fudo::test::ScopedAssertSpy;
+using fudo::tests::ScopedAssertSpy;
 
 namespace
 {

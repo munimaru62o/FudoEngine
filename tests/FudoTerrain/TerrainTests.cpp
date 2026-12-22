@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Support/CellBoxes.h"
 #include "Support/CoreStringMakers.h"
 #include "Support/TerrainStringMakers.h"
 #include "fudo/core/base/Result.h"
@@ -49,6 +50,7 @@ using fudo::terrain::TerrainCell;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
 using fudo::terrain::TerrainHit;
+using fudo::tests::IsInBox;
 
 namespace
 {
@@ -93,11 +95,6 @@ void FillAndApply(Terrain& terrain, const CellBox& box, MaterialId material)
 {
     Enqueue(terrain, FillBoxCommand{ box, material });
     terrain.ApplyCommands();
-}
-
-bool IsInside(const CellBox& box, const CellCoord& cell)
-{
-    return cell.X >= box.Min.X && cell.X <= box.Max.X && cell.Y >= box.Min.Y && cell.Y <= box.Max.Y && cell.Z >= box.Min.Z && cell.Z <= box.Max.Z;
 }
 
 /**
@@ -417,17 +414,12 @@ TEST_CASE("Filling a box sets every cell inside it and none outside", "[terrain]
     const CellBox box{ CellCoord{ -2, -1, 0 }, CellCoord{ 5, 2, 1 } };
     FillAndApply(terrain, box, Stone);
 
-    for (int32_t z = box.Min.Z - 1; z <= box.Max.Z + 1; ++z)
-    {
-        for (int32_t y = box.Min.Y - 1; y <= box.Max.Y + 1; ++y)
-        {
-            for (int32_t x = box.Min.X - 1; x <= box.Max.X + 1; ++x)
-            {
-                const CellCoord cell{ x, y, z };
-                CHECK(terrain.GetMaterial(cell) == (IsInside(box, cell) ? Stone : EmptyMaterialId));
-            }
-        }
-    }
+    const CellCoord one{ 1, 1, 1 };
+    const CellBox boxAndAround{ box.Min - one, box.Max + one };
+    ForEachCellInBox(boxAndAround, [&](const CellCoord& cell) {
+        CAPTURE(cell);
+        CHECK(terrain.GetMaterial(cell) == (IsInBox(box, cell) ? Stone : EmptyMaterialId));
+    });
     // Chunks -1 to 1 on X, -1 to 0 on Y, 0 on Z
     CHECK(terrain.GetChunkCount() == 3 * 2 * 1);
 }

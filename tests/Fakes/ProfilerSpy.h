@@ -9,7 +9,7 @@
 
 #include "fudo/core/base/Profiler.h"
 
-namespace fudo::test
+namespace fudo::tests
 {
 /**
  * @class ProfilerSpy
@@ -85,4 +85,4 @@ class ProfilerSpy
     std::vector<std::string> OpenNames;
     int UnmatchedEndCount = 0;
 };
-} // namespace fudo::test
+} // namespace fudo::tests

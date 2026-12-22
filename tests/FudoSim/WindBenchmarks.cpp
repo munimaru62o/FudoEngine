@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "Support/Steps.h"
 #include "Support/WindObstacles.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
@@ -69,10 +70,7 @@ TEST_CASE("A step of the wind in a region the size of a small level", "[.][bench
         fudo::tests::SetSolidBox(wind, box, 1.0f);
     }
     // Past the first steps, while the wind settles around the wall
-    for (int32_t i = 0; i < 10; ++i)
-    {
-        wind.Step();
-    }
+    fudo::tests::RunSteps(wind, 10);
 
     BENCHMARK("Step")
     {

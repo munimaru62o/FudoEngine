@@ -8,11 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <utility>
 #include <vector>
 
 #include "Support/CoreStringMakers.h"
 #include "Support/Gravity.h"
+#include "Support/Steps.h"
+#include "Support/TestWorld.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
@@ -39,9 +40,7 @@ using fudo::core::ColumnSpace;
 using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
-using fudo::core::MaterialDef;
 using fudo::core::MaterialId;
-using fudo::core::WorldPos;
 using fudo::sim::SetAmbientWindCommand;
 using fudo::sim::WaterDesc;
 using fudo::sim::WindDesc;
@@ -50,6 +49,11 @@ using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
 using fudo::tests::EarthGravity;
+using fudo::tests::Leaves;
+using fudo::tests::MakeWorld;
+using fudo::tests::MakeWorldDesc;
+using fudo::tests::RunSteps;
+using fudo::tests::Stone;
 using fudo::world::WaterAreaDesc;
 using fudo::world::WindAreaDesc;
 using fudo::world::World;
@@ -60,14 +64,6 @@ namespace
 constexpr int32_t X = 0;
 constexpr int32_t Y = 1;
 constexpr int32_t Z = 2;
-
-constexpr MaterialId Stone = 1;
-constexpr MaterialId Leaves = 2; // Not solid
-
-constexpr MaterialDef Materials[] = {
-    { Stone, "Stone", true },
-    { Leaves, "Leaves", false },
-};
 
 constexpr double StepSeconds = 1.0 / 30.0;
 
@@ -84,21 +80,10 @@ constexpr int32_t LastWindCell = 7;
 
 WorldDesc MakeDesc(const TerrainDesc* terrain, const WindDesc* wind, const WindAreaDesc& area = Area)
 {
-    WorldDesc desc;
-    desc.EmptyMaterial = MaterialDef{ EmptyMaterialId, "Air", false };
-    desc.Materials = Materials;
-    desc.Terrain = terrain;
-    desc.StepSeconds = StepSeconds;
+    WorldDesc desc = MakeWorldDesc(terrain, StepSeconds);
     desc.Wind = wind;
     desc.WindArea = area;
     return desc;
-}
-
-World MakeWorld(const WorldDesc& desc)
-{
-    fudo::core::Result<World> world = World::Create(desc);
-    REQUIRE(world.HasValue());
-    return std::move(*world);
 }
 
 void Fill(World& world, const CellBox& terrainCells, MaterialId material)
@@ -130,8 +115,7 @@ CellBox GetTerrainCells(const CellCoord& windCell)
 /** The wind at the center of a wind cell. */
 WindVelocity FindVelocity(const World& world, const CellCoord& windCell)
 {
-    const double cellSize = world.GetWind()->GetSpace().CellSize;
-    return world.GetWind()->FindVelocity(WorldPos{ (windCell.X + 0.5) * cellSize, (windCell.Y + 0.5) * cellSize, (windCell.Z + 0.5) * cellSize });
+    return world.GetWind()->FindVelocity(CellToWorldCenter(world.GetWind()->GetSpace(), windCell));
 }
 } // namespace
 
@@ -324,10 +308,7 @@ TEST_CASE("A wall thinner than a wind cell closes the faces next to it and stops
     // Almost no wind behind it, after the wind has gone around it
     const CellCoord behind{ 2, 1, -2 };
     constexpr int32_t StepCount = 45;
-    for (int32_t step = 0; step < StepCount; ++step)
-    {
-        world.Step();
-    }
+    RunSteps(world, StepCount);
     CHECK(FindVelocity(world, behind).X < AmbientSpeed * 0.1f);
 
     // Digging opens the faces at the next Step
@@ -380,10 +361,7 @@ TEST_CASE("The terrain blocks the wind, and digging lets it through again", "[wo
 
     Fill(world, GetTerrainCells(rock), EmptyMaterialId);
     constexpr int32_t StepCount = 30;
-    for (int32_t step = 0; step < StepCount; ++step)
-    {
-        world.Step();
-    }
+    RunSteps(world, StepCount);
     CHECK(FindVelocity(world, rock).X > AmbientSpeed / 2.0f);
 }
 
@@ -433,29 +411,21 @@ TEST_CASE("The solid shares and the open faces match the terrain for any sizes o
     const CellCoord first = fudo::core::ChunkToCell(wind.Space, area.MinChunk);
     const int32_t lastLocal = fudo::core::GetChunkSizeInCells(wind.Space) - 1;
     const CellCoord last = fudo::core::ChunkToCell(wind.Space, area.MaxChunk) + CellCoord{ lastLocal, lastLocal, lastLocal };
-    for (int32_t z = first.Z; z <= last.Z; ++z)
-    {
-        for (int32_t y = first.Y; y <= last.Y; ++y)
+    ForEachCellInBox(CellBox{ first, last }, [&](const CellCoord& windCell) {
+        const CellBox terrainCells = fudo::core::GetCellsInCell(wind.Space, windCell, terrain.Space);
+        const float expected = static_cast<float>(world.GetTerrain()->GetSolidShare(terrainCells, materials));
+        CAPTURE(windCell);
+        CHECK(*windModule.TryGetSolidShare(windCell) == expected);
+        for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
         {
-            for (int32_t x = first.X; x <= last.X; ++x)
-            {
-                const CellCoord windCell{ x, y, z };
-                const CellBox terrainCells = fudo::core::GetCellsInCell(wind.Space, windCell, terrain.Space);
-                const float expected = static_cast<float>(world.GetTerrain()->GetSolidShare(terrainCells, materials));
-                CAPTURE(windCell);
-                CHECK(*windModule.TryGetSolidShare(windCell) == expected);
-                for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
-                {
-                    // Seen through the half of the wind cell next to the face and the half of the next one, or both when they are one terrain cell
-                    const int32_t halfSize = std::max((terrainCells.Max[axis] - terrainCells.Min[axis] + 1) / 2, 1);
-                    CellBox faceCells = terrainCells;
-                    faceCells.Min[axis] = terrainCells.Max[axis] + 1 - halfSize;
-                    faceCells.Max[axis] = terrainCells.Max[axis] + halfSize;
-                    const float expectedOpen = static_cast<float>(1.0 - world.GetTerrain()->GetBlockedShare(faceCells, axis, materials));
-                    CAPTURE(axis);
-                    CHECK(*windModule.TryGetNextOpenShare(windCell, axis) == expectedOpen);
-                }
-            }
+            // Seen through the half of the wind cell next to the face and the half of the next one, or both when they are one terrain cell
+            const int32_t halfSize = std::max((terrainCells.Max[axis] - terrainCells.Min[axis] + 1) / 2, 1);
+            CellBox faceCells = terrainCells;
+            faceCells.Min[axis] = terrainCells.Max[axis] + 1 - halfSize;
+            faceCells.Max[axis] = terrainCells.Max[axis] + halfSize;
+            const float expectedOpen = static_cast<float>(1.0 - world.GetTerrain()->GetBlockedShare(faceCells, axis, materials));
+            CAPTURE(axis);
+            CHECK(*windModule.TryGetNextOpenShare(windCell, axis) == expectedOpen);
         }
-    }
+    });
 }

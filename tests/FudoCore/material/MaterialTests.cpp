@@ -178,7 +178,7 @@ TEST_CASE("A registry can be copied and moved", "[core][material]")
 
 TEST_CASE("Getting an unregistered material is caught by FUDO_ASSERT, and returns the empty material", "[core][material]")
 {
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     const MaterialRegistry registry = MakeRegistry();
 
     const MaterialDef def = registry.Get(RockId);

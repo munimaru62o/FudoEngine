@@ -17,6 +17,7 @@
 
 #include "Support/CoreStringMakers.h"
 #include "Support/Gravity.h"
+#include "Support/Steps.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
@@ -25,6 +26,7 @@
 #include "water/WaterFlow.h"
 
 using Catch::Approx;
+using fudo::core::ColumnBox;
 using fudo::core::ColumnChunkCoord;
 using fudo::core::ColumnCoord;
 using fudo::core::ColumnSpace;
@@ -43,6 +45,7 @@ using fudo::sim::WaterDesc;
 using fudo::sim::WaterSurface;
 using fudo::sim::WaterVelocity;
 using fudo::tests::EarthGravity;
+using fudo::tests::RunSteps;
 
 namespace
 {
@@ -54,6 +57,8 @@ constexpr WaterDesc ValidDesc{ ColumnSpace{ 1.0, 2 }, StepSeconds, 1.0, 0.5 };
 /** The test area: columns from -8 to 7 on each axis. It has the same columns for every ChunkShift up to 3. */
 constexpr int32_t AreaFirst = -8;
 constexpr int32_t AreaLast = 7;
+constexpr int32_t AreaSize = AreaLast - AreaFirst + 1;
+constexpr ColumnBox Area{ ColumnCoord{ AreaFirst, AreaFirst }, ColumnCoord{ AreaLast, AreaLast } };
 
 /** The rounding errors of float depths, as a part of the total. */
 constexpr double VolumeTolerance = 1e-4;
@@ -137,26 +142,18 @@ void Add(Water& water, const ColumnCoord& column, float volume)
     REQUIRE(water.Enqueue(AddWaterCommand{ center, volume }).IsSuccess());
 }
 
-void Steps(Water& water, int32_t count)
-{
-    for (int32_t i = 0; i < count; ++i)
-    {
-        water.Step();
-    }
-}
-
 /** The depth of every column of the test area, always in the same order. */
 std::vector<float> GetDepths(const Water& water)
 {
     std::vector<float> depths;
-    for (int32_t y = AreaFirst; y <= AreaLast; ++y)
-    {
-        for (int32_t x = AreaFirst; x <= AreaLast; ++x)
-        {
-            depths.push_back(water.GetDepth(ColumnCoord{ x, y }));
-        }
-    }
+    ForEachColumnInBox(Area, [&](const ColumnCoord& column) { depths.push_back(water.GetDepth(column)); });
     return depths;
+}
+
+/** The place of a column in the arrays with every column of the test area: along X first, then Y. */
+std::size_t GetAreaIndex(const ColumnCoord& column)
+{
+    return static_cast<std::size_t>(column.Y - AreaFirst) * static_cast<std::size_t>(AreaSize) + static_cast<std::size_t>(column.X - AreaFirst);
 }
 
 /** The velocity of every column of the test area, read chunk by chunk with GetVelocities, in the order of GetDepths. */
@@ -164,17 +161,14 @@ std::vector<WaterVelocity> GetVelocities(const Water& water)
 {
     const ColumnSpace& space = water.GetSpace();
     std::vector<WaterVelocity> chunkVelocities(static_cast<std::size_t>(GetCellsPerChunk(space)));
-    std::vector<WaterVelocity> velocities(static_cast<std::size_t>(AreaLast - AreaFirst + 1) * static_cast<std::size_t>(AreaLast - AreaFirst + 1));
+    std::vector<WaterVelocity> velocities(static_cast<std::size_t>(AreaSize) * static_cast<std::size_t>(AreaSize));
     for (int32_t i = 0; i < water.GetChunkCount(); ++i)
     {
         water.GetVelocities(i, chunkVelocities);
         const ColumnCoord firstColumn = ChunkToCell(space, water.GetDepthView(i).GetCoord());
         for (int32_t index = 0; index < GetCellsPerChunk(space); ++index)
         {
-            const ColumnCoord column = firstColumn + IndexToLocal(space, index);
-            const std::size_t areaIndex = static_cast<std::size_t>(column.Y - AreaFirst) * static_cast<std::size_t>(AreaLast - AreaFirst + 1)
-                + static_cast<std::size_t>(column.X - AreaFirst);
-            velocities[areaIndex] = chunkVelocities[static_cast<std::size_t>(index)];
+            velocities[GetAreaIndex(firstColumn + IndexToLocal(space, index))] = chunkVelocities[static_cast<std::size_t>(index)];
         }
     }
     return velocities;
@@ -183,9 +177,7 @@ std::vector<WaterVelocity> GetVelocities(const Water& water)
 /** The velocity of one column of the test area. */
 WaterVelocity GetVelocity(const Water& water, const ColumnCoord& column)
 {
-    const std::size_t areaIndex = static_cast<std::size_t>(column.Y - AreaFirst) * static_cast<std::size_t>(AreaLast - AreaFirst + 1)
-        + static_cast<std::size_t>(column.X - AreaFirst);
-    return GetVelocities(water)[areaIndex];
+    return GetVelocities(water)[GetAreaIndex(column)];
 }
 
 double GetTotalDepth(const Water& water)
@@ -269,13 +261,8 @@ TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][wate
     // Small waves of the shortest length, like a chessboard, which grow first
     Water water = MakeArea(desc, FlatGround);
     constexpr float WaveHeight = 0.01f;
-    for (int32_t y = AreaFirst; y <= AreaLast; ++y)
-    {
-        for (int32_t x = AreaFirst; x <= AreaLast; ++x)
-        {
-            Add(water, ColumnCoord{ x, y }, ((x + y) % 2 == 0) ? 1.0f + WaveHeight : 1.0f - WaveHeight);
-        }
-    }
+    ForEachColumnInBox(
+        Area, [&](const ColumnCoord& column) { Add(water, column, ((column.X + column.Y) % 2 == 0) ? 1.0f + WaveHeight : 1.0f - WaveHeight); });
     // Near the limit, waves of different lengths add up to about 40 times WaveHeight from top to bottom, and stay there.
     // With a step over the limit, they grow until the water splits into dry and deep columns, over 200 times WaveHeight.
     constexpr float MaxRange = 80.0f * WaveHeight;
@@ -292,7 +279,7 @@ TEST_CASE("Water spreads until its level is flat", "[sim][water]")
 {
     Water water = MakeArea(ValidDesc, FlatGround);
     Add(water, ColumnCoord{ -5, 3 }, 256.0f);
-    Steps(water, 3000);
+    RunSteps(water, 3000);
 
     for (const float depth : GetDepths(water))
     {
@@ -319,17 +306,14 @@ TEST_CASE("Water flows down into a pit and stops at a higher ground", "[sim][wat
 {
     Water water = MakeArea(ValidDesc, RoughGround);
     Add(water, ColumnCoord{ -7, 0 }, 10.0f);
-    Steps(water, 3000);
+    RunSteps(water, 3000);
 
     CHECK(water.GetDepth(ColumnCoord{ 1, 0 }) > 0.1f);
-    for (int32_t y = AreaFirst; y <= AreaLast; ++y)
-    {
-        for (int32_t x = 5; x <= AreaLast; ++x)
-        {
-            CAPTURE(x, y);
-            CHECK(water.GetDepth(ColumnCoord{ x, y }) == 0.0f); // On the wall and behind it
-        }
-    }
+    const ColumnBox wallAndBehind{ ColumnCoord{ 5, AreaFirst }, ColumnCoord{ AreaLast, AreaLast } };
+    ForEachColumnInBox(wallAndBehind, [&](const ColumnCoord& column) {
+        CAPTURE(column);
+        CHECK(water.GetDepth(column) == 0.0f);
+    });
 }
 
 TEST_CASE("Water flows over a ground lower than its level", "[sim][water]")
@@ -337,7 +321,7 @@ TEST_CASE("Water flows over a ground lower than its level", "[sim][water]")
     const auto lowWall = [](const ColumnCoord& column) { return column.X == 0 ? 1.0f : 0.0f; };
     Water water = MakeArea(ValidDesc, lowWall);
     Add(water, ColumnCoord{ -4, 0 }, 512.0f);
-    Steps(water, 3000);
+    RunSteps(water, 3000);
     CHECK(water.GetDepth(ColumnCoord{ 4, 0 }) > 1.0f);
     CHECK(water.GetDepth(ColumnCoord{ 0, 0 }) == Approx(water.GetDepth(ColumnCoord{ 4, 0 }) - 1.0f).margin(0.001));
 }
@@ -350,7 +334,7 @@ TEST_CASE("The result does not depend on how the area is divided into chunks", "
         Water water = MakeArea(desc, RoughGround, reverseChunks);
         Add(water, ColumnCoord{ -1, -1 }, 40.0f);
         Add(water, ColumnCoord{ 4, 7 }, 10.0f);
-        Steps(water, 300);
+        RunSteps(water, 300);
         return GetDepths(water);
     };
     // Exactly the same, also for the order the chunks were created in
@@ -368,11 +352,11 @@ TEST_CASE("Water flows into a chunk that is added later", "[sim][water]")
     const std::vector<float> ground(static_cast<std::size_t>(GetCellsPerChunk(ValidDesc.Space)), 0.0f);
     REQUIRE(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, ground).IsSuccess());
     Add(water, ColumnCoord{ 0, 0 }, 16.0f);
-    Steps(water, 1000);
+    RunSteps(water, 1000);
     CHECK(water.GetDepth(ColumnCoord{ -1, 0 }) == 0.0f);
 
     REQUIRE(water.CreateChunk(ColumnChunkCoord{ -1, 0 }, ground).IsSuccess());
-    Steps(water, 2000);
+    RunSteps(water, 2000);
     CHECK(water.GetDepth(ColumnCoord{ -1, 0 }) == Approx(0.5f).margin(0.001));
     CHECK(water.GetDepth(ColumnCoord{ 3, 3 }) == Approx(0.5f).margin(0.001));
 }
@@ -383,14 +367,14 @@ TEST_CASE("Water flows into ground that is dug out", "[sim][water]")
     const auto wall = [](const ColumnCoord& column) { return column.X >= 0 && column.X < 4 ? 5.0f : 0.0f; };
     Water water = MakeArea(ValidDesc, wall);
     Add(water, ColumnCoord{ -4, 0 }, 128.0f);
-    Steps(water, 2000);
+    RunSteps(water, 2000);
     REQUIRE(water.GetDepth(ColumnCoord{ 5, 1 }) == 0.0f);
 
     // Open the wall in one chunk
     const ColumnChunkCoord dug{ 0, 0 };
     const std::vector<float> ground = MakeGround(space, dug, FlatGround);
     REQUIRE(water.SetGroundHeights(dug, ground).IsSuccess());
-    Steps(water, 2000);
+    RunSteps(water, 2000);
     CHECK(water.GetDepth(ColumnCoord{ 5, 1 }) > 0.1f);
     CHECK(GetTotalDepth(water) == Approx(128.0).epsilon(VolumeTolerance));
 }
@@ -484,7 +468,7 @@ TEST_CASE("Chunks at the ends of the range of chunk coordinates have no neighbor
     const int32_t end = GENERATE(std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max());
     REQUIRE(water.CreateChunk(ColumnChunkCoord{ end, end }, ground).IsSuccess());
     Add(water, ColumnCoord{ end, end }, 1.0f);
-    Steps(water, 10);
+    RunSteps(water, 10);
     CHECK(water.GetDepth(ColumnCoord{ end, end }) == 1.0f);
 }
 
@@ -492,7 +476,7 @@ TEST_CASE("The views of every chunk give the same values as reading column by co
 {
     Water water = MakeArea(ValidDesc, RoughGround);
     Add(water, ColumnCoord{ 0, 0 }, 10.0f);
-    Steps(water, 5);
+    RunSteps(water, 5);
 
     int32_t wrongCount = 0;
     double depthSum = 0.0;
@@ -518,7 +502,7 @@ TEST_CASE("The velocity points the way the water flows, and is 0 where it is sti
 {
     Water water = MakeArea(ValidDesc, FlatGround);
     Add(water, ColumnCoord{ 0, 0 }, 20.0f);
-    Steps(water, 5);
+    RunSteps(water, 5);
 
     // The water spreads out from where it was added
     CHECK(GetVelocity(water, ColumnCoord{ 1, 0 }).X > 0.0f);
@@ -532,7 +516,7 @@ TEST_CASE("The velocity points the way the water flows, and is 0 where it is sti
     CHECK(far.Y == 0.0f);
 
     // Calm after a long time
-    Steps(water, 3000);
+    RunSteps(water, 3000);
     int32_t movingCount = 0;
     for (const WaterVelocity& velocity : GetVelocities(water))
     {
@@ -549,7 +533,7 @@ TEST_CASE("The velocity does not depend on how the area is divided into chunks",
         desc.Space.ChunkShift = chunkShift;
         Water water = MakeArea(desc, RoughGround);
         Add(water, ColumnCoord{ -1, -1 }, 40.0f);
-        Steps(water, 30);
+        RunSteps(water, 30);
         std::vector<float> components;
         for (const WaterVelocity& velocity : GetVelocities(water))
         {
@@ -568,7 +552,7 @@ TEST_CASE("The surface at the center of a column is the water of that column", "
 {
     Water water = MakeArea(ValidDesc, RoughGround);
     Add(water, ColumnCoord{ -4, 0 }, 6.0f);
-    Steps(water, 20);
+    RunSteps(water, 20);
 
     const double size = ValidDesc.Space.CellSize;
     for (const ColumnCoord column : { ColumnCoord{ -4, 0 }, ColumnCoord{ -3, 1 }, ColumnCoord{ 0, -1 }, ColumnCoord{ 6, 6 } })
@@ -668,13 +652,13 @@ TEST_CASE("A source adds its volume at every step until it is removed", "[sim][w
     constexpr float VolumePerSecond = 2.0f;
     constexpr int32_t StepCount = 30;
     REQUIRE(water.Enqueue(MakeSource(water, 1, ColumnCoord{ -1, -1 }, ColumnCoord{ 0, 0 }, VolumePerSecond)).IsSuccess());
-    Steps(water, StepCount);
+    RunSteps(water, StepCount);
     // 1 m columns, so the depths add up to the volume
     const double added = VolumePerSecond * StepSeconds * StepCount;
     CHECK(GetTotalDepth(water) == Approx(added).epsilon(VolumeTolerance));
 
     REQUIRE(water.Enqueue(RemoveWaterSourceCommand{ 1 }).IsSuccess());
-    Steps(water, StepCount);
+    RunSteps(water, StepCount);
     CHECK(GetTotalDepth(water) == Approx(added).epsilon(VolumeTolerance));
 }
 
@@ -699,13 +683,13 @@ TEST_CASE("A drain removes all the water that reaches it", "[sim][water]")
 
     // The water spreads to the drain, which keeps emptying its columns
     constexpr int32_t StepCount = 600;
-    Steps(water, StepCount);
+    RunSteps(water, StepCount);
     CHECK(GetTotalDepth(water) < afterFirstStep * 0.5);
 
     REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 1 }).IsSuccess());
     water.Step();
     const double afterRemoved = GetTotalDepth(water);
-    Steps(water, StepCount);
+    RunSteps(water, StepCount);
     CHECK(GetTotalDepth(water) == Approx(afterRemoved).epsilon(VolumeTolerance));
 }
 
@@ -715,7 +699,7 @@ TEST_CASE("A drain wins where it overlaps a source", "[sim][water]")
     const ColumnCoord column{ 2, 2 };
     REQUIRE(water.Enqueue(MakeSource(water, 1, column, column, 5.0f)).IsSuccess());
     REQUIRE(water.Enqueue(MakeDrain(water, 1, column, column)).IsSuccess());
-    Steps(water, 10);
+    RunSteps(water, 10);
     CHECK(GetTotalDepth(water) == 0.0);
 }
 
@@ -727,7 +711,7 @@ TEST_CASE("Overlapping sources give the same water whatever order they were plac
         const SetWaterSourceCommand second = MakeSource(water, 2, ColumnCoord{ -1, -2 }, ColumnCoord{ 2, 2 }, 1.3f);
         REQUIRE(water.Enqueue(reversed ? second : first).IsSuccess());
         REQUIRE(water.Enqueue(reversed ? first : second).IsSuccess());
-        Steps(water, 60);
+        RunSteps(water, 60);
         return GetDepths(water);
     };
     CHECK(run(false) == run(true));

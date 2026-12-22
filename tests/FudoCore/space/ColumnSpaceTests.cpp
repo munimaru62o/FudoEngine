@@ -154,7 +154,7 @@ TEST_CASE("A rectangle with more columns than int64_t holds is caught by an asse
 {
     constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
     constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     CHECK(GetColumnCount(ColumnBox{ ColumnCoord{ Lowest, Lowest }, ColumnCoord{ Highest, Highest } }) == std::numeric_limits<int64_t>::max());
     CHECK(spy.GetFailureCount() == 1);
 }
@@ -162,7 +162,7 @@ TEST_CASE("A rectangle with more columns than int64_t holds is caught by an asse
 TEST_CASE("A position outside the chunk is caught by an assert", "[core][column-space]")
 {
     const ColumnCoord local = GENERATE(ColumnCoord{ -1, 0 }, ColumnCoord{ 0, -1 }, ColumnCoord{ 8, 0 }, ColumnCoord{ 0, 8 });
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     static_cast<void>(LocalToIndex(WaterSpace, local));
     CHECK(spy.GetFailureCount() == 1);
 }
@@ -185,22 +185,13 @@ TEST_CASE("A grid of columns stores one value per column across chunk boundaries
     }
 
     // Every column around the corner that the four chunks share gets its own value
-    const auto valueOf = [](int32_t x, int32_t y) { return static_cast<float>(x * 100 + y); };
-    for (int32_t y = -8; y < 8; ++y)
-    {
-        for (int32_t x = -8; x < 8; ++x)
-        {
-            grid.Set(ColumnCoord{ x, y }, valueOf(x, y));
-        }
-    }
-    for (int32_t y = -8; y < 8; ++y)
-    {
-        for (int32_t x = -8; x < 8; ++x)
-        {
-            CAPTURE(x, y);
-            CHECK(grid.Get(ColumnCoord{ x, y }) == valueOf(x, y));
-        }
-    }
+    const auto valueOf = [](const ColumnCoord& column) { return static_cast<float>(column.X * 100 + column.Y); };
+    const ColumnBox columns{ ColumnCoord{ -8, -8 }, ColumnCoord{ 7, 7 } };
+    ForEachColumnInBox(columns, [&](const ColumnCoord& column) { grid.Set(column, valueOf(column)); });
+    ForEachColumnInBox(columns, [&](const ColumnCoord& column) {
+        CAPTURE(column);
+        CHECK(grid.Get(column) == valueOf(column));
+    });
     CHECK(grid.TryGet(ColumnCoord{ 8, 0 }) == nullptr);
 
     // The chunks are visited in the order they were created, like in a grid of cells

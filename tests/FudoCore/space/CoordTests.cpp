@@ -132,7 +132,7 @@ TEST_CASE("GetOtherAxes gives the two other axes in increasing order", "[core][c
 TEST_CASE("GetOtherAxes catches an axis that does not exist with an assert", "[core][coord]")
 {
     const int32_t axis = GENERATE(-1, 3);
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     CHECK(WorldPos::GetOtherAxes(axis) == std::array<int32_t, 2>{ 0, 2 });
     CHECK(spy.GetFailureCount() == 1);
 }
@@ -140,7 +140,7 @@ TEST_CASE("GetOtherAxes catches an axis that does not exist with an assert", "[c
 TEST_CASE("operator[] of Vec3 catches an axis that does not exist with an assert", "[core][coord]")
 {
     const int32_t axis = GENERATE(-1, 3);
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     const WorldPos pos{ 1.0, 2.0, 3.0 };
     CHECK(pos[axis] == pos.Z);
     CHECK(spy.GetFailureCount() == 1);
@@ -149,7 +149,7 @@ TEST_CASE("operator[] of Vec3 catches an axis that does not exist with an assert
 TEST_CASE("operator[] of Vec2 catches an axis that does not exist with an assert", "[core][coord]")
 {
     const int32_t axis = GENERATE(-1, 2);
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     const ColumnCoord column{ 1, 2 };
     CHECK(column[axis] == column.Y);
     CHECK(spy.GetFailureCount() == 1);

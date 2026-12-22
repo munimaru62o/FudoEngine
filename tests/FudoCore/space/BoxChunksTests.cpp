@@ -74,23 +74,16 @@ TEST_CASE("ForEachChunkInBox covers every cell of a box once, chunk by chunk", "
 
         CHECK_FALSE(IsEmpty(part.Local));
         const CellCoord origin = ChunkToCell(Space, part.Chunk);
-        for (int32_t z = part.Local.Min.Z; z <= part.Local.Max.Z; ++z)
-        {
-            for (int32_t y = part.Local.Min.Y; y <= part.Local.Max.Y; ++y)
-            {
-                for (int32_t x = part.Local.Min.X; x <= part.Local.Max.X; ++x)
-                {
-                    const CellCoord cell = origin + CellCoord{ x, y, z };
-                    CHECK(cell.X >= box.Min.X);
-                    CHECK(cell.X <= box.Max.X);
-                    CHECK(cell.Y >= box.Min.Y);
-                    CHECK(cell.Y <= box.Max.Y);
-                    CHECK(cell.Z >= box.Min.Z);
-                    CHECK(cell.Z <= box.Max.Z);
-                    cells.push_back(cell);
-                }
-            }
-        }
+        ForEachCellInBox(part.Local, [&](const CellCoord& local) {
+            const CellCoord cell = origin + local;
+            CHECK(cell.X >= box.Min.X);
+            CHECK(cell.X <= box.Max.X);
+            CHECK(cell.Y >= box.Min.Y);
+            CHECK(cell.Y <= box.Max.Y);
+            CHECK(cell.Z >= box.Min.Z);
+            CHECK(cell.Z <= box.Max.Z);
+            cells.push_back(cell);
+        });
     }
     // Every cell of the box, and none twice (all are inside the box, so the count tells it)
     const std::size_t cellCount = static_cast<std::size_t>(box.Max.X - box.Min.X + 1)

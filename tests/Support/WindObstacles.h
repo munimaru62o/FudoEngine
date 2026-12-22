@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "Support/CellBoxes.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/wind/Wind.h"
@@ -24,13 +25,10 @@ namespace fudo::tests
  */
 inline void SetSolidBox(sim::Wind& wind, const core::CellBox& box, float share)
 {
-    const auto isInBox = [&](const core::CellCoord& cell) {
-        return cell.X >= box.Min.X && cell.X <= box.Max.X && cell.Y >= box.Min.Y && cell.Y <= box.Max.Y && cell.Z >= box.Min.Z && cell.Z <= box.Max.Z;
-    };
     // The solid share of a cell after the change, or nullptr if it is in no chunk
     const auto findSolidShare = [&](const core::CellCoord& cell) -> const float* {
         const float* current = wind.TryGetSolidShare(cell);
-        return current != nullptr && isInBox(cell) ? &share : current;
+        return current != nullptr && IsInBox(box, cell) ? &share : current;
     };
     // The box and the cells before it along each axis, the ones in chunks
     core::CellBox changed = box;
@@ -44,27 +42,19 @@ inline void SetSolidBox(sim::Wind& wind, const core::CellBox& box, float share)
         }
     }
     std::vector<sim::WindObstacle> obstacles;
-    for (int32_t z = changed.Min.Z; z <= changed.Max.Z; ++z)
-    {
-        for (int32_t y = changed.Min.Y; y <= changed.Max.Y; ++y)
+    core::ForEachCellInBox(changed, [&](const core::CellCoord& cell) {
+        const float* solidShare = findSolidShare(cell);
+        REQUIRE(solidShare != nullptr);
+        sim::WindObstacle obstacle{ *solidShare };
+        for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
         {
-            for (int32_t x = changed.Min.X; x <= changed.Max.X; ++x)
-            {
-                const core::CellCoord cell{ x, y, z };
-                const float* solidShare = findSolidShare(cell);
-                REQUIRE(solidShare != nullptr);
-                sim::WindObstacle obstacle{ *solidShare };
-                for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
-                {
-                    core::CellCoord next = cell;
-                    ++next[axis];
-                    const float* nextSolidShare = findSolidShare(next);
-                    obstacle.NextOpenShares[axis] = 1.0f - std::max(*solidShare, nextSolidShare != nullptr ? *nextSolidShare : *solidShare);
-                }
-                obstacles.push_back(obstacle);
-            }
+            core::CellCoord next = cell;
+            ++next[axis];
+            const float* nextSolidShare = findSolidShare(next);
+            obstacle.NextOpenShares[axis] = 1.0f - std::max(*solidShare, nextSolidShare != nullptr ? *nextSolidShare : *solidShare);
         }
-    }
+        obstacles.push_back(obstacle);
+    });
     REQUIRE(wind.SetObstacles(changed, obstacles).IsSuccess());
 }
 } // namespace fudo::tests

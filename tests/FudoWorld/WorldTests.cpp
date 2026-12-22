@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -117,6 +118,16 @@ TEST_CASE("Create fails for an invalid desc", "[world]")
     const fudo::core::Result<World> world = World::Create(desc);
     REQUIRE(world.HasError());
     CHECK(world.GetError().Code == ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("Create fails for terrain data that cannot be used", "[world]")
+{
+    const std::byte data[] = { std::byte{ 1 } };
+    WorldDesc desc = MakeDesc(&ValidTerrain);
+    desc.TerrainData = data;
+    const fudo::core::Result<World> world = World::Create(desc);
+    REQUIRE(world.HasError());
+    CHECK(world.GetError().Code == ErrorCode::InvalidData);
 }
 
 TEST_CASE("Create fails for a material that is registered twice", "[world]")

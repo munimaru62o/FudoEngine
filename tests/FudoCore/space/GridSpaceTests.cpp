@@ -243,6 +243,38 @@ TEST_CASE("Chunk origin plus local position gives the cell back", "[core][grid-s
     }
 }
 
+TEST_CASE("LocalToIndex and IndexToLocal are inverses, with X changing fastest", "[core][grid-space]")
+{
+    const int32_t shift = GENERATE(0, 1, 3, 4);
+    const GridSpace space{ 1.0, shift };
+    CAPTURE(shift);
+
+    const int32_t size = fudo::core::GetChunkSizeInCells(space);
+    CHECK(fudo::core::GetCellsPerChunk(space) == size * size * size);
+
+    int32_t expected = 0;
+    for (int32_t z = 0; z < size; ++z)
+    {
+        for (int32_t y = 0; y < size; ++y)
+        {
+            for (int32_t x = 0; x < size; ++x)
+            {
+                const CellCoord local{ x, y, z };
+                REQUIRE(fudo::core::LocalToIndex(space, local) == expected);
+                REQUIRE(fudo::core::IndexToLocal(space, expected) == local);
+                ++expected;
+            }
+        }
+    }
+}
+
+TEST_CASE("GetCellsPerChunk fits the largest ChunkShift", "[core][grid-space]")
+{
+    const GridSpace space{ 1.0, fudo::core::MaxChunkShift };
+    CHECK(fudo::core::GetCellsPerChunk(space) == (int32_t{ 1 } << 30));
+    CHECK(fudo::core::LocalToIndex(space, CellCoord{ 1023, 1023, 1023 }) == (int32_t{ 1 } << 30) - 1);
+}
+
 TEST_CASE("Terrain and water chunks share boundaries", "[core][grid-space]")
 {
     // Both have 8 m chunks, so any world position is in the chunk with the same coordinates in both grids

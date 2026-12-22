@@ -145,7 +145,7 @@ TEST_CASE("A chunk view can be made over any array in the order of LocalToIndex"
 
 TEST_CASE("A chunk view without one value for each cell is caught by FUDO_ASSERT", "[core][chunk-view]")
 {
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     const ChunkView<float> empty(WaterSpace, ChunkCoord{ 0, 0, 0 }, {});
     CHECK(spy.GetFailureCount() == 1);
     CHECK(empty.GetData().empty());
@@ -163,7 +163,7 @@ TEST_CASE("An index outside the chunk is caught by FUDO_ASSERT", "[core][chunk-v
     constexpr GridSpace OneCellChunks{ 1.0, 0 };
     const ChunkView<float> view(OneCellChunks, ChunkCoord{ 0, 0, 0 }, std::span<const float>(&cells[1], 1));
 
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     [[maybe_unused]] const float& below = view.GetAt(-1);
     CHECK(spy.GetFailureCount() == 1);
     [[maybe_unused]] const float& past = view.GetAt(view.GetCellCount());

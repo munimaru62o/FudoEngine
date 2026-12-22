@@ -185,23 +185,15 @@ struct Solid
 std::vector<CellCoord> CellsOfSolids(const std::function<std::optional<Solid>(double x, double y)>& getSolid)
 {
     std::vector<CellCoord> cells;
-    for (int32_t z = Area.Min.Z; z <= Area.Max.Z; ++z)
-    {
-        for (int32_t y = Area.Min.Y; y <= Area.Max.Y; ++y)
+    ForEachCellInBox(Area, [&](const CellCoord& cell) {
+        const WorldPos center = CellToWorldCenter(Space, cell);
+        const std::optional<Solid> solid = getSolid(center.X, center.Y);
+        const double bottom = CellToWorld(Space, cell).Z;
+        if (solid.has_value() && solid->Max > bottom + IgnoredOverlap && solid->Min < bottom + Space.CellSize - IgnoredOverlap)
         {
-            for (int32_t x = Area.Min.X; x <= Area.Max.X; ++x)
-            {
-                const CellCoord cell{ x, y, z };
-                const WorldPos center = CellToWorldCenter(Space, cell);
-                const std::optional<Solid> solid = getSolid(center.X, center.Y);
-                const double bottom = CellToWorld(Space, cell).Z;
-                if (solid.has_value() && solid->Max > bottom + IgnoredOverlap && solid->Min < bottom + Space.CellSize - IgnoredOverlap)
-                {
-                    cells.push_back(cell);
-                }
-            }
+            cells.push_back(cell);
         }
-    }
+    });
     return cells;
 }
 
@@ -209,20 +201,12 @@ std::vector<CellCoord> CellsOfSolids(const std::function<std::optional<Solid>(do
 std::vector<CellCoord> CellsWhere(const std::function<bool(const WorldPos& center)>& test)
 {
     std::vector<CellCoord> cells;
-    for (int32_t z = Area.Min.Z; z <= Area.Max.Z; ++z)
-    {
-        for (int32_t y = Area.Min.Y; y <= Area.Max.Y; ++y)
+    ForEachCellInBox(Area, [&](const CellCoord& cell) {
+        if (test(CellToWorldCenter(Space, cell)))
         {
-            for (int32_t x = Area.Min.X; x <= Area.Max.X; ++x)
-            {
-                const CellCoord cell{ x, y, z };
-                if (test(CellToWorldCenter(Space, cell)))
-                {
-                    cells.push_back(cell);
-                }
-            }
+            cells.push_back(cell);
         }
-    }
+    });
     return cells;
 }
 

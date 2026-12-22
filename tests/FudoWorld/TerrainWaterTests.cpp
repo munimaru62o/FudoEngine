@@ -14,6 +14,8 @@
 
 #include "Support/CoreStringMakers.h"
 #include "Support/Gravity.h"
+#include "Support/Steps.h"
+#include "Support/TestWorld.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
@@ -31,13 +33,13 @@
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
+using fudo::core::ColumnBox;
 using fudo::core::ColumnChunkCoord;
 using fudo::core::ColumnCoord;
 using fudo::core::ColumnSpace;
 using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
-using fudo::core::MaterialDef;
 using fudo::core::MaterialId;
 using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
@@ -47,20 +49,17 @@ using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
 using fudo::tests::EarthGravity;
+using fudo::tests::Leaves;
+using fudo::tests::MakeWorld;
+using fudo::tests::MakeWorldDesc;
+using fudo::tests::RunSteps;
+using fudo::tests::Stone;
 using fudo::world::WaterAreaDesc;
 using fudo::world::World;
 using fudo::world::WorldDesc;
 
 namespace
 {
-constexpr MaterialId Stone = 1;
-constexpr MaterialId Leaves = 2; // Not solid
-
-constexpr MaterialDef Materials[] = {
-    { Stone, "Stone", true },
-    { Leaves, "Leaves", false },
-};
-
 constexpr double CellSize = 0.5;
 constexpr float CellHeight = 0.5f;
 constexpr float FloorHeight = -2.0f;
@@ -71,28 +70,18 @@ constexpr WaterDesc WaterSettings{ ColumnSpace{ CellSize, 2 }, 1.0 / 30.0, 1.0, 
 constexpr WaterAreaDesc Area{ ColumnChunkCoord{ -2, -2 }, ColumnChunkCoord{ 1, 1 }, FloorHeight };
 constexpr int32_t FirstColumn = -8;
 constexpr int32_t LastColumn = 7;
+constexpr ColumnBox Columns{ ColumnCoord{ FirstColumn, FirstColumn }, ColumnCoord{ LastColumn, LastColumn } };
 
 /** The Z of the first cell above FloorHeight. */
 constexpr int32_t FloorCell = -4;
 
 WorldDesc MakeDesc(const TerrainDesc* terrain, const WaterDesc* water, const WaterAreaDesc& area = Area)
 {
-    WorldDesc desc;
-    desc.EmptyMaterial = MaterialDef{ EmptyMaterialId, "Air", false };
-    desc.Materials = Materials;
-    desc.Terrain = terrain;
-    desc.StepSeconds = WaterSettings.StepSeconds;
+    WorldDesc desc = MakeWorldDesc(terrain, WaterSettings.StepSeconds);
     desc.Water = water;
     desc.WaterArea = area;
     desc.Gravity = EarthGravity;
     return desc;
-}
-
-World MakeWorld(const WorldDesc& desc)
-{
-    fudo::core::Result<World> world = World::Create(desc);
-    REQUIRE(world.HasValue());
-    return std::move(*world);
 }
 
 void Fill(World& world, const CellCoord& min, const CellCoord& max, MaterialId material)
@@ -114,22 +103,9 @@ void AddWater(World& world, const ColumnCoord& column, float volume)
 /** Adds the volume spread evenly over the columns on the left of X = 0, so it does not splash over a wall there. */
 void AddWaterOnLeft(World& world, float volume)
 {
-    constexpr int32_t ColumnCount = -FirstColumn * (LastColumn - FirstColumn + 1);
-    for (int32_t y = FirstColumn; y <= LastColumn; ++y)
-    {
-        for (int32_t x = FirstColumn; x < 0; ++x)
-        {
-            AddWater(world, ColumnCoord{ x, y }, volume / static_cast<float>(ColumnCount));
-        }
-    }
-}
-
-void RunSteps(World& world, int32_t count)
-{
-    for (int32_t i = 0; i < count; ++i)
-    {
-        world.Step();
-    }
+    constexpr ColumnBox Left{ Columns.Min, ColumnCoord{ -1, LastColumn } };
+    const float columnVolume = volume / static_cast<float>(GetColumnCount(Left));
+    ForEachColumnInBox(Left, [&](const ColumnCoord& column) { AddWater(world, column, columnVolume); });
 }
 
 float GetGround(const World& world, const ColumnCoord& column)
@@ -143,13 +119,8 @@ float GetGround(const World& world, const ColumnCoord& column)
 double GetVolume(const World& world, int32_t firstX, int32_t lastX)
 {
     double depths = 0.0;
-    for (int32_t y = FirstColumn; y <= LastColumn; ++y)
-    {
-        for (int32_t x = firstX; x <= lastX; ++x)
-        {
-            depths += static_cast<double>(world.GetWater()->GetDepth(ColumnCoord{ x, y }));
-        }
-    }
+    const ColumnBox columns{ ColumnCoord{ firstX, FirstColumn }, ColumnCoord{ lastX, LastColumn } };
+    ForEachColumnInBox(columns, [&](const ColumnCoord& column) { depths += static_cast<double>(world.GetWater()->GetDepth(column)); });
     return depths * CellSize * CellSize;
 }
 } // namespace
@@ -337,28 +308,21 @@ TEST_CASE("The ground heights match the terrain for any sizes of the cells and c
 
     const auto checkAll = [&] {
         int32_t wrongCount = 0;
-        for (int32_t y = firstColumn.Y; y <= lastColumn.Y; ++y)
-        {
-            for (int32_t x = firstColumn.X; x <= lastColumn.X; ++x)
-            {
-                // The slow and simple way: look at every cell of the column
-                float expected = FloorHeight;
-                for (int32_t cellY = y * cellsPerColumn; cellY < (y + 1) * cellsPerColumn; ++cellY)
+        ForEachColumnInBox(ColumnBox{ firstColumn, lastColumn }, [&](const ColumnCoord& column) {
+            // The slow and simple way: look at every cell of the column
+            const CellBox cells{
+                CellCoord{ column.X * cellsPerColumn, column.Y * cellsPerColumn, FloorCell },
+                CellCoord{ (column.X + 1) * cellsPerColumn - 1, (column.Y + 1) * cellsPerColumn - 1, TopCell },
+            };
+            float expected = FloorHeight;
+            ForEachCellInBox(cells, [&](const CellCoord& cell) {
+                if (world.GetTerrain()->GetMaterial(cell) == Stone)
                 {
-                    for (int32_t cellX = x * cellsPerColumn; cellX < (x + 1) * cellsPerColumn; ++cellX)
-                    {
-                        for (int32_t z = FloorCell; z <= TopCell; ++z)
-                        {
-                            if (world.GetTerrain()->GetMaterial(CellCoord{ cellX, cellY, z }) == Stone)
-                            {
-                                expected = std::max(expected, static_cast<float>(z + 1) * CellHeight);
-                            }
-                        }
-                    }
+                    expected = std::max(expected, static_cast<float>(cell.Z + 1) * CellHeight);
                 }
-                wrongCount += GetGround(world, ColumnCoord{ x, y }) != expected ? 1 : 0;
-            }
-        }
+            });
+            wrongCount += GetGround(world, column) != expected ? 1 : 0;
+        });
         CHECK(wrongCount == 0);
     };
 
@@ -462,13 +426,8 @@ TEST_CASE("The same edits give exactly the same water", "[world][water]")
     const World a = run();
     const World b = run();
     bool isSame = true;
-    for (int32_t y = FirstColumn; y <= LastColumn; ++y)
-    {
-        for (int32_t x = FirstColumn; x <= LastColumn; ++x)
-        {
-            isSame = isSame && a.GetWater()->GetDepth(ColumnCoord{ x, y }) == b.GetWater()->GetDepth(ColumnCoord{ x, y });
-        }
-    }
+    ForEachColumnInBox(
+        Columns, [&](const ColumnCoord& column) { isSame = isSame && a.GetWater()->GetDepth(column) == b.GetWater()->GetDepth(column); });
     CHECK(isSame);
 }
 
@@ -503,14 +462,4 @@ TEST_CASE("A world that starts with a stored terrain has the same ground under i
         CAPTURE(column);
         CHECK(GetGround(world, column) == GetGround(original, column));
     }
-}
-
-TEST_CASE("Create fails for terrain data that cannot be used", "[world]")
-{
-    const std::byte data[] = { std::byte{ 1 } };
-    WorldDesc desc = MakeDesc(&TerrainSettings, nullptr);
-    desc.TerrainData = data;
-    const fudo::core::Result<World> world = World::Create(desc);
-    REQUIRE(world.HasError());
-    CHECK(world.GetError().Code == ErrorCode::InvalidData);
 }
