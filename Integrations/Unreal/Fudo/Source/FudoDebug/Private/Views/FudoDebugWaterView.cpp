@@ -53,6 +53,7 @@ int32 FindDepthBand(float depth)
 
 AFudoDebugWaterView::AFudoDebugWaterView()
 {
+    Cubes.Load();
     MaterialInstances.SetNum(static_cast<int32>(DepthBands.size()));
     BandComponents.SetNum(static_cast<int32>(DepthBands.size()));
 }
@@ -66,7 +67,7 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
     }
     const fudo::sim::Water& water = *world->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
-    const double cubeSize = GetCubeSize();
+    const double cubeSize = Cubes.GetSize();
     const double horizontalScale = FudoConversion::FromFudoLength(space.CellSize) / cubeSize;
 
     std::array<TArray<FTransform>, DepthBands.size()> boxesByBand;
@@ -104,7 +105,7 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
             {
                 continue;
             }
-            component = CreateCubes(GetMaterialInstance(band));
+            component = Cubes.CreateComponent(*this, GetMaterialInstance(band));
         }
         component->ClearInstances();
         component->AddInstances(boxes, false, true);
@@ -116,7 +117,7 @@ UMaterialInstanceDynamic* AFudoDebugWaterView::GetMaterialInstance(int32 band)
     TObjectPtr<UMaterialInstanceDynamic>& instance = MaterialInstances[band];
     if (instance == nullptr)
     {
-        instance = CreateCubeMaterial(DepthBands[static_cast<size_t>(band)].Color);
+        instance = Cubes.CreateMaterial(*this, DepthBands[static_cast<size_t>(band)].Color);
     }
     return instance;
 }

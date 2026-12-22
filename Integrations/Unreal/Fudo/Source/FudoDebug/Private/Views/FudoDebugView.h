@@ -15,7 +15,7 @@ class UFudoWorldSubsystem;
  * @brief The base of the actors that draw one part of the Fudo world, to show what it holds.
  *
  * Spawned by UFudoDebugSubsystem, not placed in levels: this module is left out of shipping builds.
- * How a view draws is up to it: with cubes (see AFudoDebugCubeView), or with arrows (see FFudoDebugArrows).
+ * How a view draws is up to it: with cubes (see FFudoDebugCubes), or with arrows (see FFudoDebugArrows).
  */
 UCLASS(Abstract, NotPlaceable, Transient)
 class AFudoDebugView : public AActor

@@ -95,6 +95,11 @@ bool IsEnclosedByFullCells(
 }
 } // namespace
 
+AFudoDebugTerrainView::AFudoDebugTerrainView()
+{
+    Cubes.Load();
+}
+
 void AFudoDebugTerrainView::Update(const UFudoWorldSubsystem& subsystem)
 {
     const fudo::world::World* world = subsystem.GetFudoWorld();
@@ -173,7 +178,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
     const FFudoGridSpace gridSpace(space);
     // The cube mesh is scaled from its own size to the cell size
     const double cellSize = UFudoGridLibrary::GetCellSize(gridSpace);
-    const double scale = cellSize / GetCubeSize();
+    const double scale = cellSize / Cubes.GetSize();
     const fudo::core::CellCoord firstCell = fudo::core::ChunkToCell(space, chunk.GetCoord());
 
     TMap<int32, TArray<FTransform>> cubes;
@@ -208,7 +213,7 @@ void AFudoDebugTerrainView::RebuildChunk(const UFudoWorldSubsystem& subsystem, c
         TObjectPtr<UInstancedStaticMeshComponent>& component = components.FindOrAdd(materialCubes.Key);
         if (component == nullptr)
         {
-            component = CreateCubes(GetMaterialInstance(subsystem, materialCubes.Key));
+            component = Cubes.CreateComponent(*this, GetMaterialInstance(subsystem, materialCubes.Key));
         }
         component->ClearInstances();
         component->AddInstances(materialCubes.Value, false, true);
@@ -242,7 +247,7 @@ UMaterialInstanceDynamic* AFudoDebugTerrainView::GetMaterialInstance(const UFudo
         {
             UE_LOG(LogFudoDebug, Warning, TEXT("The material %d has no row in the materials table, so it is drawn white"), materialId);
         }
-        instance = CreateCubeMaterial(row != nullptr ? row->Color : FLinearColor::White);
+        instance = Cubes.CreateMaterial(*this, row != nullptr ? row->Color : FLinearColor::White);
     }
     return instance;
 }
