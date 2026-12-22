@@ -41,8 +41,8 @@ struct SegmentAxis
 };
 
 /**
- * The t at which the segment leaves `cell` along the axis: at the max corner of the cell when going up,
- * its min corner when going down.
+ * Where on the segment it leaves `cell` along the axis, as t (0 at the start of the segment, 1 at its end):
+ * at the max corner of the cell when going up, its min corner when going down.
  * A start exactly on the min corner going down leaves at t = 0, so the first step comes right away.
  */
 [[nodiscard]] inline double GetExitT(const SegmentAxis& axis, int32_t cell, double cellSize)
