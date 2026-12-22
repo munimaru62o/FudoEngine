@@ -5,7 +5,7 @@
 
 #include "fudo/core/base/Assert.h"
 
-namespace fudo::test
+namespace fudo::tests
 {
 /**
  * @class ScopedAssertSpy
@@ -60,4 +60,4 @@ class ScopedAssertSpy
   private:
     core::AssertHandler Previous;
 };
-} // namespace fudo::test
+} // namespace fudo::tests

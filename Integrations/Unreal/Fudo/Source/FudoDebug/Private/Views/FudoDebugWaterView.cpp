@@ -1,14 +1,13 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-#include "FudoDebugWaterView.h"
+#include "Views/FudoDebugWaterView.h"
 
 #include <array>
 
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Grid/FudoConversion.h"
+#include "FudoConversion.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
 #include "World/FudoWorldSubsystem.h"
 
 #include "fudo/core/grid/ChunkView.h"
@@ -54,8 +53,7 @@ int32 FindDepthBand(float depth)
 
 AFudoDebugWaterView::AFudoDebugWaterView()
 {
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    CubeMaterial = material.Object;
+    Cubes.Load();
     MaterialInstances.SetNum(static_cast<int32>(DepthBands.size()));
     BandComponents.SetNum(static_cast<int32>(DepthBands.size()));
 }
@@ -69,7 +67,7 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
     }
     const fudo::sim::Water& water = *world->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
-    const double cubeSize = GetCubeSize();
+    const double cubeSize = Cubes.GetSize();
     const double horizontalScale = FudoConversion::FromFudoLength(space.CellSize) / cubeSize;
 
     std::array<TArray<FTransform>, DepthBands.size()> boxesByBand;
@@ -107,8 +105,7 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
             {
                 continue;
             }
-            component = CreateCubes(GetMaterialInstance(band));
-            component->SetCastShadow(false);
+            component = Cubes.CreateComponent(*this, GetMaterialInstance(band));
         }
         component->ClearInstances();
         component->AddInstances(boxes, false, true);
@@ -120,8 +117,7 @@ UMaterialInstanceDynamic* AFudoDebugWaterView::GetMaterialInstance(int32 band)
     TObjectPtr<UMaterialInstanceDynamic>& instance = MaterialInstances[band];
     if (instance == nullptr)
     {
-        instance = UMaterialInstanceDynamic::Create(CubeMaterial, this);
-        instance->SetVectorParameterValue(ColorParameterName, DepthBands[static_cast<size_t>(band)].Color);
+        instance = Cubes.CreateMaterial(*this, DepthBands[static_cast<size_t>(band)].Color);
     }
     return instance;
 }

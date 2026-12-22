@@ -109,6 +109,7 @@ if (water != nullptr && water->IsInArea(location))
 | `IsUnderwater(Location)` | 指定座標が地面と水面の間に位置するかを返します。 |
 | `FindSurface(Location, OutSurface)` | 指定座標における水位・深さ・流速を、周囲のカラムから滑らかにブレンドして取得します。エリア外では false を返します。 |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | テクスチャとしての水と、それが覆うエリアを取得します（[水の描画](#水の描画) を参照）。 |
+| `GetFullyWetDepth()` | 岸の近くで、カラムが完全に濡れているとみなされる深さ（cm）を取得します。`FudoWater.ush` の関数に渡します。 |
 
 これらすべてブループリントノードとしても利用できます（カテゴリ：`Fudo | Water`）。地形の編集は `UFudoTerrain` で行います（[地形の読み取りと変更](../terrain/Usage.ja.md#地形の読み取りと変更) を参照）。掘削や盛り土を行うと水の流れが変わります。
 

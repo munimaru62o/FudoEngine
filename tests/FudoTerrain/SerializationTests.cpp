@@ -31,7 +31,6 @@
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
-using fudo::core::ChunkCoord;
 using fudo::core::ChunkView;
 using fudo::core::ColumnCoord;
 using fudo::core::EmptyMaterialId;
@@ -403,7 +402,7 @@ TEST_CASE("Serialize asserts and writes nothing if data has another size", "[ter
     const Terrain terrain = MakeMixedTerrain();
     Bytes data(GetSerializedSize(terrain) + 1, std::byte{ 0xAB });
     const Bytes before = data;
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     Serialize(terrain, data);
     CHECK(spy.GetFailureCount() == 1);
     CHECK(data == before);

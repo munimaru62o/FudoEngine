@@ -2,7 +2,6 @@
 // See the LICENSE file for the license terms.
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -22,7 +21,10 @@ using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::DenseChunkedGrid;
+using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
+using fudo::core::Result;
+using fudo::core::WorldPos;
 
 namespace
 {
@@ -39,42 +41,6 @@ std::vector<ChunkCoord> ChunkOrder(const DenseChunkedGrid<float>& grid)
     return order;
 }
 } // namespace
-
-// --- Index inside a chunk (GridSpace.h) ---
-
-TEST_CASE("LocalToIndex and IndexToLocal are inverses, with X changing fastest", "[core][grid-space]")
-{
-    const int32_t shift = GENERATE(0, 1, 3, 4);
-    const GridSpace space{ 1.0, shift };
-    CAPTURE(shift);
-
-    const int32_t size = fudo::core::GetChunkSizeInCells(space);
-    CHECK(fudo::core::GetCellsPerChunk(space) == size * size * size);
-
-    int32_t expected = 0;
-    for (int32_t z = 0; z < size; ++z)
-    {
-        for (int32_t y = 0; y < size; ++y)
-        {
-            for (int32_t x = 0; x < size; ++x)
-            {
-                const CellCoord local{ x, y, z };
-                REQUIRE(fudo::core::LocalToIndex(space, local) == expected);
-                REQUIRE(fudo::core::IndexToLocal(space, expected) == local);
-                ++expected;
-            }
-        }
-    }
-}
-
-TEST_CASE("GetCellsPerChunk fits the largest ChunkShift", "[core][grid-space]")
-{
-    const GridSpace space{ 1.0, fudo::core::MaxChunkShift };
-    CHECK(fudo::core::GetCellsPerChunk(space) == (int32_t{ 1 } << 30));
-    CHECK(fudo::core::LocalToIndex(space, CellCoord{ 1023, 1023, 1023 }) == (int32_t{ 1 } << 30) - 1);
-}
-
-// --- DenseChunkedGrid ---
 
 TEST_CASE("A new grid has no chunks", "[core][dense-chunked-grid]")
 {
@@ -104,29 +70,12 @@ TEST_CASE("CreateChunk fills every cell with the initial value", "[core][dense-c
 TEST_CASE("Set and Get work across chunk boundaries and negative coordinates", "[core][dense-chunked-grid]")
 {
     DenseChunkedGrid<float> grid(WaterSpace);
-    for (int32_t z = -1; z <= 0; ++z)
-    {
-        for (int32_t y = -1; y <= 0; ++y)
-        {
-            for (int32_t x = -1; x <= 0; ++x)
-            {
-                (void)grid.CreateChunk(ChunkCoord{ x, y, z }, 0.0f);
-            }
-        }
-    }
-
     // The 2x2x2 cells around the origin are in 8 different chunks
     std::vector<CellCoord> cells;
-    for (int32_t z = -1; z <= 0; ++z)
-    {
-        for (int32_t y = -1; y <= 0; ++y)
-        {
-            for (int32_t x = -1; x <= 0; ++x)
-            {
-                cells.push_back(CellCoord{ x, y, z });
-            }
-        }
-    }
+    ForEachCellInBox(CellBox{ CellCoord{ -1, -1, -1 }, CellCoord{ 0, 0, 0 } }, [&](const CellCoord& cell) {
+        cells.push_back(cell);
+        (void)grid.CreateChunk(ChunkCoord{ cell.X, cell.Y, cell.Z }, 0.0f); // The chunk of each has the same coordinates
+    });
     for (std::size_t i = 0; i < cells.size(); ++i)
     {
         grid.Set(cells[i], static_cast<float>(i + 1));
@@ -192,6 +141,26 @@ TEST_CASE("HasChunksOver ends at the largest chunk coordinate", "[core][dense-ch
     const ChunkCoord last = fudo::core::CellToChunk(WaterSpace, CellCoord{ Highest, Highest, Highest });
     grid.CreateChunk(last, 0.0f);
     CHECK(grid.HasChunksOver(CellBox{ CellCoord{ Highest, Highest, Highest }, CellCoord{ Highest, Highest, Highest } }));
+}
+
+TEST_CASE("FindCellsInWorldBox gives the cells of a box only if all are in chunks", "[core][dense-chunked-grid]")
+{
+    // The chunk has cells 0 to 7 along each axis
+    DenseChunkedGrid<float> grid(WaterSpace);
+    grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 0.0f);
+
+    const Result<CellBox> cells = grid.FindCellsInWorldBox(WorldPos{ 0.0, 1.0, 2.0 }, WorldPos{ 8.0, 3.0, 4.0 });
+    REQUIRE(cells.HasValue());
+    CHECK(cells->Min == CellCoord{ 0, 1, 2 });
+    CHECK(cells->Max == CellCoord{ 7, 2, 3 });
+
+    const auto getError = [&grid](const WorldPos& min, const WorldPos& max) { return grid.FindCellsInWorldBox(min, max).GetError().Code; };
+    // Between two cell centers
+    CHECK(getError(WorldPos{ 0.6, 0.0, 0.0 }, WorldPos{ 1.4, 1.0, 1.0 }) == ErrorCode::InvalidArgument);
+    // One cell past the chunk
+    CHECK(getError(WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 9.0, 1.0, 1.0 }) == ErrorCode::OutOfRange);
+    // Outside the range of cell coordinates
+    CHECK(getError(WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0e300, 1.0, 1.0 }) == ErrorCode::OutOfRange);
 }
 
 TEST_CASE("Chunks are visited in creation order", "[core][dense-chunked-grid]")
@@ -302,7 +271,7 @@ TEST_CASE("Misusing chunks is caught by FUDO_ASSERT and changes nothing", "[core
     DenseChunkedGrid<float> grid(WaterSpace);
     const std::span<const float> data = grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 1.0f);
 
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
 
     SECTION("Creating a chunk twice returns the existing chunk")
     {

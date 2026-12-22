@@ -4,7 +4,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "FudoDebugView.h"
+#include "Views/FudoDebugCubes.h"
+#include "Views/FudoDebugView.h"
 
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/Coord.h"
@@ -14,7 +15,6 @@
 
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
-class UMaterialInterface;
 
 /**
  * @class AFudoDebugTerrainView
@@ -54,7 +54,7 @@ class AFudoDebugTerrainView : public AFudoDebugView
 
   private:
     UPROPERTY()
-    TObjectPtr<UMaterialInterface> CubeMaterial;
+    FFudoDebugCubes Cubes;
 
     UPROPERTY()
     TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> MaterialInstances;

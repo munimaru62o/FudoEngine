@@ -5,8 +5,8 @@
 
 #include <optional>
 
+#include "FudoConversion.h"
 #include "FudoLog.h"
-#include "Grid/FudoConversion.h"
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"

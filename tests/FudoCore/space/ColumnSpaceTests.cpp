@@ -18,6 +18,8 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/GridSpace.h"
 
+using fudo::core::AxisX;
+using fudo::core::AxisY;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ChunkView;
@@ -102,6 +104,27 @@ TEST_CASE("The index of a column in its chunk goes along X first", "[core][colum
     }
 }
 
+TEST_CASE("GetIndexStride is how much the index of a column grows with one step along an axis", "[core][column-space]")
+{
+    const ColumnSpace space{ 0.5, GENERATE(1, 3) };
+    CAPTURE(space.ChunkShift);
+    CHECK(GetIndexStride(space, AxisX) == LocalToIndex(space, ColumnCoord{ 1, 0 }));
+    CHECK(GetIndexStride(space, AxisY) == LocalToIndex(space, ColumnCoord{ 0, 1 }));
+}
+
+TEST_CASE("ForEachColumnInChunk gives every column of a chunk in the order of its array", "[core][column-space]")
+{
+    const ColumnSpace space{ 0.5, GENERATE(0, 1, 3) };
+    CAPTURE(space.ChunkShift);
+    std::size_t expected = 0;
+    ForEachColumnInChunk(space, [&](std::size_t index, const ColumnCoord& local) {
+        REQUIRE(index == expected);
+        REQUIRE(local == IndexToLocal(space, static_cast<int32_t>(index)));
+        ++expected;
+    });
+    CHECK(expected == static_cast<std::size_t>(GetCellsPerChunk(space)));
+}
+
 TEST_CASE("GetColumnCount counts the columns of a rectangle, and 0 for an empty one", "[core][column-space]")
 {
     STATIC_REQUIRE(GetColumnCount(ColumnBox{ ColumnCoord{ -1, 2 }, ColumnCoord{ 1, 5 } }) == 12);
@@ -154,7 +177,7 @@ TEST_CASE("A rectangle with more columns than int64_t holds is caught by an asse
 {
     constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
     constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     CHECK(GetColumnCount(ColumnBox{ ColumnCoord{ Lowest, Lowest }, ColumnCoord{ Highest, Highest } }) == std::numeric_limits<int64_t>::max());
     CHECK(spy.GetFailureCount() == 1);
 }
@@ -162,7 +185,7 @@ TEST_CASE("A rectangle with more columns than int64_t holds is caught by an asse
 TEST_CASE("A position outside the chunk is caught by an assert", "[core][column-space]")
 {
     const ColumnCoord local = GENERATE(ColumnCoord{ -1, 0 }, ColumnCoord{ 0, -1 }, ColumnCoord{ 8, 0 }, ColumnCoord{ 0, 8 });
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     static_cast<void>(LocalToIndex(WaterSpace, local));
     CHECK(spy.GetFailureCount() == 1);
 }
@@ -185,22 +208,13 @@ TEST_CASE("A grid of columns stores one value per column across chunk boundaries
     }
 
     // Every column around the corner that the four chunks share gets its own value
-    const auto valueOf = [](int32_t x, int32_t y) { return static_cast<float>(x * 100 + y); };
-    for (int32_t y = -8; y < 8; ++y)
-    {
-        for (int32_t x = -8; x < 8; ++x)
-        {
-            grid.Set(ColumnCoord{ x, y }, valueOf(x, y));
-        }
-    }
-    for (int32_t y = -8; y < 8; ++y)
-    {
-        for (int32_t x = -8; x < 8; ++x)
-        {
-            CAPTURE(x, y);
-            CHECK(grid.Get(ColumnCoord{ x, y }) == valueOf(x, y));
-        }
-    }
+    const auto valueOf = [](const ColumnCoord& column) { return static_cast<float>(column.X * 100 + column.Y); };
+    const ColumnBox columns{ ColumnCoord{ -8, -8 }, ColumnCoord{ 7, 7 } };
+    ForEachColumnInBox(columns, [&](const ColumnCoord& column) { grid.Set(column, valueOf(column)); });
+    ForEachColumnInBox(columns, [&](const ColumnCoord& column) {
+        CAPTURE(column);
+        CHECK(grid.Get(column) == valueOf(column));
+    });
     CHECK(grid.TryGet(ColumnCoord{ 8, 0 }) == nullptr);
 
     // The chunks are visited in the order they were created, like in a grid of cells

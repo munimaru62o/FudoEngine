@@ -11,7 +11,7 @@
 
 using fudo::core::Profiler;
 using fudo::core::ProfileScope;
-using fudo::test::ProfilerSpy;
+using fudo::tests::ProfilerSpy;
 
 TEST_CASE("A ProfileScope tells the profiler that a part begins and ends, nested parts too", "[core][profiler]")
 {

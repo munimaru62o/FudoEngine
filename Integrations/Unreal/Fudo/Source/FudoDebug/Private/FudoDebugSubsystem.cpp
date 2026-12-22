@@ -4,12 +4,12 @@
 #include "FudoDebugSubsystem.h"
 
 #include "Engine/World.h"
-#include "FudoDebugTerrainView.h"
-#include "FudoDebugView.h"
-#include "FudoDebugWaterFlowView.h"
-#include "FudoDebugWaterView.h"
-#include "FudoDebugWindView.h"
 #include "HAL/IConsoleManager.h"
+#include "Views/FudoDebugTerrainView.h"
+#include "Views/FudoDebugView.h"
+#include "Views/FudoDebugWaterFlowView.h"
+#include "Views/FudoDebugWaterView.h"
+#include "Views/FudoDebugWindView.h"
 #include "World/FudoWorldSubsystem.h"
 
 namespace
@@ -43,6 +43,26 @@ TAutoConsoleVariable<bool> CVarShowWind{
     TEXT("Shows the wind of the Fudo world as arrows that point where the air goes, colored by speed (1 to show, 0 to hide)."),
     ECVF_Cheat,
 };
+
+/**
+ * @struct FViewKind
+ * @brief A view that can be shown: the console variable that turns it on, and the class of its actor.
+ */
+struct FViewKind
+{
+    TAutoConsoleVariable<bool>& ShowVariable;
+
+    /** A function, not the class itself, since the classes may not exist yet when ViewKinds is made (while the module loads). */
+    UClass* (*GetViewClass)();
+};
+
+/** Every view. UFudoDebugSubsystem::Views has one element for each, in the same order. */
+const FViewKind ViewKinds[] = {
+    { CVarShowTerrain, &AFudoDebugTerrainView::StaticClass },
+    { CVarShowWater, &AFudoDebugWaterView::StaticClass },
+    { CVarShowWaterFlow, &AFudoDebugWaterFlowView::StaticClass },
+    { CVarShowWind, &AFudoDebugWindView::StaticClass },
+};
 } // namespace
 
 void UFudoDebugSubsystem::SetShowTerrain(bool bShow)
@@ -68,6 +88,7 @@ void UFudoDebugSubsystem::SetShowWind(bool bShow)
 void UFudoDebugSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    Views.SetNum(UE_ARRAY_COUNT(ViewKinds));
     // The Fudo world subsystem is initialized first, so its event can be subscribed to here
     UFudoWorldSubsystem* subsystem = Collection.InitializeDependency<UFudoWorldSubsystem>();
     if (subsystem != nullptr)
@@ -82,10 +103,10 @@ void UFudoDebugSubsystem::Deinitialize()
     {
         subsystem->OnStepped.Remove(SteppedHandle);
     }
-    ShowView(false, nullptr, TerrainView);
-    ShowView(false, nullptr, WaterView);
-    ShowView(false, nullptr, WaterFlowView);
-    ShowView(false, nullptr, WindView);
+    for (TObjectPtr<AFudoDebugView>& view : Views)
+    {
+        ShowView(false, nullptr, view);
+    }
     Super::Deinitialize();
 }
 
@@ -93,10 +114,11 @@ void UFudoDebugSubsystem::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
 
-    ShowView(CVarShowTerrain.GetValueOnGameThread(), AFudoDebugTerrainView::StaticClass(), TerrainView);
-    ShowView(CVarShowWater.GetValueOnGameThread(), AFudoDebugWaterView::StaticClass(), WaterView);
-    ShowView(CVarShowWaterFlow.GetValueOnGameThread(), AFudoDebugWaterFlowView::StaticClass(), WaterFlowView);
-    ShowView(CVarShowWind.GetValueOnGameThread(), AFudoDebugWindView::StaticClass(), WindView);
+    for (int32 i = 0; i < Views.Num(); ++i)
+    {
+        const FViewKind& kind = ViewKinds[i];
+        ShowView(kind.ShowVariable.GetValueOnGameThread(), kind.GetViewClass(), Views[i]);
+    }
 }
 
 TStatId UFudoDebugSubsystem::GetStatId() const
@@ -116,7 +138,7 @@ void UFudoDebugSubsystem::HandleStepped()
     {
         return;
     }
-    for (AFudoDebugView* view : { TerrainView.Get(), WaterView.Get(), WaterFlowView.Get(), WindView.Get() })
+    for (AFudoDebugView* view : Views)
     {
         if (IsValid(view))
         {

@@ -109,6 +109,7 @@ if (water != nullptr && water->IsInArea(location))
 | `IsUnderwater(Location)` | Whether a location is between the ground and the water level. |
 | `FindSurface(Location, OutSurface)` | The level, depth and velocity at a location, blended smoothly from the columns around it. False outside the area. |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | The water as a texture, and the area it covers (see [Drawing the water](#drawing-the-water)). |
+| `GetFullyWetDepth()` | The depth (cm) from which a column counts fully as wet near the shore, for the functions of `FudoWater.ush`. |
 
 All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (see [Reading and changing the terrain](../terrain/Usage.md#reading-and-changing-the-terrain)): digging into it or building it up changes where the water flows.
 

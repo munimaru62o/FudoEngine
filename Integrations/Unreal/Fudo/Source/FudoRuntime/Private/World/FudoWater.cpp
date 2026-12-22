@@ -8,8 +8,8 @@
 #include <span>
 
 #include "Engine/Texture2D.h"
+#include "FudoConversion.h"
 #include "FudoLog.h"
-#include "Grid/FudoConversion.h"
 #include "RenderUtils.h"
 
 #include "fudo/core/base/Result.h"
@@ -192,6 +192,11 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
     SurfaceTexture->UpdateResource();
     UpdateSurfaceTexture();
     return SurfaceTexture;
+}
+
+float UFudoWater::GetFullyWetDepth()
+{
+    return static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
 }
 
 void UFudoWater::Connect(fudo::world::World& world)

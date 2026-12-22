@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "Fakes/AssertSpy.h"
@@ -18,6 +19,7 @@ using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::ColumnCoord;
 using fudo::core::GridSpace;
+using fudo::core::IsInCoordRange;
 using fudo::core::WorldPos;
 
 namespace
@@ -33,6 +35,17 @@ concept HasProducts = requires(const C& coord) {
     Cross(coord, coord);
 };
 } // namespace
+
+TEST_CASE("IsInCoordRange accepts exactly the values of int32_t", "[core][coord]")
+{
+    constexpr int64_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int64_t Highest = std::numeric_limits<int32_t>::max();
+    STATIC_REQUIRE(IsInCoordRange(0));
+    STATIC_REQUIRE(IsInCoordRange(Lowest));
+    STATIC_REQUIRE(IsInCoordRange(Highest));
+    STATIC_REQUIRE_FALSE(IsInCoordRange(Lowest - 1));
+    STATIC_REQUIRE_FALSE(IsInCoordRange(Highest + 1));
+}
 
 TEST_CASE("Coordinate types have the documented component types", "[core][coord]")
 {
@@ -132,7 +145,7 @@ TEST_CASE("GetOtherAxes gives the two other axes in increasing order", "[core][c
 TEST_CASE("GetOtherAxes catches an axis that does not exist with an assert", "[core][coord]")
 {
     const int32_t axis = GENERATE(-1, 3);
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     CHECK(WorldPos::GetOtherAxes(axis) == std::array<int32_t, 2>{ 0, 2 });
     CHECK(spy.GetFailureCount() == 1);
 }
@@ -140,7 +153,7 @@ TEST_CASE("GetOtherAxes catches an axis that does not exist with an assert", "[c
 TEST_CASE("operator[] of Vec3 catches an axis that does not exist with an assert", "[core][coord]")
 {
     const int32_t axis = GENERATE(-1, 3);
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     const WorldPos pos{ 1.0, 2.0, 3.0 };
     CHECK(pos[axis] == pos.Z);
     CHECK(spy.GetFailureCount() == 1);
@@ -149,7 +162,7 @@ TEST_CASE("operator[] of Vec3 catches an axis that does not exist with an assert
 TEST_CASE("operator[] of Vec2 catches an axis that does not exist with an assert", "[core][coord]")
 {
     const int32_t axis = GENERATE(-1, 2);
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     const ColumnCoord column{ 1, 2 };
     CHECK(column[axis] == column.Y);
     CHECK(spy.GetFailureCount() == 1);

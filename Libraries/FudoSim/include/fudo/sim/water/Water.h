@@ -290,12 +290,6 @@ class Water
     [[nodiscard]] core::ValidationResult ValidateCommand(const RemoveWaterSourceCommand&) const { return core::MakeSuccess(); }
     [[nodiscard]] core::ValidationResult ValidateCommand(const RemoveWaterDrainCommand&) const { return core::MakeSuccess(); }
 
-    /**
-     * The columns of the box of a source or a drain.
-     * Fails with ErrorCode::OutOfRange if a column of it is in no chunk, or ErrorCode::InvalidArgument if it has no column.
-     */
-    [[nodiscard]] core::Result<core::ColumnBox> FindColumns(const core::WorldPos& min, const core::WorldPos& max) const;
-
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
     [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;
 

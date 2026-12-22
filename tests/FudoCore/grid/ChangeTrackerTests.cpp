@@ -320,7 +320,7 @@ TEST_CASE("A tracker can be moved and stored in a Result", "[core][change-tracke
 
 TEST_CASE("Misusing the tracker is caught by FUDO_ASSERT", "[core][change-tracker]")
 {
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
 
     SECTION("maxTrackedChunks must be more than 0")
     {

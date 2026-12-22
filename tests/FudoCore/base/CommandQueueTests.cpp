@@ -188,7 +188,7 @@ TEST_CASE("ConsumeAll called from its own callback asserts and does nothing", "[
     queue.Push(TestCommand{ 1 });
     queue.Push(TestCommand{ 2 });
 
-    const fudo::test::ScopedAssertSpy spy;
+    const fudo::tests::ScopedAssertSpy spy;
     std::vector<int32_t> given;
     std::vector<int32_t> givenByNested;
     queue.ConsumeAll([&](const TestCommand& command) {

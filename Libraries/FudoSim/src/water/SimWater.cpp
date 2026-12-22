@@ -9,8 +9,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -19,6 +17,7 @@
 #include "WaterFlow.h"
 #include "WaterSurfaceBlend.h"
 #include "fudo/core/base/Assert.h"
+#include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/space/ColumnSpace.h"
 
 namespace fudo::sim
@@ -26,119 +25,29 @@ namespace fudo::sim
 namespace
 {
 using FloatGrid = core::DenseChunkedGrid<float, core::ColumnSpace>;
-
-/** Whether a coordinate of a column or a chunk, in int64_t since it can be one past int32_t, is within int32_t. */
-bool IsInInt32Range(int64_t x, int64_t y)
-{
-    constexpr int64_t First = std::numeric_limits<int32_t>::min();
-    constexpr int64_t Last = std::numeric_limits<int32_t>::max();
-    return x >= First && x <= Last && y >= First && y <= Last;
-}
-
-/**
- * @class ChunkReader
- * @brief Reads the values of one chunk, and of the columns right next to it in the neighboring chunks.
- *
- * The neighboring chunks are looked up once, and not for every column at the edge.
- */
-class ChunkReader
-{
-  public:
-    ChunkReader(const FloatGrid& grid, const core::ColumnChunkCoord& chunk)
-        : Space(grid.GetSpace())
-        , Size(core::GetChunkSizeInCells(Space))
-        , Center(FindChunk(grid, chunk.X, chunk.Y))
-        , BeforeX(FindChunk(grid, int64_t{ chunk.X } - 1, chunk.Y))
-        , BeforeY(FindChunk(grid, chunk.X, int64_t{ chunk.Y } - 1))
-        , NextX(FindChunk(grid, int64_t{ chunk.X } + 1, chunk.Y))
-        , NextY(FindChunk(grid, chunk.X, int64_t{ chunk.Y } + 1))
-    {
-    }
-
-  public:
-    /** The value of a column of the chunk. */
-    [[nodiscard]] float Get(int32_t x, int32_t y) const { return Center[ToIndex(x, y)]; }
-
-    // The value of the column next to (x, y), or nullptr if there is no chunk there (the edge of the water).
-    // A pointer and not a std::optional<float>, which made a Step about three times slower when measured with MSVC.
-
-    [[nodiscard]] const float* TryGetBeforeX(int32_t x, int32_t y) const { return x > 0 ? At(Center, x - 1, y) : At(BeforeX, Size - 1, y); }
-    [[nodiscard]] const float* TryGetBeforeY(int32_t x, int32_t y) const { return y > 0 ? At(Center, x, y - 1) : At(BeforeY, x, Size - 1); }
-    [[nodiscard]] const float* TryGetNextX(int32_t x, int32_t y) const { return x < Size - 1 ? At(Center, x + 1, y) : At(NextX, 0, y); }
-    [[nodiscard]] const float* TryGetNextY(int32_t x, int32_t y) const { return y < Size - 1 ? At(Center, x, y + 1) : At(NextY, x, 0); }
-
-  private:
-    /** The values of a chunk, or an empty span if it does not exist. The coordinates are int64_t, since they can be one past int32_t. */
-    [[nodiscard]] static std::span<const float> FindChunk(const FloatGrid& grid, int64_t x, int64_t y)
-    {
-        if (!IsInInt32Range(x, y))
-        {
-            return {};
-        }
-        return grid.FindChunkData(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-    }
-
-    [[nodiscard]] std::size_t ToIndex(int32_t x, int32_t y) const
-    {
-        return static_cast<std::size_t>(core::LocalToIndex(Space, core::ColumnCoord{ x, y }));
-    }
-
-    /** The value of a column of a chunk, or nullptr if the chunk does not exist. */
-    [[nodiscard]] const float* At(std::span<const float> chunk, int32_t x, int32_t y) const
-    {
-        return !chunk.empty() ? &chunk[ToIndex(x, y)] : nullptr;
-    }
-
-  private:
-    core::ColumnSpace Space;
-    int32_t Size;
-
-    // The values of each chunk, in the order of LocalToIndex. Empty if the chunk does not exist.
-
-    std::span<const float> Center;
-    std::span<const float> BeforeX;
-    std::span<const float> BeforeY;
-    std::span<const float> NextX;
-    std::span<const float> NextY;
-};
+using ChunkReader = core::ChunkNeighborReader<float, core::ColumnSpace>;
 
 /** The flows on the sides of a column. Nothing flows through the edge of the water. */
-water::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, int32_t x, int32_t y)
+water::ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, const core::ColumnCoord& local)
 {
-    const float* fromBeforeX = flowsX.TryGetBeforeX(x, y);
-    const float* fromBeforeY = flowsY.TryGetBeforeY(x, y);
+    const float* fromBeforeX = flowsX.TryGetBefore(local, core::AxisX);
+    const float* fromBeforeY = flowsY.TryGetBefore(local, core::AxisY);
     return water::ColumnFlows{
         fromBeforeX != nullptr ? *fromBeforeX : 0.0f,
         fromBeforeY != nullptr ? *fromBeforeY : 0.0f,
-        flowsX.Get(x, y),
-        flowsY.Get(x, y),
+        flowsX.Get(local),
+        flowsY.Get(local),
     };
 }
 
 /** The value of a column, or nullptr if its chunk does not exist. The coordinates are int64_t, since they can be one past int32_t. */
 const float* TryGetAt(const FloatGrid& grid, int64_t x, int64_t y)
 {
-    if (!IsInInt32Range(x, y))
+    if (!core::IsInCoordRange(x) || !core::IsInCoordRange(y))
     {
         return nullptr;
     }
     return grid.TryGet(core::ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-}
-
-/** Calls fn(index, x, y) for every column of a chunk, in the order of LocalToIndex. */
-template <class Fn>
-    requires std::invocable<Fn&, std::size_t, int32_t, int32_t>
-void ForEachColumn(const core::ColumnSpace& space, Fn&& fn)
-{
-    const int32_t size = core::GetChunkSizeInCells(space);
-    std::size_t index = 0;
-    for (int32_t y = 0; y < size; ++y)
-    {
-        for (int32_t x = 0; x < size; ++x, ++index)
-        {
-            std::invoke(fn, index, x, y);
-        }
-    }
 }
 } // namespace
 
@@ -279,7 +188,7 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
 
 core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = FindColumns(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = Depths.FindCellsInWorldBox(command.Min, command.Max);
     if (columns.HasError())
     {
         return core::Unexpected{ columns.GetError() };
@@ -297,26 +206,8 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
 
 core::ValidationResult Water::ValidateCommand(const SetWaterDrainCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = FindColumns(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = Depths.FindCellsInWorldBox(command.Min, command.Max);
     return columns.HasError() ? core::ValidationResult{ core::Unexpected{ columns.GetError() } } : core::MakeSuccess();
-}
-
-core::Result<core::ColumnBox> Water::FindColumns(const core::WorldPos& min, const core::WorldPos& max) const
-{
-    const core::Result<core::ColumnBox> columns = core::WorldBoxToCells(Desc.Space, min, max);
-    if (columns.HasError())
-    {
-        return columns;
-    }
-    if (core::IsEmpty(*columns))
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the box has no column center inside");
-    }
-    if (!Depths.HasChunksOver(*columns))
-    {
-        return core::MakeError(core::ErrorCode::OutOfRange, "a column of the box is in no water chunk");
-    }
-    return columns;
 }
 
 void Water::Step()
@@ -348,7 +239,7 @@ void Water::ApplyCommands()
         }
         else if constexpr (std::same_as<T, SetWaterSourceCommand>)
         {
-            const core::ColumnBox columns = *FindColumns(command.Min, command.Max);
+            const core::ColumnBox columns = *core::WorldBoxToCells(Desc.Space, command.Min, command.Max);
             const double stepDepth = command.VolumePerSecond * Desc.StepSeconds / (static_cast<double>(core::GetColumnCount(columns)) * cellArea);
             SourcesById.insert_or_assign(command.Id, PlacedSource{ columns, static_cast<float>(stepDepth) });
         }
@@ -358,7 +249,7 @@ void Water::ApplyCommands()
         }
         else if constexpr (std::same_as<T, SetWaterDrainCommand>)
         {
-            DrainsById.insert_or_assign(command.Id, PlacedDrain{ *FindColumns(command.Min, command.Max) });
+            DrainsById.insert_or_assign(command.Id, PlacedDrain{ *core::WorldBoxToCells(Desc.Space, command.Min, command.Max) });
         }
         else
         {
@@ -398,18 +289,18 @@ void Water::UpdateFlows()
         const ChunkReader depths(Depths, chunk);
         const std::span<float> flowsX = FlowsX.GetChunkData(i);
         const std::span<float> flowsY = FlowsY.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float groundHeight = groundHeights.Get(x, y);
-            const float depth = depths.Get(x, y);
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const float groundHeight = groundHeights.Get(local);
+            const float depth = depths.Get(local);
             // At the edge of the water there is no next column, and the flow stays 0
-            if (const float* nextGroundHeight = groundHeights.TryGetNextX(x, y); nextGroundHeight != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisX); nextGroundHeight != nullptr)
             {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextX(x, y));
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisX));
                 flowsX[index] = water::UpdateFlow(flowsX[index], difference, settings);
             }
-            if (const float* nextGroundHeight = groundHeights.TryGetNextY(x, y); nextGroundHeight != nullptr)
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisY); nextGroundHeight != nullptr)
             {
-                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNextY(x, y));
+                const float difference = water::GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisY));
                 flowsY[index] = water::UpdateFlow(flowsY[index], difference, settings);
             }
         });
@@ -426,8 +317,8 @@ void Water::UpdateOutflowScales()
         const ChunkReader flowsY(FlowsY, chunk);
         const std::span<const float> depths = Depths.GetChunkData(i);
         const std::span<float> scales = OutflowScales.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float outflow = water::GetOutflow(GetColumnFlows(flowsX, flowsY, x, y));
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const float outflow = water::GetOutflow(GetColumnFlows(flowsX, flowsY, local));
             scales[index] = water::GetOutflowScale(depths[index], outflow, settings);
         });
     }
@@ -440,13 +331,13 @@ void Water::LimitFlows()
         const ChunkReader scales(OutflowScales, Depths.GetChunkCoord(i));
         const std::span<float> flowsX = FlowsX.GetChunkData(i);
         const std::span<float> flowsY = FlowsY.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            const float scale = scales.Get(x, y);
-            if (const float* nextScale = scales.TryGetNextX(x, y); nextScale != nullptr)
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const float scale = scales.Get(local);
+            if (const float* nextScale = scales.TryGetNext(local, core::AxisX); nextScale != nullptr)
             {
                 flowsX[index] = water::LimitFlow(flowsX[index], scale, *nextScale);
             }
-            if (const float* nextScale = scales.TryGetNextY(x, y); nextScale != nullptr)
+            if (const float* nextScale = scales.TryGetNext(local, core::AxisY); nextScale != nullptr)
             {
                 flowsY[index] = water::LimitFlow(flowsY[index], scale, *nextScale);
             }
@@ -463,8 +354,8 @@ void Water::MoveWater()
         const ChunkReader flowsX(FlowsX, chunk);
         const ChunkReader flowsY(FlowsY, chunk);
         const std::span<float> depths = Depths.GetChunkData(i);
-        ForEachColumn(Desc.Space, [&](std::size_t index, int32_t x, int32_t y) {
-            depths[index] = water::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, x, y), settings);
+        core::ForEachColumnInChunk(Desc.Space, [&](std::size_t index, const core::ColumnCoord& local) {
+            depths[index] = water::MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, local), settings);
         });
     }
 }
@@ -482,8 +373,8 @@ void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) co
     const ChunkReader flowsY(FlowsY, chunk);
     const std::span<const float> depths = Depths.GetChunkData(index);
     const float cellSize = static_cast<float>(Desc.Space.CellSize);
-    ForEachColumn(Desc.Space, [&](std::size_t column, int32_t x, int32_t y) {
-        velocities[column] = water::GetVelocity(GetColumnFlows(flowsX, flowsY, x, y), depths[column], cellSize);
+    core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
+        velocities[column] = water::GetVelocity(GetColumnFlows(flowsX, flowsY, local), depths[column], cellSize);
     });
 }
 

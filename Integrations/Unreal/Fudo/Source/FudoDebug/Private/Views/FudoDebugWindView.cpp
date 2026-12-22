@@ -1,13 +1,13 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-#include "FudoDebugWindView.h"
+#include "Views/FudoDebugWindView.h"
 
 #include <vector>
 
 #include "Components/LineBatchComponent.h"
-#include "FudoDebugArrows.h"
-#include "Grid/FudoConversion.h"
+#include "FudoConversion.h"
+#include "Views/FudoDebugArrows.h"
 #include "World/FudoWorldSubsystem.h"
 
 #include "fudo/core/space/Coord.h"

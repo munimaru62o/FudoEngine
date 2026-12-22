@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Support/CellBoxes.h"
 #include "Support/CoreStringMakers.h"
 #include "Support/TerrainStringMakers.h"
 #include "fudo/core/base/Result.h"
@@ -25,6 +26,9 @@
 #include "fudo/terrain/TerrainCell.h"
 
 using Catch::Approx;
+using fudo::core::AxisX;
+using fudo::core::AxisY;
+using fudo::core::AxisZ;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChangeReadResult;
@@ -49,6 +53,7 @@ using fudo::terrain::TerrainCell;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
 using fudo::terrain::TerrainHit;
+using fudo::tests::IsInBox;
 
 namespace
 {
@@ -93,11 +98,6 @@ void FillAndApply(Terrain& terrain, const CellBox& box, MaterialId material)
 {
     Enqueue(terrain, FillBoxCommand{ box, material });
     terrain.ApplyCommands();
-}
-
-bool IsInside(const CellBox& box, const CellCoord& cell)
-{
-    return cell.X >= box.Min.X && cell.X <= box.Max.X && cell.Y >= box.Min.Y && cell.Y <= box.Max.Y && cell.Z >= box.Min.Z && cell.Z <= box.Max.Z;
 }
 
 /**
@@ -417,17 +417,12 @@ TEST_CASE("Filling a box sets every cell inside it and none outside", "[terrain]
     const CellBox box{ CellCoord{ -2, -1, 0 }, CellCoord{ 5, 2, 1 } };
     FillAndApply(terrain, box, Stone);
 
-    for (int32_t z = box.Min.Z - 1; z <= box.Max.Z + 1; ++z)
-    {
-        for (int32_t y = box.Min.Y - 1; y <= box.Max.Y + 1; ++y)
-        {
-            for (int32_t x = box.Min.X - 1; x <= box.Max.X + 1; ++x)
-            {
-                const CellCoord cell{ x, y, z };
-                CHECK(terrain.GetMaterial(cell) == (IsInside(box, cell) ? Stone : EmptyMaterialId));
-            }
-        }
-    }
+    const CellCoord one{ 1, 1, 1 };
+    const CellBox boxAndAround{ box.Min - one, box.Max + one };
+    ForEachCellInBox(boxAndAround, [&](const CellCoord& cell) {
+        CAPTURE(cell);
+        CHECK(terrain.GetMaterial(cell) == (IsInBox(box, cell) ? Stone : EmptyMaterialId));
+    });
     // Chunks -1 to 1 on X, -1 to 0 on Y, 0 on Z
     CHECK(terrain.GetChunkCount() == 3 * 2 * 1);
 }
@@ -649,9 +644,6 @@ TEST_CASE("The blocked share sees a box through along an axis, and a partly fill
     // 2 x 2 x 2 cells across a corner of eight chunks, so the cells of each line are in two chunks
     const CellBox box{ CellCoord{ -1, -1, -1 }, CellCoord{ 0, 0, 0 } };
     constexpr double LineCount = 4.0;
-    constexpr int32_t X = 0;
-    constexpr int32_t Y = 1;
-    constexpr int32_t Z = 2;
 
     // No chunks
     for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
@@ -670,17 +662,17 @@ TEST_CASE("The blocked share sees a box through along an axis, and a partly fill
     Enqueue(terrain, SetMaterialCommand{ CellCoord{ -1, 0, 0 }, Sand, LowFill });
     Enqueue(terrain, SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Sand, HighFill });
     terrain.ApplyCommands();
-    CHECK(terrain.GetBlockedShare(box, X, materials) == Approx((1.0 + GetFillRatio(HighFill)) / LineCount));
-    CHECK(terrain.GetBlockedShare(box, Z, materials) == Approx(3.0 / LineCount));
+    CHECK(terrain.GetBlockedShare(box, AxisX, materials) == Approx((1.0 + GetFillRatio(HighFill)) / LineCount));
+    CHECK(terrain.GetBlockedShare(box, AxisZ, materials) == Approx(3.0 / LineCount));
 
     // A material that is not solid does not block, and cells outside the box do not count
     SetAndApply(terrain, CellCoord{ -1, -1, 0 }, Leaves);
     SetAndApply(terrain, CellCoord{ -1, -1, 1 }, Stone);
-    CHECK(terrain.GetBlockedShare(box, Z, materials) == Approx(3.0 / LineCount));
+    CHECK(terrain.GetBlockedShare(box, AxisZ, materials) == Approx(3.0 / LineCount));
 
     // A wall one cell thick across the lines along Y closes them exactly, even though the box is only half solid
     FillAndApply(terrain, CellBox{ CellCoord{ -1, 0, -1 }, CellCoord{ 0, 0, 0 } }, Stone);
-    CHECK(terrain.GetBlockedShare(box, Y, materials) == 1.0);
+    CHECK(terrain.GetBlockedShare(box, AxisY, materials) == 1.0);
     CHECK(terrain.GetSolidShare(box, materials) < 1.0);
 }
 

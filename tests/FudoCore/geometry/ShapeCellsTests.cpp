@@ -45,45 +45,18 @@ constexpr CellBox Area{ CellCoord{ -10, -10, -10 }, CellCoord{ 9, 9, 9 } };
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double Infinity = std::numeric_limits<double>::infinity();
 
-/** The faces of the corners that MakeCorners gives, in mixed windings. */
+// clang-format would put each number on its own line
+// clang-format off
+/** The faces of the corners that MakeCorners gives, two triangles per line, in mixed windings. */
 constexpr std::array<int32_t, 36> BoxTriangles{
-    0,
-    2,
-    1,
-    1,
-    2,
-    3, // -Z
-    4,
-    5,
-    6,
-    5,
-    6,
-    7, // +Z
-    0,
-    1,
-    4,
-    1,
-    5,
-    4, // -Y
-    2,
-    3,
-    6,
-    3,
-    6,
-    7, // +Y
-    0,
-    2,
-    4,
-    2,
-    6,
-    4, // -X
-    1,
-    3,
-    5,
-    3,
-    5,
-    7, // +X
+    0, 2, 1,  1, 2, 3, // -Z
+    4, 5, 6,  5, 6, 7, // +Z
+    0, 1, 4,  1, 5, 4, // -Y
+    2, 3, 6,  3, 6, 7, // +Y
+    0, 2, 4,  2, 6, 4, // -X
+    1, 3, 5,  3, 5, 7, // +X
 };
+// clang-format on
 
 /** The corners of a box with the given half sizes, turned by the angles (radians) around Z and then around X. */
 std::vector<WorldPos> MakeCorners(const WorldPos& center, const WorldPos& halfSize, double angleZ = 0.0, double angleX = 0.0)
@@ -185,23 +158,15 @@ struct Solid
 std::vector<CellCoord> CellsOfSolids(const std::function<std::optional<Solid>(double x, double y)>& getSolid)
 {
     std::vector<CellCoord> cells;
-    for (int32_t z = Area.Min.Z; z <= Area.Max.Z; ++z)
-    {
-        for (int32_t y = Area.Min.Y; y <= Area.Max.Y; ++y)
+    ForEachCellInBox(Area, [&](const CellCoord& cell) {
+        const WorldPos center = CellToWorldCenter(Space, cell);
+        const std::optional<Solid> solid = getSolid(center.X, center.Y);
+        const double bottom = CellToWorld(Space, cell).Z;
+        if (solid.has_value() && solid->Max > bottom + IgnoredOverlap && solid->Min < bottom + Space.CellSize - IgnoredOverlap)
         {
-            for (int32_t x = Area.Min.X; x <= Area.Max.X; ++x)
-            {
-                const CellCoord cell{ x, y, z };
-                const WorldPos center = CellToWorldCenter(Space, cell);
-                const std::optional<Solid> solid = getSolid(center.X, center.Y);
-                const double bottom = CellToWorld(Space, cell).Z;
-                if (solid.has_value() && solid->Max > bottom + IgnoredOverlap && solid->Min < bottom + Space.CellSize - IgnoredOverlap)
-                {
-                    cells.push_back(cell);
-                }
-            }
+            cells.push_back(cell);
         }
-    }
+    });
     return cells;
 }
 
@@ -209,20 +174,12 @@ std::vector<CellCoord> CellsOfSolids(const std::function<std::optional<Solid>(do
 std::vector<CellCoord> CellsWhere(const std::function<bool(const WorldPos& center)>& test)
 {
     std::vector<CellCoord> cells;
-    for (int32_t z = Area.Min.Z; z <= Area.Max.Z; ++z)
-    {
-        for (int32_t y = Area.Min.Y; y <= Area.Max.Y; ++y)
+    ForEachCellInBox(Area, [&](const CellCoord& cell) {
+        if (test(CellToWorldCenter(Space, cell)))
         {
-            for (int32_t x = Area.Min.X; x <= Area.Max.X; ++x)
-            {
-                const CellCoord cell{ x, y, z };
-                if (test(CellToWorldCenter(Space, cell)))
-                {
-                    cells.push_back(cell);
-                }
-            }
+            cells.push_back(cell);
         }
-    }
+    });
     return cells;
 }
 

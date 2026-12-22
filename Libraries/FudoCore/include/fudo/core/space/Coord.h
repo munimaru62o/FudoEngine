@@ -7,12 +7,20 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "fudo/core/base/Assert.h"
 
 namespace fudo::core
 {
+// The axes of the coordinates, for their operator[] and for the functions that take an axis (e.g. FaceStep).
+// To do the same along every axis, loop up to AxisCount of the coordinate instead.
+
+inline constexpr int32_t AxisX = 0;
+inline constexpr int32_t AxisY = 1;
+inline constexpr int32_t AxisZ = 2;
+
 /**
  * @struct Vec3
  * @brief Three components (X, Y, Z) of type T, the base of the coordinate types shared by every grid instance.
@@ -52,7 +60,7 @@ struct Vec3
 
     friend constexpr Vec3 operator-(const Vec3& a, const Vec3& b) { return Vec3{ a.X - b.X, a.Y - b.Y, a.Z - b.Z }; }
 
-    // The component along an axis: 0 for X, 1 for Y and 2 for Z, e.g. to do the same along each axis in a loop.
+    // The component along an axis (AxisX, AxisY or AxisZ), e.g. to do the same along each axis in a loop.
     // Another axis is a bug (asserts), and gives Z then.
 
     [[nodiscard]] constexpr T& operator[](int32_t axis)
@@ -124,7 +132,7 @@ struct Vec2
 
     friend constexpr Vec2 operator-(const Vec2& a, const Vec2& b) { return Vec2{ a.X - b.X, a.Y - b.Y }; }
 
-    // The component along an axis: 0 for X and 1 for Y. Another axis is a bug (asserts), and gives Y then.
+    // The component along an axis (AxisX or AxisY). Another axis is a bug (asserts), and gives Y then.
 
     [[nodiscard]] constexpr T& operator[](int32_t axis)
     {
@@ -163,6 +171,15 @@ using ColumnCoord = Vec2<ColumnTag, int32_t>;
 
 /** The index of a chunk in one grid of columns. */
 using ColumnChunkCoord = Vec2<ColumnChunkTag, int32_t>;
+
+/**
+ * Whether a component of a cell, chunk or column coordinate is within int32_t,
+ * for a value calculated in int64_t since it may be past the end (e.g. one step from a coordinate).
+ */
+[[nodiscard]] constexpr bool IsInCoordRange(int64_t value)
+{
+    return value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max();
+}
 
 /**
  * @struct ChunkCoordHash

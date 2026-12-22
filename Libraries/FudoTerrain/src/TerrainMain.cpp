@@ -198,7 +198,7 @@ double Terrain::GetBlockedShare(const core::CellBox& cells, int32_t axis, const 
                     const int64_t lineB = int64_t{ coord[acrossAxisB] } - cells.Min[acrossAxisB];
                     uint8_t& lineFill = lineFills[static_cast<std::size_t>(lineB * lineCountA + lineA)];
                     // The fill starts at the bottom, so it blocks a line along Z completely
-                    const uint8_t blockedFill = axis == 2 ? FullFill : cell.Fill;
+                    const uint8_t blockedFill = axis == core::AxisZ ? FullFill : cell.Fill;
                     lineFill = std::max(lineFill, blockedFill);
                 }
             }

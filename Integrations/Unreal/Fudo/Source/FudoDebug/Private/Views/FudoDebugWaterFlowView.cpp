@@ -1,14 +1,14 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-#include "FudoDebugWaterFlowView.h"
+#include "Views/FudoDebugWaterFlowView.h"
 
 #include <vector>
 
 #include "Components/LineBatchComponent.h"
-#include "FudoDebugArrows.h"
-#include "FudoDebugWaterView.h"
-#include "Grid/FudoConversion.h"
+#include "FudoConversion.h"
+#include "Views/FudoDebugArrows.h"
+#include "Views/FudoDebugWaterView.h"
 #include "World/FudoWorldSubsystem.h"
 
 #include "fudo/core/grid/ChunkView.h"

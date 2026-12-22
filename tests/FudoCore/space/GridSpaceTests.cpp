@@ -5,6 +5,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -12,6 +13,9 @@
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/GridSpace.h"
 
+using fudo::core::AxisX;
+using fudo::core::AxisY;
+using fudo::core::AxisZ;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
@@ -241,6 +245,60 @@ TEST_CASE("Chunk origin plus local position gives the cell back", "[core][grid-s
         CHECK(local.X < n);
         CHECK(ChunkToCell(space, CellToChunk(space, cell)) + local == cell);
     }
+}
+
+TEST_CASE("LocalToIndex and IndexToLocal are inverses, with X changing fastest", "[core][grid-space]")
+{
+    const int32_t shift = GENERATE(0, 1, 3, 4);
+    const GridSpace space{ 1.0, shift };
+    CAPTURE(shift);
+
+    const int32_t size = fudo::core::GetChunkSizeInCells(space);
+    CHECK(fudo::core::GetCellsPerChunk(space) == size * size * size);
+
+    int32_t expected = 0;
+    for (int32_t z = 0; z < size; ++z)
+    {
+        for (int32_t y = 0; y < size; ++y)
+        {
+            for (int32_t x = 0; x < size; ++x)
+            {
+                const CellCoord local{ x, y, z };
+                REQUIRE(fudo::core::LocalToIndex(space, local) == expected);
+                REQUIRE(fudo::core::IndexToLocal(space, expected) == local);
+                ++expected;
+            }
+        }
+    }
+}
+
+TEST_CASE("GetIndexStride is how much the index grows with one step along an axis", "[core][grid-space]")
+{
+    const GridSpace space{ 0.5, GENERATE(1, 3) };
+    CAPTURE(space.ChunkShift);
+    CHECK(GetIndexStride(space, AxisX) == LocalToIndex(space, CellCoord{ 1, 0, 0 }));
+    CHECK(GetIndexStride(space, AxisY) == LocalToIndex(space, CellCoord{ 0, 1, 0 }));
+    CHECK(GetIndexStride(space, AxisZ) == LocalToIndex(space, CellCoord{ 0, 0, 1 }));
+}
+
+TEST_CASE("ForEachCellInChunk gives every cell of a chunk in the order of its array", "[core][grid-space]")
+{
+    const GridSpace space{ 0.5, GENERATE(0, 1, 3) };
+    CAPTURE(space.ChunkShift);
+    std::size_t expected = 0;
+    ForEachCellInChunk(space, [&](std::size_t index, const CellCoord& local) {
+        REQUIRE(index == expected);
+        REQUIRE(local == IndexToLocal(space, static_cast<int32_t>(index)));
+        ++expected;
+    });
+    CHECK(expected == static_cast<std::size_t>(GetCellsPerChunk(space)));
+}
+
+TEST_CASE("GetCellsPerChunk fits the largest ChunkShift", "[core][grid-space]")
+{
+    const GridSpace space{ 1.0, fudo::core::MaxChunkShift };
+    CHECK(fudo::core::GetCellsPerChunk(space) == (int32_t{ 1 } << 30));
+    CHECK(fudo::core::LocalToIndex(space, CellCoord{ 1023, 1023, 1023 }) == (int32_t{ 1 } << 30) - 1);
 }
 
 TEST_CASE("Terrain and water chunks share boundaries", "[core][grid-space]")

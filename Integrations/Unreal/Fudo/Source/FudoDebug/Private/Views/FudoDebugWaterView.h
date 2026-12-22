@@ -4,13 +4,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "FudoDebugView.h"
+#include "Views/FudoDebugCubes.h"
+#include "Views/FudoDebugView.h"
 
 #include "FudoDebugWaterView.generated.h"
 
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
-class UMaterialInterface;
 
 /**
  * @class AFudoDebugWaterView
@@ -49,7 +49,7 @@ class AFudoDebugWaterView : public AFudoDebugView
 
   private:
     UPROPERTY()
-    TObjectPtr<UMaterialInterface> CubeMaterial;
+    FFudoDebugCubes Cubes;
 
     /** By depth band. Null until the band is first used. */
     UPROPERTY()
