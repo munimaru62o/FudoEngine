@@ -101,7 +101,8 @@ flowchart LR
 ```
 
 This is called **semi-Lagrangian advection**. It stays stable however long the step is, since a face only ever takes a wind that already exists somewhere,
-so it never grows by itself. The price is that it smooths the wind more as the steps get longer.
+so it never grows by itself. The price is that each step blends the faces around, so the small changes in the wind are gradually smoothed out.
+And the longer the step, the more roughly the path of the air is followed.
 
 ## Keeping the air even
 
