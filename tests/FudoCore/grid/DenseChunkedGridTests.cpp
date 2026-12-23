@@ -4,9 +4,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -16,10 +18,14 @@
 #include "Support/CoreStringMakers.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/space/ColumnSpace.h"
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
+using fudo::core::ChunkNeighbors;
+using fudo::core::ColumnChunkCoord;
+using fudo::core::ColumnSpace;
 using fudo::core::DenseChunkedGrid;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
@@ -51,6 +57,7 @@ TEST_CASE("A new grid has no chunks", "[core][dense-chunked-grid]")
     CHECK(GetCellsPerChunk(grid.GetSpace()) == 512);
     CHECK(grid.GetChunkCount() == 0);
     CHECK_FALSE(grid.HasChunk(ChunkCoord{ 0, 0, 0 }));
+    CHECK_FALSE(grid.FindChunkIndex(ChunkCoord{ 0, 0, 0 }).has_value());
     CHECK(grid.FindChunkData(ChunkCoord{ 0, 0, 0 }).empty());
     CHECK(grid.TryGet(CellCoord{ 0, 0, 0 }) == nullptr);
 }
@@ -176,6 +183,7 @@ TEST_CASE("Chunks are visited in creation order", "[core][dense-chunked-grid]")
     for (int32_t i = 0; i < grid.GetChunkCount(); ++i)
     {
         CHECK(grid.GetChunkData(i).data() == grid.FindChunkData(grid.GetChunkCoord(i)).data());
+        CHECK(grid.FindChunkIndex(grid.GetChunkCoord(i)) == i);
     }
 }
 
@@ -195,6 +203,8 @@ TEST_CASE("RemoveChunk moves the last chunk into its place and keeps the other a
     CHECK_FALSE(grid.HasChunk(b));
     CHECK(grid.GetChunkCount() == 3);
     CHECK(ChunkOrder(grid) == std::vector<ChunkCoord>{ a, d, c });
+    CHECK(grid.FindChunkIndex(d) == 1);
+    CHECK_FALSE(grid.FindChunkIndex(b).has_value());
 
     // The arrays themselves did not move
     CHECK(grid.FindChunkData(c).data() == cData.data());
@@ -209,6 +219,35 @@ TEST_CASE("RemoveChunk moves the last chunk into its place and keeps the other a
     (void)grid.CreateChunk(b, 5.0f);
     CHECK(ChunkOrder(grid) == std::vector<ChunkCoord>{ a, d, b });
     CHECK(grid.Get(CellCoord{ 8, 0, 0 }) == 5.0f);
+}
+
+TEST_CASE("FindNeighbors gives the chunks that share a face", "[core][dense-chunked-grid]")
+{
+    DenseChunkedGrid<float> grid(WaterSpace);
+    const std::vector<ChunkCoord> created{ { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 1, 1, 0 }, { 0, 0, -1 } };
+    for (const ChunkCoord& chunk : created)
+    {
+        (void)grid.CreateChunk(chunk, 0.0f);
+    }
+
+    // The chunk itself does not exist, and { 1, 1, 0 } shares only an edge with it
+    const ChunkNeighbors<ChunkCoord::AxisCount> neighbors = grid.FindNeighbors(ChunkCoord{ 0, 0, 0 });
+    CHECK(neighbors.Befores == std::array<std::optional<int32_t>, ChunkCoord::AxisCount>{ 1, std::nullopt, 4 });
+    CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, ChunkCoord::AxisCount>{ std::nullopt, 0, 2 });
+}
+
+TEST_CASE("There are no neighbors past the end of the chunk coordinates", "[core][dense-chunked-grid]")
+{
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    DenseChunkedGrid<float, ColumnSpace> grid(ColumnSpace{ 1.0, 0 });
+    (void)grid.CreateChunk(ColumnChunkCoord{ Lowest, Highest }, 0.0f);
+    (void)grid.CreateChunk(ColumnChunkCoord{ Highest, Highest }, 0.0f);
+    (void)grid.CreateChunk(ColumnChunkCoord{ Lowest, Lowest }, 0.0f);
+
+    const ChunkNeighbors<ColumnChunkCoord::AxisCount> neighbors = grid.FindNeighbors(ColumnChunkCoord{ Lowest, Highest });
+    CHECK(neighbors.Befores == std::array<std::optional<int32_t>, ColumnChunkCoord::AxisCount>{});
+    CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, ColumnChunkCoord::AxisCount>{});
 }
 
 TEST_CASE("The same CreateChunk / RemoveChunk calls give the same order", "[core][dense-chunked-grid]")

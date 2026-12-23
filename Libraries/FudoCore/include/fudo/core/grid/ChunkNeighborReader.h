@@ -11,7 +11,6 @@
 
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/ColumnSpace.h"
-#include "fudo/core/space/FaceStep.h"
 #include "fudo/core/space/GridSpace.h"
 
 namespace fudo::core
@@ -54,10 +53,11 @@ class ChunkNeighborReader
         , LastLocal(GetChunkSizeInCells(Space) - 1)
         , Center(grid.FindChunkData(chunk))
     {
+        const ChunkNeighbors<AxisCount> neighbors = grid.FindNeighbors(chunk);
         for (int32_t axis = 0; axis < AxisCount; ++axis)
         {
-            Befores[axis] = FindChunk(grid, TryStep(chunk, FaceStep{ axis, -1 }));
-            Nexts[axis] = FindChunk(grid, TryStep(chunk, FaceStep{ axis, 1 }));
+            Befores[axis] = GetValues(grid, neighbors.Befores[axis]);
+            Nexts[axis] = GetValues(grid, neighbors.Nexts[axis]);
         }
     }
 
@@ -89,10 +89,10 @@ class ChunkNeighborReader
     }
 
   private:
-    /** The values of a chunk, or an empty span if it does not exist or chunk is not set. */
-    [[nodiscard]] static std::span<const T> FindChunk(const GridType& grid, const std::optional<ChunkCoordType>& chunk)
+    /** The values of the chunk with an index, or an empty span without one. */
+    [[nodiscard]] static std::span<const T> GetValues(const GridType& grid, const std::optional<int32_t>& index)
     {
-        return chunk.has_value() ? grid.FindChunkData(*chunk) : std::span<const T>{};
+        return index.has_value() ? grid.GetChunkData(*index) : std::span<const T>{};
     }
 
     [[nodiscard]] std::size_t ToIndex(const CellCoordType& local) const { return static_cast<std::size_t>(LocalToIndex(Space, local)); }

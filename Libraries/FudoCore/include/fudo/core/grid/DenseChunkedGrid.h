@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -16,10 +17,27 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/core/space/FaceStep.h"
 #include "fudo/core/space/GridSpace.h"
 
 namespace fudo::core
 {
+/**
+ * @struct ChunkNeighbors
+ * @brief The indices of the chunks next to a chunk, by axis. std::nullopt where there is no chunk.
+ *
+ * @tparam AxisCount 3 for a grid of cells, or 2 for a grid with one value per column.
+ */
+template <int32_t AxisCount>
+struct ChunkNeighbors
+{
+    /** The chunks toward -. */
+    std::array<std::optional<int32_t>, AxisCount> Befores;
+
+    /** The chunks toward +. */
+    std::array<std::optional<int32_t>, AxisCount> Nexts;
+};
+
 /**
  * @class DenseChunkedGrid
  * @brief A grid that stores one value of type T per cell, chunk by chunk.
@@ -110,6 +128,29 @@ class DenseChunkedGrid
     [[nodiscard]] int32_t GetChunkCount() const { return static_cast<int32_t>(Chunks.size()); }
 
     [[nodiscard]] bool HasChunk(const ChunkCoordType& chunk) const { return Lookup.contains(chunk); }
+
+    /** The index of a chunk for the functions that take one (e.g. GetChunkData), or std::nullopt if it does not exist. */
+    [[nodiscard]] std::optional<int32_t> FindChunkIndex(const ChunkCoordType& chunk) const
+    {
+        const auto found = Lookup.find(chunk);
+        return found != Lookup.end() ? std::optional(found->second) : std::nullopt;
+    }
+
+    /** Finds the chunks that share a face with a chunk, which may itself not exist. */
+    [[nodiscard]] ChunkNeighbors<ChunkCoordType::AxisCount> FindNeighbors(const ChunkCoordType& chunk) const
+    {
+        const auto findAt = [&](const FaceStep& step) {
+            const std::optional<ChunkCoordType> neighbor = TryStep(chunk, step);
+            return neighbor.has_value() ? FindChunkIndex(*neighbor) : std::nullopt;
+        };
+        ChunkNeighbors<ChunkCoordType::AxisCount> neighbors;
+        for (int32_t axis = 0; axis < ChunkCoordType::AxisCount; ++axis)
+        {
+            neighbors.Befores[axis] = findAt(FaceStep{ axis, -1 });
+            neighbors.Nexts[axis] = findAt(FaceStep{ axis, 1 });
+        }
+        return neighbors;
+    }
 
     /**
      * Whether every cell of the box is in a chunk of the grid. True for an empty box.

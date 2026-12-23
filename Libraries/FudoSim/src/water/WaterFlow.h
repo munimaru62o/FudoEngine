@@ -126,6 +126,12 @@ struct ColumnFlows
     float ToNextY = 0.0f;
 };
 
+/** The flows of a column through two sets of pipes together. */
+[[nodiscard]] inline ColumnFlows AddFlows(const ColumnFlows& a, const ColumnFlows& b)
+{
+    return ColumnFlows{ a.FromBeforeX + b.FromBeforeX, a.FromBeforeY + b.FromBeforeY, a.ToNextX + b.ToNextX, a.ToNextY + b.ToNextY };
+}
+
 /** The sum of the flows that leave a column (0 or more). The flows that enter it are not subtracted. */
 [[nodiscard]] inline float GetOutflow(const ColumnFlows& flows)
 {

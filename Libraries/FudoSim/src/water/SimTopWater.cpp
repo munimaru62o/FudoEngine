@@ -1,0 +1,110 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#include "TopWater.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "WaterFlow.h"
+#include "WaterGrids.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
+
+namespace fudo::sim::water
+{
+void TopWater::CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
+{
+    // In every grid, so that the i-th chunk stays the same one in all of them
+    std::copy(groundHeights.begin(), groundHeights.end(), Grids.GroundHeights.CreateChunk(chunk, 0.0f).begin());
+    Grids.Depths.CreateChunk(chunk, 0.0f);
+    Grids.FlowsX.CreateChunk(chunk, 0.0f);
+    Grids.FlowsY.CreateChunk(chunk, 0.0f);
+    Grids.OutflowScales.CreateChunk(chunk, 0.0f);
+}
+
+void TopWater::SetGroundHeights(int32_t index, std::span<const float> groundHeights)
+{
+    std::copy(groundHeights.begin(), groundHeights.end(), Grids.GroundHeights.GetChunkData(index).begin());
+}
+
+void TopWater::UpdateFlows(const FlowSettings& settings)
+{
+    for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
+    {
+        const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
+        const ChunkReader groundHeights(Grids.GroundHeights, chunk);
+        const ChunkReader depths(Grids.Depths, chunk);
+        const std::span<float> flowsX = Grids.FlowsX.GetChunkData(i);
+        const std::span<float> flowsY = Grids.FlowsY.GetChunkData(i);
+        core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
+            const float groundHeight = groundHeights.Get(local);
+            const float depth = depths.Get(local);
+            // At the edge of the water there is no next column, and the flow stays 0
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisX); nextGroundHeight != nullptr)
+            {
+                const float difference = GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisX));
+                flowsX[index] = UpdateFlow(flowsX[index], difference, settings);
+            }
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisY); nextGroundHeight != nullptr)
+            {
+                const float difference = GetLevelDifference(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisY));
+                flowsY[index] = UpdateFlow(flowsY[index], difference, settings);
+            }
+        });
+    }
+}
+
+void TopWater::UpdateOutflowScales(const FlowSettings& settings)
+{
+    for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
+    {
+        const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
+        const ChunkReader flowsX(Grids.FlowsX, chunk);
+        const ChunkReader flowsY(Grids.FlowsY, chunk);
+        const std::span<const float> depths = Grids.Depths.GetChunkData(i);
+        const std::span<float> scales = Grids.OutflowScales.GetChunkData(i);
+        core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
+            const float outflow = GetOutflow(GetColumnFlows(flowsX, flowsY, local));
+            scales[index] = GetOutflowScale(depths[index], outflow, settings);
+        });
+    }
+}
+
+void TopWater::LimitFlows()
+{
+    for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
+    {
+        const ChunkReader scales(Grids.OutflowScales, Grids.Depths.GetChunkCoord(i));
+        const std::span<float> flowsX = Grids.FlowsX.GetChunkData(i);
+        const std::span<float> flowsY = Grids.FlowsY.GetChunkData(i);
+        core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
+            const float scale = scales.Get(local);
+            if (const float* nextScale = scales.TryGetNext(local, core::AxisX); nextScale != nullptr)
+            {
+                flowsX[index] = LimitFlow(flowsX[index], scale, *nextScale);
+            }
+            if (const float* nextScale = scales.TryGetNext(local, core::AxisY); nextScale != nullptr)
+            {
+                flowsY[index] = LimitFlow(flowsY[index], scale, *nextScale);
+            }
+        });
+    }
+}
+
+void TopWater::MoveWater(const FlowSettings& settings)
+{
+    for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
+    {
+        const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
+        const ChunkReader flowsX(Grids.FlowsX, chunk);
+        const ChunkReader flowsY(Grids.FlowsY, chunk);
+        const std::span<float> depths = Grids.Depths.GetChunkData(i);
+        core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
+            depths[index] = MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, local), settings);
+        });
+    }
+}
+} // namespace fudo::sim::water
