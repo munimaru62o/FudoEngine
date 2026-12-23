@@ -62,8 +62,7 @@ struct WindDesc
 
     /**
      * The time that one Step advances (s). More than 0.
-     * It can be long (e.g. half a second) for a wind that needs little detail:
-     * the advection stays stable, and only smooths the wind more.
+     * It can be long (e.g. half a second): the advection stays stable, but follows the path of the air more roughly.
      */
     double StepSeconds = 0.0;
 
