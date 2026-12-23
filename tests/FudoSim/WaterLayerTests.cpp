@@ -78,21 +78,46 @@ struct Column
 
 using Scene = std::function<Column(const ColumnCoord&)>;
 
-void CreateChunk(Water& water, const ColumnChunkCoord& chunk, const Scene& scene)
+/**
+ * @struct ChunkGround
+ * @brief The arguments of Water::CreateChunk and Water::SetGroundHeights for one chunk of a scene.
+ */
+struct ChunkGround
 {
-    const ColumnSpace& space = water.GetSpace();
-    std::vector<float> ground;
-    std::vector<LowerWaterLayer> layers;
+    std::vector<float> GroundHeights;
+    std::vector<LowerWaterLayer> LowerLayers;
+};
+
+ChunkGround GetGround(const ColumnSpace& space, const ColumnChunkCoord& chunk, const Scene& scene)
+{
+    ChunkGround ground;
     for (int32_t i = 0; i < GetCellsPerChunk(space); ++i)
     {
         const Column column = scene(ChunkToCell(space, chunk) + IndexToLocal(space, i));
-        ground.push_back(column.GroundHeight);
+        ground.GroundHeights.push_back(column.GroundHeight);
         for (const Gap& gap : column.LowerGaps)
         {
-            layers.push_back(LowerWaterLayer{ i, gap.Floor, gap.Ceiling });
+            ground.LowerLayers.push_back(LowerWaterLayer{ i, gap.Floor, gap.Ceiling });
         }
     }
-    REQUIRE(water.CreateChunk(chunk, ground, layers).IsSuccess());
+    return ground;
+}
+
+void CreateChunk(Water& water, const ColumnChunkCoord& chunk, const Scene& scene)
+{
+    const ChunkGround ground = GetGround(water.GetSpace(), chunk, scene);
+    REQUIRE(water.CreateChunk(chunk, ground.GroundHeights, ground.LowerLayers).IsSuccess());
+}
+
+/** Gives every chunk of the water the ground of a scene. */
+void ChangeGround(Water& water, const Scene& scene)
+{
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        const ColumnChunkCoord chunk = water.GetGroundHeightView(i).GetCoord();
+        const ChunkGround ground = GetGround(water.GetSpace(), chunk, scene);
+        REQUIRE(water.SetGroundHeights(chunk, ground.GroundHeights, ground.LowerLayers).IsSuccess());
+    }
 }
 
 Water MakeWater(const WaterDesc& desc)
@@ -442,50 +467,256 @@ TEST_CASE("Water flows through a tunnel into a chunk that is added later", "[sim
     CHECK(GetLayers(water, ColumnCoord{ 7, 0 }).back().Depth == Approx(0.5f).margin(0.001));
 }
 
-TEST_CASE("Changing the ground heights keeps the lower layers and their flows", "[sim][water][layers]")
+TEST_CASE("Giving the water the same ground and layers again changes nothing at all", "[sim][water][layers]")
 {
-    const auto run = [](bool setsHeights) {
-        Water water = MakeArea(ValidDesc, Bridge);
+    const Scene scene = GENERATE(Scene(Bridge), Scene(Siphon));
+    const auto run = [&scene](bool changesGround) {
+        Water water = MakeArea(ValidDesc, scene);
         Add(water, ColumnCoord{ -6, 0 }, 0.0, 400.0f);
         RunSteps(water, 50);
-        if (setsHeights)
+        if (changesGround)
         {
-            for (int32_t i = 0; i < water.GetChunkCount(); ++i)
-            {
-                const auto view = water.GetGroundHeightView(i);
-                std::vector<float> heights;
-                for (int32_t index = 0; index < GetCellsPerChunk(ValidDesc.Space); ++index)
-                {
-                    heights.push_back(
-                        *water.TryGetGroundHeight(ChunkToCell(ValidDesc.Space, view.GetCoord()) + IndexToLocal(ValidDesc.Space, index)));
-                }
-                REQUIRE(water.SetGroundHeights(view.GetCoord(), heights).IsSuccess());
-            }
+            ChangeGround(water, scene);
         }
         RunSteps(water, 50);
         return GetDepths(water);
     };
-    // The same heights change nothing at all
     CHECK(run(true) == run(false));
+}
 
-    // Ground that is dug down to the height of the tunnel lets the water in
-    Water water = MakeWater(ValidDesc);
+TEST_CASE("Ground that is dug down to a tunnel lets the water in", "[sim][water][layers]")
+{
     const Scene scene = [](const ColumnCoord& column) { return column.X == 0 ? Column{} : Column{ 0.0f, { Gap{ -3.0f, -2.0f } } }; };
+    const Scene dug = [&scene](const ColumnCoord& column) { return column == ColumnCoord{ 0, 0 } ? Column{ -3.0f, {} } : scene(column); };
+    Water water = MakeWater(ValidDesc);
     CreateChunk(water, ColumnChunkCoord{ 0, 0 }, scene);
     fudo::core::ForEachColumnInBox(
         ColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ 3, 3 } }, [&](const ColumnCoord& column) { Add(water, column, 0.0, 0.25f); });
     RunSteps(water, 100);
     CHECK(GetLayers(water, ColumnCoord{ 1, 0 })[1].Depth == 0.0f);
-    std::vector<float> heights(static_cast<std::size_t>(GetCellsPerChunk(ValidDesc.Space)), 0.0f);
-    heights[0] = -3.0f;
-    REQUIRE(water.SetGroundHeights(ColumnChunkCoord{ 0, 0 }, heights).IsSuccess());
+    ChangeGround(water, dug);
     RunSteps(water, 2000);
     CHECK(GetLayers(water, ColumnCoord{ 3, 3 })[1].Depth > 0.1f);
+}
 
-    // It cannot go through a lower layer
-    heights[1] = -2.5f;
-    CHECK(water.SetGroundHeights(ColumnChunkCoord{ 0, 0 }, heights).GetError().Code == ErrorCode::InvalidArgument);
-    CHECK(*water.TryGetGroundHeight(ColumnCoord{ 1, 0 }) == 0.0f);
+TEST_CASE("A river keeps its water and its flow when a bridge is placed and removed", "[sim][water][layers]")
+{
+    const Scene river = [](const ColumnCoord&) { return Column{}; };
+    Water water = MakeArea(ValidDesc, river);
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, column.X < 0 ? 2.0f : 1.0f); });
+    RunSteps(water, 10);
+    const ColumnCoord column{ 0, 0 };
+    const WaterLayer before = GetLayers(water, column).front();
+    const std::vector<float> depthsBefore = GetDepths(water);
+    REQUIRE(before.Velocity.X > 0.1f);
+
+    // The bridge is above the water
+    ChangeGround(water, Bridge);
+    const std::vector<WaterLayer> under = GetLayers(water, column);
+    REQUIRE(under.size() == 2);
+    CHECK(under[0].Depth == 0.0f);
+    CHECK(under[1].Depth == before.Depth);
+    CHECK(under[1].Velocity.X == before.Velocity.X);
+    // The river next to the bridge goes on too
+    CHECK(GetLayers(water, ColumnCoord{ -1, 0 }).front().Velocity.X > 0.1f);
+
+    ChangeGround(water, river);
+    CHECK(GetDepths(water) == depthsBefore);
+    CHECK(GetLayers(water, column).front().Velocity.X == before.Velocity.X);
+}
+
+TEST_CASE("A bridge placed in deep water divides it, and removing it adds the water up", "[sim][water][layers]")
+{
+    const Scene sea = [](const ColumnCoord&) { return Column{}; };
+    // The water is 5 m deep, and the bridge is from 2 m to 3 m
+    const Scene sunkBridge = [](const ColumnCoord& column) { return column.X == 0 ? Column{ 3.0f, { Gap{ 0.0f, 2.0f } } } : Column{}; };
+    Water water = MakeArea(ValidDesc, sea);
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, 5.0f); });
+    RunSteps(water, 1);
+    const double total = GetTotalDepth(water);
+
+    ChangeGround(water, sunkBridge);
+    const std::vector<WaterLayer> divided = GetLayers(water, ColumnCoord{ 0, 0 });
+    CHECK(divided[0].Depth == 3.0f);
+    CHECK(divided[1].Depth == 2.0f);
+    CHECK(GetTotalDepth(water) == Approx(total).epsilon(VolumeTolerance));
+
+    // Under the bridge, the depth grows until it stands for the pressure of the water around it
+    RunSteps(water, 3000);
+    const std::vector<WaterLayer> calm = GetLayers(water, ColumnCoord{ 0, 0 });
+    CHECK(GetLevel(calm[0]) == Approx(GetLevel(calm[1])).margin(0.01));
+
+    ChangeGround(water, sea);
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 }).front().Depth == Approx(calm[0].Depth + calm[1].Depth));
+    CHECK(GetTotalDepth(water) == Approx(total).epsilon(VolumeTolerance));
+
+    // It spreads, and the water stands as it did before the bridge
+    RunSteps(water, 3000);
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 }).front().Depth == Approx(5.0f).margin(0.01));
+}
+
+TEST_CASE("A layer that is divided keeps the water of the layers over it apart", "[sim][water][layers]")
+{
+    // One tunnel becomes two, under ground with its own water
+    const Scene tunnel = [](const ColumnCoord&) { return Column{ 10.0f, { Gap{ 0.0f, 5.0f } } }; };
+    const Scene twoTunnels = [](const ColumnCoord&) { return Column{ 10.0f, { Gap{ 3.0f, 5.0f }, Gap{ 0.0f, 2.0f } } }; };
+    Water water = MakeWater(ValidDesc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, tunnel);
+    fudo::core::ForEachColumnInBox(ColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ 3, 3 } }, [&](const ColumnCoord& column) {
+        Add(water, column, 10.0, 1.0f);
+        Add(water, column, 0.0, 3.0f);
+    });
+    RunSteps(water, 1);
+
+    ChangeGround(water, twoTunnels);
+    const std::vector<WaterLayer> layers = GetLayers(water, ColumnCoord{ 1, 1 });
+    REQUIRE(layers.size() == 3);
+    CHECK(layers[0].Depth == 1.0f);
+    CHECK(layers[1].Depth == 1.0f);
+    CHECK(layers[2].Depth == 2.0f);
+
+    ChangeGround(water, tunnel);
+    CHECK(GetLayers(water, ColumnCoord{ 1, 1 })[1].Depth == 3.0f);
+    CHECK(GetLayers(water, ColumnCoord{ 1, 1 })[0].Depth == 1.0f);
+}
+
+TEST_CASE("Filling in a tunnel at once pushes its water out at the ends, not onto the hill", "[sim][water][layers]")
+{
+    // A hill along Y from X -5 to 4, with a tunnel through it in the row Y = 0. With small chunks, the tunnel passes several.
+    const auto isHill = [](const ColumnCoord& column) { return column.X >= -5 && column.X <= 4; };
+    const Scene hill = [&](const ColumnCoord& column) { return Column{ isHill(column) ? 10.0f : 0.0f, {} }; };
+    const Scene tunnel = [&](const ColumnCoord& column) {
+        return isHill(column) && column.Y == 0 ? Column{ 10.0f, { Gap{ 0.0f, 2.0f } } } : hill(column);
+    };
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(1, 2, 3);
+    const bool reverseChunks = GENERATE(false, true);
+    CAPTURE(desc.Space.ChunkShift, reverseChunks);
+    Water water = MakeArea(desc, tunnel, reverseChunks);
+    for (int32_t x = -5; x <= 4; ++x)
+    {
+        Add(water, ColumnCoord{ x, 0 }, 0.0, 1.0f);
+    }
+    RunSteps(water, 1);
+    const double total = GetTotalDepth(water);
+
+    ChangeGround(water, hill);
+    CHECK(GetTotalDepth(water) == Approx(total).epsilon(VolumeTolerance));
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        const std::vector<WaterLayer> layers = GetLayers(water, column);
+        REQUIRE(layers.size() == 1);
+        if (isHill(column))
+        {
+            CHECK(layers.front().Depth == 0.0f);
+        }
+    });
+    // How much goes to which end depends on the order of the chunks
+    CHECK(GetLayers(water, ColumnCoord{ -6, 0 }).front().Depth > 0.0f);
+    CHECK(GetLayers(water, ColumnCoord{ 5, 0 }).front().Depth > 0.0f);
+}
+
+TEST_CASE("The layers joined to a filled tunnel in one chunk get the same amounts of its water", "[sim][water][layers]")
+{
+    // Two shafts at the ends of a tunnel of two columns
+    const Scene filled = [](const ColumnCoord& column) { return Column{ column.Y == 0 && (column.X == 0 || column.X == 3) ? 0.0f : 10.0f, {} }; };
+    const Scene tunnel = [&](const ColumnCoord& column) {
+        return column.Y == 0 && (column.X == 1 || column.X == 2) ? Column{ 10.0f, { Gap{ 0.0f, 2.0f } } } : filled(column);
+    };
+    Water water = MakeWater(ValidDesc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, tunnel);
+    for (int32_t x = 0; x < 4; ++x)
+    {
+        Add(water, ColumnCoord{ x, 0 }, 0.0, 1.0f);
+    }
+    RunSteps(water, 1);
+
+    ChangeGround(water, filled);
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 }).front().Depth == 2.0f);
+    CHECK(GetLayers(water, ColumnCoord{ 3, 0 }).front().Depth == 2.0f);
+    CHECK(GetLayers(water, ColumnCoord{ 1, 0 }).front().Depth == 0.0f);
+}
+
+TEST_CASE("Water with no way out of a filled layer goes to the layer above", "[sim][water][layers]")
+{
+    const Scene cave = [](const ColumnCoord& column) {
+        return column == ColumnCoord{ 1, 1 } ? Column{ 10.0f, { Gap{ 5.0f, 6.0f }, Gap{ 0.0f, 2.0f } } } : Column{ 10.0f, {} };
+    };
+    const Scene upperOnly = [](const ColumnCoord& column) {
+        return column == ColumnCoord{ 1, 1 } ? Column{ 10.0f, { Gap{ 5.0f, 6.0f } } } : Column{ 10.0f, {} };
+    };
+    const Scene filled = [](const ColumnCoord&) { return Column{ 10.0f, {} }; };
+    Water water = MakeWater(ValidDesc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, cave);
+    Add(water, ColumnCoord{ 1, 1 }, 0.0, 0.5f);
+    RunSteps(water, 1);
+
+    SECTION("One at a time")
+    {
+        ChangeGround(water, upperOnly);
+        CHECK(GetLayers(water, ColumnCoord{ 1, 1 })[1].Depth == 0.5f);
+        ChangeGround(water, filled);
+    }
+    SECTION("Both at once")
+    {
+        ChangeGround(water, filled);
+    }
+    CHECK(GetLayers(water, ColumnCoord{ 1, 1 }).front().Depth == 0.5f);
+}
+
+TEST_CASE("The amount of water does not change while the layers change at random", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(1, 2, 3);
+    CAPTURE(desc.Space.ChunkShift);
+    std::mt19937 random(7);
+    // mt19937 gives the same numbers everywhere, unlike the distributions of the standard library
+    const Scene randomScene = [&random](const ColumnCoord&) {
+        Column column;
+        float height = 12.0f;
+        column.GroundHeight = height;
+        for (uint32_t count = random() % 4; count > 0; --count)
+        {
+            const float ceiling = height - 1.0f - static_cast<float>(random() % 2);
+            const float floor = ceiling - 1.0f - static_cast<float>(random() % 2);
+            column.LowerGaps.push_back(Gap{ floor, ceiling });
+            height = floor;
+        }
+        // Sometimes open to the sky down to the first gap
+        if (!column.LowerGaps.empty() && random() % 3 == 0)
+        {
+            column.GroundHeight = column.LowerGaps.front().Floor;
+            column.LowerGaps.erase(column.LowerGaps.begin());
+        }
+        return column;
+    };
+    Water water = MakeArea(desc, randomScene);
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, 1.5f); });
+    RunSteps(water, 5);
+    const double total = GetTotalDepth(water);
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        ChangeGround(water, randomScene);
+        CHECK(GetTotalDepth(water) == Approx(total).epsilon(VolumeTolerance));
+        RunSteps(water, 5);
+        const std::vector<float> depths = GetDepths(water);
+        CHECK(std::ranges::all_of(depths, [](float depth) { return depth >= 0.0f; }));
+        CHECK(GetTotalDepth(water) == Approx(total).epsilon(VolumeTolerance));
+    }
+}
+
+TEST_CASE("Wrong ground and layers are rejected and change nothing", "[sim][water][layers]")
+{
+    Water water = MakeArea(ValidDesc, Bridge);
+    Add(water, ColumnCoord{ 0, 0 }, 0.0, 1.0f);
+    RunSteps(water, 5);
+    const std::vector<float> depths = GetDepths(water);
+
+    // The ground cannot go through a lower layer
+    ChunkGround ground = GetGround(ValidDesc.Space, ColumnChunkCoord{ 0, 0 }, Bridge);
+    ground.GroundHeights[0] = 1.0f;
+    CHECK(water.SetGroundHeights(ColumnChunkCoord{ 0, 0 }, ground.GroundHeights, ground.LowerLayers).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(*water.TryGetGroundHeight(ColumnCoord{ 0, 0 }) == 4.0f);
+    CHECK(GetDepths(water) == depths);
 }
 
 TEST_CASE("Wrong lower layers are rejected and create nothing", "[sim][water][layers]")

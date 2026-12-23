@@ -1,0 +1,213 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#include "LowerLayers.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "WaterFlow.h"
+#include "WaterGrids.h"
+#include "fudo/core/base/Assert.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/sim/water/Water.h"
+
+namespace fudo::sim::water
+{
+ChunkLayers MakeChunkLayers(const core::ColumnSpace& space, std::span<const LowerWaterLayer> layers)
+{
+    ChunkLayers chunk;
+    if (layers.empty())
+    {
+        return chunk;
+    }
+    chunk.Layers.assign(layers.begin(), layers.end());
+    chunk.Depths.assign(layers.size(), 0.0f);
+    chunk.OutflowScales.assign(layers.size(), 0.0f);
+    chunk.Flows.assign(layers.size(), ColumnFlows{});
+
+    // Counts the layers of each column, then adds up the counts of the columns before it
+    chunk.FirstLayers.assign(static_cast<std::size_t>(core::GetCellsPerChunk(space)) + 1, 0);
+    for (const LowerWaterLayer& layer : layers)
+    {
+        ++chunk.FirstLayers[static_cast<std::size_t>(layer.ColumnIndex) + 1];
+    }
+    for (std::size_t i = 1; i < chunk.FirstLayers.size(); ++i)
+    {
+        chunk.FirstLayers[i] += chunk.FirstLayers[i - 1];
+    }
+    return chunk;
+}
+
+core::ValidationResult LowerLayers::Validate(std::span<const float> groundHeights, std::span<const LowerWaterLayer> layers)
+{
+    for (std::size_t i = 0; i < layers.size(); ++i)
+    {
+        const LowerWaterLayer& layer = layers[i];
+        if (layer.ColumnIndex < 0 || static_cast<std::size_t>(layer.ColumnIndex) >= groundHeights.size())
+        {
+            return core::MakeError(core::ErrorCode::InvalidArgument, "a lower water layer is in a column outside the chunk");
+        }
+        if (i > 0 && layers[i - 1].ColumnIndex > layer.ColumnIndex)
+        {
+            return core::MakeError(core::ErrorCode::InvalidArgument, "the lower water layers must be in the order of their columns");
+        }
+        // Written so that NaN fails too
+        if (!(layer.Floor >= -MaxGroundHeight && layer.Ceiling <= MaxGroundHeight && layer.Floor < layer.Ceiling))
+        {
+            return core::MakeError(
+                core::ErrorCode::InvalidArgument, "the floor of a lower water layer must be under its ceiling, and both within MaxGroundHeight");
+        }
+        const bool isHighest = i == 0 || layers[i - 1].ColumnIndex != layer.ColumnIndex;
+        const float floorAbove = isHighest ? groundHeights[static_cast<std::size_t>(layer.ColumnIndex)] : layers[i - 1].Floor;
+        if (layer.Ceiling > floorAbove)
+        {
+            return core::MakeError(core::ErrorCode::InvalidArgument,
+                "the water layers of a column must not overlap, and the lower ones must be under the ground height, from the highest to the lowest");
+        }
+    }
+    return core::MakeSuccess();
+}
+
+void LowerLayers::AddChunk(const WaterGrids& grids, ChunkLayers layers)
+{
+    Chunks.push_back(std::move(layers));
+    FUDO_ASSERT_MSG(GetChunkCount() == grids.Depths.GetChunkCount(), "the chunks must be the same ones as in the grids");
+}
+
+bool LowerLayers::HasLayersAround(const WaterGrids& grids, int32_t chunk) const
+{
+    const auto [befores, nexts] = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
+    const auto hasLayers = [this](const std::optional<int32_t>& index) { return index.has_value() && !GetChunk(*index).Layers.empty(); };
+    return hasLayers(chunk) || std::ranges::any_of(befores, hasLayers) || std::ranges::any_of(nexts, hasLayers);
+}
+
+void LowerLayers::UpdatePipes(const WaterGrids& grids, int32_t chunk)
+{
+    // The pipes on the sides of this chunk belong to it or to the chunks before it
+    MakePipes(grids, chunk);
+    for (const std::optional<int32_t>& before : grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)).Befores)
+    {
+        if (before.has_value())
+        {
+            MakePipes(grids, *before);
+        }
+    }
+}
+
+void LowerLayers::MakePipes(const WaterGrids& grids, int32_t chunk)
+{
+    ChunkLayers& layers = GetChunk(chunk);
+    layers.Pipes.clear();
+    layers.SharedTopPipes.clear();
+    ForEachSide(grids, chunk, [&](const LayerId& from, const LayerId& to, int32_t axis) { MakePipesBetween(grids, from, to, axis); });
+}
+
+void LowerLayers::MakePipesBetween(const WaterGrids& grids, const LayerId& from, const LayerId& to, int32_t axis)
+{
+    const LayerRange fromRange = GetLayerRange(GetChunk(from.Chunk), from.Column);
+    const LayerRange toRange = GetLayerRange(GetChunk(to.Chunk), to.Column);
+    if (fromRange.First == fromRange.End && toRange.First == toRange.End)
+    {
+        return;
+    }
+
+    // The top layer, then the lower ones
+    const auto forEachId = [](const LayerId& top, const LayerRange& range, const auto& fn) {
+        fn(top);
+        for (int32_t layer = range.First; layer < range.End; ++layer)
+        {
+            fn(LayerId{ top.Chunk, top.Column, layer });
+        }
+    };
+    const auto areJoined = [&](const LayerId& a, const LayerId& b) { return DoOverlap(GetSpace(grids, a), GetSpace(grids, b)); };
+    const auto countJoined = [&](const LayerId& id, const LayerId& otherTop, const LayerRange& otherRange) {
+        int32_t count = 0;
+        forEachId(otherTop, otherRange, [&](const LayerId& other) { count += areJoined(id, other) ? 1 : 0; });
+        return count;
+    };
+
+    std::vector<Pipe>& pipes = GetChunk(from.Chunk).Pipes;
+    std::vector<Pipe>& sharedTopPipes = GetChunk(from.Chunk).SharedTopPipes;
+    forEachId(from, fromRange, [&](const LayerId& fromId) {
+        const int32_t fromCount = countJoined(fromId, to, toRange);
+        forEachId(to, toRange, [&](const LayerId& toId) {
+            if (!areJoined(fromId, toId))
+            {
+                return;
+            }
+            const int32_t sharedBy = std::max(fromCount, countJoined(toId, from, fromRange));
+            const Pipe pipe{ fromId, toId, axis, 1.0f / static_cast<float>(sharedBy), 0.0f };
+            if (fromId.Layer != TopLayer || toId.Layer != TopLayer)
+            {
+                pipes.push_back(pipe);
+            }
+            else if (sharedBy > 1)
+            {
+                sharedTopPipes.push_back(pipe);
+            }
+        });
+    });
+}
+
+void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
+{
+    const auto [befores, nexts] = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
+    // The pipes end in this chunk or one of those around it
+    const auto updateEnds = [&](const std::optional<int32_t>& index) {
+        if (index.has_value())
+        {
+            FindJoinedColumns(grids, *index);
+            SumFlows(*index, false);
+        }
+    };
+    updateEnds(chunk);
+    std::ranges::for_each(befores, updateEnds);
+    std::ranges::for_each(nexts, updateEnds);
+}
+
+void LowerLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
+{
+    ChunkLayers& layers = GetChunk(chunk);
+    layers.Befores = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)).Befores;
+
+    std::vector<int32_t>& columns = layers.JoinedColumns;
+    columns.clear();
+    ForEachPipeEnd(chunk, [&columns](const Pipe&, const LayerId& id, bool) {
+        if (id.Layer == TopLayer)
+        {
+            columns.push_back(id.Column);
+        }
+    });
+    std::ranges::sort(columns);
+    const auto repeated = std::ranges::unique(columns);
+    columns.erase(repeated.begin(), repeated.end());
+    layers.TopFlows.assign(columns.empty() ? 0 : static_cast<std::size_t>(core::GetCellsPerChunk(grids.Depths.GetSpace())), ColumnFlows{});
+}
+
+void LowerLayers::SumFlows(int32_t chunk, bool onlyOutflows)
+{
+    ChunkLayers& layers = GetChunk(chunk);
+    std::ranges::fill(layers.Flows, ColumnFlows{});
+    for (const int32_t column : layers.JoinedColumns)
+    {
+        layers.TopFlows[static_cast<std::size_t>(column)] = ColumnFlows{};
+    }
+    ForEachPipeEnd(chunk, [&layers, onlyOutflows](const Pipe& pipe, const LayerId& id, bool isStart) {
+        const bool isOutflow = isStart ? pipe.Flow > 0.0f : pipe.Flow < 0.0f;
+        if (onlyOutflows && !isOutflow)
+        {
+            return;
+        }
+        ColumnFlows& flows =
+            id.Layer != TopLayer ? layers.Flows[static_cast<std::size_t>(id.Layer)] : layers.TopFlows[static_cast<std::size_t>(id.Column)];
+        (isStart ? GetSideNext(flows, pipe.Axis) : GetSideBefore(flows, pipe.Axis)) += pipe.Flow;
+    });
+}
+} // namespace fudo::sim::water

@@ -212,14 +212,25 @@ class Water
         const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers = {});
 
     /**
-     * Changes the ground of a chunk, e.g. after digging.
-     * Each column keeps the depth of its water, so the water level moves with the ground. The lower layers stay as they are.
+     * Changes the ground and the lower layers of a chunk, e.g. after digging.
+     * The arguments are the same as for CreateChunk, so without lowerLayers the chunk has only the top layer afterward.
      *
-     * Fails with ErrorCode::OutOfRange if the chunk does not exist,
-     * or ErrorCode::InvalidArgument for wrong heights, also if one would be under the ceiling of a lower layer.
-     * The heights are the same as for CreateChunk.
+     * No water is lost. Each new layer takes the water of the old layers of its column that were open at some of its heights:
+     * - Where there is one layer before and after, it keeps its depth, so the water level moves with the ground.
+     * - Layers that become one (e.g. a bridge is removed) add their water up.
+     * - Where a layer is divided (e.g. a bridge is placed in the water), the lowest part is filled up to its ceiling first, and the rest goes above.
+     * - The water of a layer that is filled in is pushed out into the layers that it was joined to,
+     *   also through others that are filled in with it. If there are none, it goes to the layer above.
+     *
+     * The flows go on where the layers of two columns are still open to each other at some of the same heights.
+     *
+     * Fails with ErrorCode::OutOfRange if the chunk does not exist, or ErrorCode::InvalidArgument for wrong heights or layers.
+     *
+     * @note Water under pressure is deeper than its layer (see WaterLayer::Depth).
+     *       If the ceiling over it is removed, all of that depth becomes open water, so the surface rises there for a moment and then spreads.
      */
-    [[nodiscard]] core::ValidationResult SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights);
+    [[nodiscard]] core::ValidationResult SetGroundHeights(
+        const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers = {});
 
     // --- Changing the water ---
 

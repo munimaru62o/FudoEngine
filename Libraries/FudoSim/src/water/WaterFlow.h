@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/Water.h"
 
 namespace fudo::sim::water
@@ -125,6 +127,18 @@ struct ColumnFlows
     float ToNextX = 0.0f;
     float ToNextY = 0.0f;
 };
+
+/** The flow on the side of a column toward the one before it along an axis. */
+[[nodiscard]] inline float& GetSideBefore(ColumnFlows& flows, int32_t axis)
+{
+    return axis == core::AxisX ? flows.FromBeforeX : flows.FromBeforeY;
+}
+
+/** The flow on the side of a column toward the next one along an axis. */
+[[nodiscard]] inline float& GetSideNext(ColumnFlows& flows, int32_t axis)
+{
+    return axis == core::AxisX ? flows.ToNextX : flows.ToNextY;
+}
 
 /** The flows of a column through two sets of pipes together. */
 [[nodiscard]] inline ColumnFlows AddFlows(const ColumnFlows& a, const ColumnFlows& b)

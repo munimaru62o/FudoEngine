@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 #include "WaterFlow.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
@@ -49,6 +52,13 @@ struct WaterGrids
     /** The part of the flows out of the column that its water is enough for (0 to 1). Only used during a Step. */
     FloatGrid OutflowScales;
 };
+
+/** The flow from a column of the i-th chunk to the next one along an axis. */
+[[nodiscard]] inline float& GetGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column)
+{
+    FloatGrid& flows = axis == core::AxisX ? grids.FlowsX : grids.FlowsY;
+    return flows.GetChunkData(chunk)[static_cast<std::size_t>(column)];
+}
 
 /** The flows on the sides of a column. Nothing flows through the edge of the water. */
 [[nodiscard]] inline ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, const core::ColumnCoord& local)
