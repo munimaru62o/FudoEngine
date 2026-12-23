@@ -74,7 +74,7 @@ flowchart LR
 | `TerrainCellSize`, `TerrainChunkShift`, `TerrainMaxTrackedChunks` | 0.5 m, 4, 1024 | 地形グリッドの設定。 |
 | `MaterialsTable` | `DT_FudoMaterials` | `FFudoMaterialRow` の行。<br>ソリッドとしてマークされたマテリアル上を水が流れます。 |
 
-ステップが長すぎて水が安定しない場合など、設定が無効な場合はワールドが作成されず（エラーがログに出力されます）。  
+ステップが長すぎて水が安定しない場合など、設定が無効な場合はワールドが作成されません（エラーがログに出力されます）。  
 重力はレベルの重力（World Settings、または Project Settings > Physics）が使用され、Chaos と一致します。
 
 `AFudoWaterArea`：
@@ -111,10 +111,10 @@ if (water != nullptr && water->IsInArea(location))
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | テクスチャとしての水と、それが覆うエリアを取得します（[水の描画](#水の描画) を参照）。 |
 | `GetFullyWetDepth()` | 岸の近くで、カラムが完全に濡れているとみなされる深さ（cm）を取得します。`FudoWater.ush` の関数に渡します。 |
 
-これらすべてブループリントノードとしても利用できます（カテゴリ：`Fudo | Water`）。地形の編集は `UFudoTerrain` で行います（[地形の読み取りと変更](../terrain/Usage.ja.md#地形の読み取りと変更) を参照）。掘削や盛り土を行うと水の流れが変わります。
+これらはすべてブループリントノードとしても利用できます（カテゴリ：`Fudo | Water`）。地形の編集は `UFudoTerrain` で行います（[地形の読み取りと変更](../terrain/Usage.ja.md#地形の読み取りと変更) を参照）。掘削や盛り土を行うと水の流れが変わります。
 
 これらの関数はいつでも安全に呼び出せます。ゲームワールド終了後は何も行わず、失敗時と同じ値を返します。  
-例外はサーフェステクスチャです。一度作成されると最後の水オブジェクトと共に保持され、`GetSurfaceTexture` と `GetSurfaceBounds` は引き続きそのテクスチャとエリアを返します。
+例外はサーフェステクスチャです。一度作成されると最後の水の状態のまま保持され、`GetSurfaceTexture` と `GetSurfaceBounds` は引き続きそのテクスチャとエリアを返します。
 
 ### ソースとドレイン
 
