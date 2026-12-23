@@ -14,8 +14,8 @@
 
 ## 必要な環境
 
-- Windows（Win64）上の Unreal Engine 5.9。他のバージョンやプラットフォームはまだサポートされていません。
-- C++ によるゲーム開発ワークロードをインストールした Visual Studio。プラグインは C++ のソースコードであるため、プロジェクトと一緒にビルドされます。
+- Windows（Win64）上の Unreal Engine 5.9：他のバージョンやプラットフォームはまだサポートされていません。
+- C++ によるゲーム開発ワークロードをインストールした Visual Studio：プラグインは C++ のソースコードであるため、プロジェクトと一緒にビルドされます。
 
 ## サンプルを試す
 
@@ -65,7 +65,7 @@ Fudo はプロジェクト設定 > Plugins > Fudo で設定します。
 設定は `Config/DefaultFudo.ini` に保存されます。サンプルの値をベースとして使えるため、[サンプルのファイル](https://github.com/munimaru62o/FudoSampleUnreal/blob/main/Config/DefaultFudo.ini)をコピーするか、手動で設定してください。  
 その中の `MaterialsTable` はサンプルのテーブルを指しているため、あとで自分のものに差し替えてください。
 
-1. 空のマテリアル（Id 0、例：空気）と、少なくとも 1 つのソリッドなマテリアル（例：`bIsSolid` をオンにした石）を含む `FFudoMaterialRow` の DataTable を作成します。  
+1. 空のマテリアル（Id 0、例：空気）と、少なくとも 1 つのソリッドなマテリアル（水を支え、風を遮るもの。例：`bIsSolid` をオンにした石）を含む `FFudoMaterialRow` の DataTable を作成します。  
    それを `MaterialsTable` に設定します。[マテリアル](terrain/Usage.ja.md#マテリアル) を参照してください。  
    サンプルのテーブル `DT_FudoMaterials` は、移行（コンテンツブラウザで右クリック > Asset Actions > Migrate）で持ってくることもできます。
 2. 地形・水・風のセルサイズを設定します。  

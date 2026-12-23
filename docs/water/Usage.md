@@ -50,7 +50,7 @@ flowchart LR
 
 | Step | What to do |
 |---|---|
-| 1. Settings | Set the Fudo settings in Project Settings > Plugins > Fudo (see [Settings](#settings)), including a materials DataTable with at least the empty material (Id 0) and one solid material. |
+| 1. Settings | Set the Fudo settings in Project Settings > Plugins > Fudo (see [Settings](#settings)), including a materials DataTable with at least the empty material (Id 0) and one solid material (one that holds water, with `bIsSolid` on). |
 | 2. Water area | Place an `AFudoWaterArea` and scale its box over the place where water can be. The bottom of the box is the lowest ground. |
 | 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. See [Using the terrain](../terrain/Usage.md). |
 | 4. Water | Add a Fudo Water Source component to an actor inside the area for a spring (see [Sources and drains](#sources-and-drains)), or add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |
@@ -66,7 +66,7 @@ The settings are in Project Settings > Plugins > Fudo. The values of the sample 
 | Setting | Sample | Meaning |
 |---|---|---|
 | `WaterCellSize` | 0.5 m | The edge of one column. A power of two, not smaller than `TerrainCellSize`. The same as the terrain is best: with larger columns, a ditch narrower than a column may carry no water. |
-| `WaterChunkShift` | 4 | A chunk has 2^shift columns along X and Y (4 → 16 × 16). The area is made of whole chunks. |
+| `WaterChunkShift` | 4 | The number of columns along X and Y of a chunk, as a power of two. A chunk has 2^shift columns along X and Y (4 → 16 × 16). The area is made of whole chunks. |
 | `WaterPipeDepth` | 1.0 m | The typical depth of the water. Waves travel at about √(gravity × depth), about 3 m/s for 1 m. Larger values need more steps per second or larger columns. |
 | `WaterFlowDamping` | 0.5 /s | How fast the water calms down. With 0, waves never settle. |
 | `StepsPerSecond` | 30 | Fixed steps per second of game time. |
@@ -81,7 +81,7 @@ Gravity is the gravity of the level (World Settings, or Project Settings > Physi
 
 | Part | Meaning |
 |---|---|
-| Box seen from above | The area is every water chunk that the box touches, so it can reach past the box by up to one chunk. Water does not flow out of it. |
+| Box seen from above | Where water can be. The area is every water chunk that the box touches, so it can reach past the box by up to one chunk. Water does not flow out of it. |
 | Bottom of the box | The ground where the terrain has nothing solid above it. Terrain below it is not seen by the water. |
 | Top of the box | Not used. |
 
