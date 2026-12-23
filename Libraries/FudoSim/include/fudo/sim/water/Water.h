@@ -250,7 +250,7 @@ class Water
     // Except for ForEachLayer, only the top layer is read
 
     /** Calls fn for every layer of water in a column, also dry ones, from the top layer to the lowest. Nothing if its chunk does not exist. */
-    void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
+    FUDO_SIM_API void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
 
     /** The depth of the water on a column (m). 0 if its chunk does not exist. */
     [[nodiscard]] FUDO_SIM_API float GetDepth(const core::ColumnCoord& column) const;
