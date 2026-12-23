@@ -118,7 +118,7 @@ Volume Texture Sample データインターフェースを使い、次の UVW �
 | システム | 動作内容 |
 |---|---|
 | `NS_FudoLeaves` | `FudoWaterBlendOnSurface` を使って川を流れ落ちる葉っぱ。 |
-| `NS_FudoWindTracers` | 空中の風に乗って漂う白い軌跡。障害物の上での流れや失速（stalls）を確認できます。 |
+| `NS_FudoWindTracers` | 空中の風に乗って漂う白い軌跡。<br>障害物の上での流れや失速（stalls）を確認できます。 |
 
 ## 制限事項とトラブルシューティング
 

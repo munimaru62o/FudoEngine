@@ -109,7 +109,7 @@ kept = exp(−FlowDamping × StepSeconds)
 |---|---|
 | `PipeDepth` (m) | How deep the pipe is. Waves travel at √(gravity × `PipeDepth`), whatever the real depth of the water is. Use the typical depth of the water in the game. |
 | `FlowDamping` (1/s) | How fast a flow that nothing drives loses its speed. With 0, waves never settle. With 0.5, the water is about flat after a minute. |
-| Gravity | One value for the whole world (in Unreal Engine, the gravity of the level), so the water and the physics agree. |
+| Gravity | How strongly a difference of the water levels pushes the water. One value for the whole world (in Unreal Engine, the gravity of the level), so the water and the physics agree. |
 
 **Stability.** If a step is too long, the water overshoots the level it moves toward, by more at each step.
 Creating the water fails if the settings allow that:

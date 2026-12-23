@@ -67,7 +67,7 @@ The settings are in Project Settings > Plugins > Fudo. The values of the sample 
 |---|---|---|
 | `MaterialsTable` | `DT_FudoMaterials` | The materials (see [Materials](#materials)). |
 | `TerrainCellSize` | 0.5 m | The edge of one cell. A power of two. The water and the wind use cells as large or larger. |
-| `TerrainChunkShift` | 4 | A chunk has 2^shift cells along each axis (4 → 16 × 16 × 16). Chunks are created only where something is placed. |
+| `TerrainChunkShift` | 4 | The number of cells along each axis of a chunk, as a power of two. A chunk has 2^shift cells along each axis (4 → 16 × 16 × 16). Chunks are created only where something is placed. |
 | `TerrainMaxTrackedChunks` | 1024 | How many changed chunks are at least remembered for readers such as the debug view. A reader that misses more than this may have to rebuild everything. |
 
 The world is not created (and the error is logged) if the settings or the materials table are invalid.
