@@ -50,7 +50,7 @@ flowchart LR
 
 | Step | What to do |
 |---|---|
-| 1. Settings | Set the Fudo settings in Project Settings > Plugins > Fudo (see [Settings](#settings)), including a materials DataTable with at least the empty material (Id 0) and one solid material. |
+| 1. Settings | Set the Fudo settings in Project Settings > Plugins > Fudo (see [Settings](#settings)), including a materials DataTable with at least the empty material (Id 0) and one solid material (one that holds water, with `bIsSolid` on). |
 | 2. Water area | Place an `AFudoWaterArea` and scale its box over the place where water can be. The bottom of the box is the lowest ground. |
 | 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the water should flow along, and give them a solid material. To skip capturing when play begins, add an `AFudoBakedTerrain` and press Bake in its details. See [Using the terrain](../terrain/Usage.md). |
 | 4. Water | Add a Fudo Water Source component to an actor inside the area for a spring (see [Sources and drains](#sources-and-drains)), or add water from C++ or Blueprint with `UFudoWater::EnqueueAdd` (see [Reading and changing the water](#reading-and-changing-the-water)). |

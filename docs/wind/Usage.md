@@ -47,7 +47,7 @@ flowchart LR
 |---|---|
 | 1. Settings | Set the wind settings in Project Settings > Plugins > Fudo (see [Settings](#settings)). The terrain settings and a materials DataTable are needed too, as for the water. |
 | 2. Wind area | Place an `AFudoWindArea` and scale its box over the air where the wind should be, a little larger than the place to watch. Set its `AmbientWind`, the wind that blows in from its sides. |
-| 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the wind should go around, and give them a solid material. |
+| 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the wind should go around, and give them a solid material (one that blocks the wind, with `bIsSolid` on). |
 | 4. Look at it | Turn on the debug view (console: `Fudo.Debug.ShowWind 1` for an arrow in each wind cell. See [Debug views](../debug/Usage.md)). |
 | 5. Use it | Read the wind with `UFudoWind::FindVelocity`, or give it to Niagara (see [Particles (Niagara)](#particles-niagara)). |
 

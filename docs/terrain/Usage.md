@@ -51,7 +51,7 @@ flowchart LR
 
 | Step | What to do |
 |---|---|
-| 1. Materials | Make a DataTable of `FFudoMaterialRow` with at least the empty material (Id 0) and one solid material, and set it as `MaterialsTable` in Project Settings > Plugins > Fudo (see [Materials](#materials)). |
+| 1. Materials | Make a DataTable of `FFudoMaterialRow` with at least the empty material (Id 0) and one solid material (one that holds water and blocks the wind, with `bIsSolid` on), and set it as `MaterialsTable` in Project Settings > Plugins > Fudo (see [Materials](#materials)). |
 | 2. Settings | Set the terrain settings in the same place (see [Settings](#settings)). |
 | 3. Capture | Place one or more `AFudoCaptureArea`s over the landscapes and meshes that should become terrain, and give each a material (see [Capturing the level](#capturing-the-level)). |
 | 4. Look at it | Play, and turn on the debug view (console: `Fudo.Debug.ShowTerrain 1`). |
