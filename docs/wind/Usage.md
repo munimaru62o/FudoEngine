@@ -158,7 +158,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | Map | What it shows |
 |---|---|
 | `L_FudoWind` | The wind over a hill and a wall, drawn as arrows by the debug view. |
-| `L_FudoNiagara` | In the north, the ambient wind blows over a long wall, a hill and a pocket open to the wind, and a fan adds a gust near the ground. Leaves and white streaks drift with it. |
+| `L_FudoNiagara` | In the north, the ambient wind blows over a long wall, a hill and a pocket open to the wind, and a fan adds a gust near the ground. White streaks drift with it. |
 
 In play, the left mouse button digs or places stone (the right one switches between the two), so a hole can be dug through a wall to let the wind through.
 
