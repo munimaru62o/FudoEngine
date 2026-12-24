@@ -1,13 +1,14 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-#include "Rendering/FudoLowerWaterSurface.h"
+#include "Rendering/FudoLowerWaterSurfaceComponent.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "RenderUtils.h"
@@ -104,13 +105,18 @@ UStaticMesh* CreatePlateMesh(UObject* owner, int32 chunkColumns, double columnSi
 }
 } // namespace
 
-AFudoLowerWaterSurface::AFudoLowerWaterSurface()
+UFudoLowerWaterSurfaceComponent::UFudoLowerWaterSurfaceComponent()
 {
-    PrimaryActorTick.bCanEverTick = false;
-    RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+    PrimaryComponentTick.bCanEverTick = false;
 }
 
-void AFudoLowerWaterSurface::BeginPlay()
+bool UFudoLowerWaterSurfaceComponent::IsLowerSurfaceMesh(const UActorComponent& component)
+{
+    // See AddPlate
+    return component.GetOuter()->IsA<UFudoLowerWaterSurfaceComponent>();
+}
+
+void UFudoLowerWaterSurfaceComponent::BeginPlay()
 {
     Super::BeginPlay();
 
@@ -132,15 +138,15 @@ void AFudoLowerWaterSurface::BeginPlay()
     }
     if (SetUp(*subsystem->GetFudoWorld()->GetWater()))
     {
-        SteppedHandle = subsystem->OnStepped.AddUObject(this, &AFudoLowerWaterSurface::UpdatePlates);
-        // There can be water already if this was spawned during play.
+        SteppedHandle = subsystem->OnStepped.AddUObject(this, &UFudoLowerWaterSurfaceComponent::UpdatePlates);
+        // There can be water already if this was added during play.
         // Without its plates, the water at the entrances would be hidden until the next step
         UpdatePlates();
         subsystem->GetWater()->SetLowerSurfaceDrawn(true);
     }
 }
 
-void AFudoLowerWaterSurface::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UFudoLowerWaterSurfaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
     if (subsystem != nullptr && SteppedHandle.IsValid())
@@ -152,10 +158,21 @@ void AFudoLowerWaterSurface::EndPlay(const EEndPlayReason::Type EndPlayReason)
             subsystem->GetWater()->SetLowerSurfaceDrawn(false);
         }
     }
+    // The actor can go on without this component, or begin play again (e.g. in a level that is streamed in again)
+    for (const FFudoLowerWaterPlate& plate : Plates)
+    {
+        plate.Mesh->DestroyComponent();
+    }
+    Plates.Empty();
+    PlatesBySurface.Empty();
+    SurfacePixels.Empty();
+    OtherHeightsPixels.Empty();
+    SurfaceTexture = nullptr;
+    OtherHeightsTexture = nullptr;
     Super::EndPlay(EndPlayReason);
 }
 
-bool AFudoLowerWaterSurface::SetUp(const fudo::sim::Water& water)
+bool UFudoLowerWaterSurfaceComponent::SetUp(const fudo::sim::Water& water)
 {
     const fudo::core::ColumnSpace space = water.GetSpace();
     const int32 maxTextureSize = static_cast<int32>(GetMax2DTextureDimension());
@@ -178,7 +195,7 @@ bool AFudoLowerWaterSurface::SetUp(const fudo::sim::Water& water)
     return true;
 }
 
-void AFudoLowerWaterSurface::UpdatePlates()
+void UFudoLowerWaterSurfaceComponent::UpdatePlates()
 {
     const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
     const fudo::world::World* fudoWorld = subsystem != nullptr ? subsystem->GetFudoWorld() : nullptr;
@@ -222,7 +239,7 @@ void AFudoLowerWaterSurface::UpdatePlates()
     }
 }
 
-int32 AFudoLowerWaterSurface::FindOrAddPlate(const FIntVector& surface)
+int32 UFudoLowerWaterSurfaceComponent::FindOrAddPlate(const FIntVector& surface)
 {
     if (const int32* found = PlatesBySurface.Find(surface); found != nullptr)
     {
@@ -260,10 +277,11 @@ int32 AFudoLowerWaterSurface::FindOrAddPlate(const FIntVector& surface)
     return index;
 }
 
-void AFudoLowerWaterSurface::AddPlate()
+void UFudoLowerWaterSurfaceComponent::AddPlate()
 {
     FFudoLowerWaterPlate& plate = Plates.AddDefaulted_GetRef();
     plate.Material = UMaterialInstanceDynamic::Create(Material, this);
+    // Belongs to the actor too, since this component does. IsLowerSurfaceMesh finds it by its outer object
     plate.Mesh = NewObject<UStaticMeshComponent>(this);
     plate.Mesh->SetMobility(EComponentMobility::Movable);
     plate.Mesh->SetStaticMesh(PlateMesh);
@@ -276,7 +294,7 @@ void AFudoLowerWaterSurface::AddPlate()
     plate.Mesh->SetUsingAbsoluteLocation(true);
     plate.Mesh->SetUsingAbsoluteRotation(true);
     plate.Mesh->SetUsingAbsoluteScale(true);
-    plate.Mesh->SetupAttachment(RootComponent);
+    plate.Mesh->SetupAttachment(GetOwner()->GetRootComponent());
     plate.Mesh->RegisterComponent();
 
     // A row of plates more in the pixels, if this one is the first in it
@@ -286,7 +304,7 @@ void AFudoLowerWaterSurface::AddPlate()
     OtherHeightsPixels.SetNumZeroed(pixelCount);
 }
 
-void AFudoLowerWaterSurface::UpdatePlate(int32 index, std::span<const fudo::sim::LowerSurfaceColumn> columns)
+void UFudoLowerWaterSurfaceComponent::UpdatePlate(int32 index, std::span<const fudo::sim::LowerSurfaceColumn> columns)
 {
     // --- The pixels ---
     const FIntPoint firstPixel = GetFirstPixel(index);
@@ -328,7 +346,7 @@ void AFudoLowerWaterSurface::UpdatePlate(int32 index, std::span<const fudo::sim:
     }
 }
 
-void AFudoLowerWaterSurface::UpdateTextures()
+void UFudoLowerWaterSurfaceComponent::UpdateTextures()
 {
     const int32 width = PlatesPerRow * PlateColumns;
     const int32 height = SurfacePixels.Num() / width;
@@ -347,7 +365,7 @@ void AFudoLowerWaterSurface::UpdateTextures()
     FudoFloatTexture::WriteRows(*OtherHeightsTexture, OtherHeightsPixels);
 }
 
-void AFudoLowerWaterSurface::SetPlateParameters(int32 index)
+void UFudoLowerWaterSurfaceComponent::SetPlateParameters(int32 index)
 {
     const FFudoLowerWaterPlate& plate = Plates[index];
     if (SurfaceTexture == nullptr || !plate.Surface.IsSet())

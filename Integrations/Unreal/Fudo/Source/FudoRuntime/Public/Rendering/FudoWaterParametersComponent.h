@@ -21,7 +21,7 @@
  *   (fudo::sim::FullyWetDepth). Give it to the functions of FudoWater.ush that take a fullyWetDepth,
  *   so the shore that is drawn counts a column as wet from the same depth as UFudoWater::FindSurface does.
  *   Only this depth is shared: how the level near the shore is found differs, so the two can differ a little there.
- * - FudoWaterOtherHeights (Texture Object parameter, optional): the heights that AFudoLowerWaterSurface draws the water at
+ * - FudoWaterOtherHeights (Texture Object parameter, optional): the heights that UFudoLowerWaterSurfaceComponent draws the water at
  *   (UFudoWater::GetOtherHeightsTexture).
  *   Hide the surface where FudoWaterIsDrawnByOther of FudoWater.ush is true, so the two do not cover each other at the entrance of a tunnel.
  * The texture stays the same object while the water is updated, so the materials keep reading the latest water.
@@ -59,6 +59,7 @@ class FUDORUNTIME_API UFudoWaterParametersComponent : public UActorComponent
      * Called when play begins. Call it again after the owner changes its meshes or their materials,
      * e.g. after it makes a mesh in its BeginPlay (after the components' BeginPlay).
      * A slot that already has a dynamic material instance keeps it.
+     * The meshes of a UFudoLowerWaterSurfaceComponent are left out, since it gives them the water that they draw.
      *
      * @return The number of material slots given the water.
      *         0 if the level has no water (logged as a warning), or no material has the parameter FudoWaterSurface.

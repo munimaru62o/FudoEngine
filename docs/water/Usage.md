@@ -189,9 +189,9 @@ flowchart LR
 
 ### Under bridges and in tunnels
 
-The surface texture only holds the water on top of the highest solid cell. The water under it, for example under a bridge or in a cave, is drawn by an actor of the plugin:
+The surface texture only holds the water on top of the highest solid cell. The water under it, for example under a bridge or in a cave, is drawn by a component of the plugin:
 
-1. Place an `AFudoLowerWaterSurface` in the level. Where it is placed does not matter.
+1. Add a `UFudoLowerWaterSurfaceComponent` to the actor that draws the water, next to the `UFudoWaterParametersComponent`. Every level with the actor then has both surfaces.
 2. Set its `Material` to the material of the water. It gets the same parameters as above, so both surfaces look the same.
 3. Add the parameter `FudoWaterOtherHeights` (Texture Object) to the material, and multiply the opacity by the result of a Custom node with the code below.
    Give the node these three inputs, with the names that the code uses:
@@ -203,7 +203,7 @@ The surface texture only holds the water on top of the highest solid cell. The w
 return FudoWaterIsDrawnByOther(OtherHeights, Location, Bounds) ? 0.0 : 1.0;
 ```
 
-The actor adds and removes flat meshes as the water flows and the terrain is dug, so nothing has to be placed again when a tunnel gets longer.
+The component adds and removes flat meshes as the water flows and the terrain is dug, so nothing has to be changed when a tunnel gets longer.
 Without step 3, the surface of the river and the one under the bridge cover each other at the entrance, and a seam is seen there.
 The material has to lift each vertex from the height it is at, not from 0, since the meshes are placed near the height of their water.
 
@@ -271,7 +271,7 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
-| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Place an `AFudoLowerWaterSurface` (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
+| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Add a `UFudoLowerWaterSurfaceComponent` to the actor that draws the water (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | A seam is seen at the entrance of a tunnel | The material does not hide the surface where the other one is drawn | Use `FudoWaterIsDrawnByOther` in the material (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | The water under the ground is missing in some places, with holes at the entrances | There are more than 1024 surfaces (about one for each water chunk with water under the ground), which the log reports | Make the wet passages fewer, or the columns larger. |
 | The water slopes up at the entrance of a tunnel or a bridge | There is also water on the hill or the bridge right next to the entrance, and the surfaces are joined to it | Not supported yet. Keep the ground right around the entrance dry. |
