@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include "fudo/sim/water/WaterVelocity.h"
@@ -48,4 +49,10 @@ struct WaterLayer
 
     WaterVelocity Velocity;
 };
+
+/** How high the water stands above the floor of its layer (m): its depth, but at most up to the ceiling when it is under pressure. */
+[[nodiscard]] inline float GetFilledHeight(const WaterLayer& layer)
+{
+    return std::min(layer.Depth, layer.Ceiling - layer.Floor);
+}
 } // namespace fudo::sim

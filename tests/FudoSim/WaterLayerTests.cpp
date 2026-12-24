@@ -12,6 +12,7 @@
 #include <functional>
 #include <limits>
 #include <random>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -584,6 +585,50 @@ TEST_CASE("The velocity points through the bridge, also in the open water next t
         }
     }
     CHECK(velocities[static_cast<std::size_t>(LocalToIndex(ValidDesc.Space, CellToLocal(ValidDesc.Space, entrance)))].X == expected);
+}
+
+TEST_CASE("The lower layers of the chunks are the ones that each column gives", "[sim][water][layers]")
+{
+    Water water = MakeArea(ValidDesc, RandomLayers);
+    Add(water, ColumnCoord{ -7, -7 }, 10.0, 200.0f);
+    Add(water, ColumnCoord{ 3, 2 }, -100.0, 50.0f);
+    RunSteps(water, 50); // Still flowing
+
+    int32_t wetCount = 0;
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        const ColumnChunkCoord chunk = water.GetDepthView(i).GetCoord();
+        std::vector<std::pair<ColumnCoord, WaterLayer>> expected;
+        for (int32_t index = 0; index < GetCellsPerChunk(ValidDesc.Space); ++index)
+        {
+            const ColumnCoord column = ChunkToCell(ValidDesc.Space, chunk) + IndexToLocal(ValidDesc.Space, index);
+            for (const WaterLayer& layer : GetLayers(water, column) | std::views::drop(1)) // Without the top layer
+            {
+                expected.emplace_back(column, layer);
+            }
+        }
+
+        std::size_t count = 0;
+        water.ForEachLowerLayer(i, [&](const ColumnCoord& column, const WaterLayer& layer) {
+            REQUIRE(count < expected.size());
+            CHECK(column == expected[count].first);
+            CHECK(layer.Floor == expected[count].second.Floor);
+            CHECK(layer.Ceiling == expected[count].second.Ceiling);
+            CHECK(layer.Depth == expected[count].second.Depth);
+            CHECK(layer.Velocity == expected[count].second.Velocity);
+            wetCount += layer.Depth > 0.0f ? 1 : 0;
+            ++count;
+        });
+        CHECK(count == expected.size());
+    }
+    CHECK(wetCount > 0);
+}
+
+TEST_CASE("The filled height of a layer ends at its ceiling", "[sim][water][layers]")
+{
+    CHECK(GetFilledHeight(WaterLayer{ 1.0f, 3.0f, 0.5f, {} }) == 0.5f);
+    CHECK(GetFilledHeight(WaterLayer{ 1.0f, 3.0f, 5.0f, {} }) == 2.0f);
+    CHECK(GetFilledHeight(WaterLayer{ 1.0f, std::numeric_limits<float>::infinity(), 5.0f, {} }) == 5.0f);
 }
 
 TEST_CASE("Water flows through a tunnel into a chunk that is added later", "[sim][water][layers]")

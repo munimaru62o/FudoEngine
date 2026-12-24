@@ -17,6 +17,7 @@ class ULineBatchComponent;
  * The colors and the lengths compare the flow with ReferenceSpeed: cyan where it is still, white at ReferenceSpeed, and red at twice it.
  * Columns with less water than AFudoDebugWaterView::MinVisibleDepth have no arrow.
  * The arrows are a little above the water level, so they show over the boxes of the water view.
+ * The water under the ground (e.g. under a bridge or in a tunnel) has arrows too. They are drawn over everything, since the ground would hide them.
  *
  * Update draws every arrow again.
  */

@@ -21,6 +21,19 @@
 
 namespace fudo::sim::water
 {
+namespace
+{
+/** The water in the layer with this index in chunk.Layers. */
+WaterLayer GetWaterLayer(const ChunkLayers& chunk, std::size_t index, float cellSize)
+{
+    const LowerWaterLayer& space = chunk.Layers[index];
+    WaterLayer layer{ space.Floor, space.Ceiling, chunk.Depths[index], WaterVelocity{} };
+    // The water passes only through the part under the ceiling
+    layer.Velocity = GetVelocity(chunk.Flows[index], GetFilledHeight(layer), cellSize);
+    return layer;
+}
+} // namespace
+
 void LowerWater::CreateChunk(WaterGrids& grids, std::span<const LowerWaterLayer> layers)
 {
     AddChunkLayers(grids, Layers, layers);
@@ -169,11 +182,16 @@ void LowerWater::ForEachLayer(int32_t chunk, int32_t column, float cellSize, cor
     const LayerRange range = GetLayerRange(layers, column);
     for (int32_t i = range.First; i < range.End; ++i)
     {
-        const std::size_t index = static_cast<std::size_t>(i);
-        const LowerWaterLayer& space = layers.Layers[index];
-        // The water passes only through the part under the ceiling
-        const float passedDepth = std::min(layers.Depths[index], space.Ceiling - space.Floor);
-        fn(WaterLayer{ space.Floor, space.Ceiling, layers.Depths[index], GetVelocity(layers.Flows[index], passedDepth, cellSize) });
+        fn(GetWaterLayer(layers, static_cast<std::size_t>(i), cellSize));
+    }
+}
+
+void LowerWater::ForEachLayerInChunk(int32_t chunk, float cellSize, core::FunctionRef<void(int32_t, const WaterLayer&)> fn) const
+{
+    const ChunkLayers& layers = Layers.GetChunk(chunk);
+    for (std::size_t i = 0; i < layers.Layers.size(); ++i)
+    {
+        fn(layers.Layers[i].ColumnIndex, GetWaterLayer(layers, i, cellSize));
     }
 }
 

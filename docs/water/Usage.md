@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 - Water that flows over the ground of a level, collects in hollows, and evens out its level.
 - The ground comes from the level itself: the collision of landscapes and static meshes is turned into Fudo terrain.
 - Digging or building up the terrain at runtime changes where the water flows: it flows into a hole that is dug, or stops at a wall that is built.
-- Water also flows under bridges and through tunnels and caves of the terrain. It is not drawn there yet (see [Limits and troubleshooting](#limits-and-troubleshooting)).
+- Water also flows under bridges and through tunnels and caves of the terrain. Only the [debug views](../debug/Usage.md) draw it there yet (see [Limits and troubleshooting](#limits-and-troubleshooting)).
 - The water at any location (level, depth, velocity), from C++ and Blueprint.
 - The water as a texture for materials, to draw it the way the game wants.
 - A component that makes physics bodies float and drift with the flow.
@@ -241,7 +241,7 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
-| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture, the debug views, `GetDepth`, `IsUnderwater`, `FindSurface`, floating objects, sources and drains only use the water on top of the highest solid cell | Not supported yet. |
+| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture, `GetDepth`, `IsUnderwater`, `FindSurface`, floating objects, sources and drains only use the water on top of the highest solid cell | Not supported yet. The debug views show it (console: `Fudo.Debug.ShowWater 1`). |
 | Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
 | Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |
 | Floating bodies fall through the floor | The floor exists only as Fudo terrain | Give the level real collision. Fudo terrain is not a physics collider. |

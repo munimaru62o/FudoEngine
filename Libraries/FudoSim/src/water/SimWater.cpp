@@ -362,6 +362,14 @@ void Water::ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void
     GetLower().ForEachLayer(*chunk, index, static_cast<float>(Desc.Space.CellSize), fn);
 }
 
+void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const
+{
+    const core::ColumnCoord firstColumn = core::ChunkToCell(Desc.Space, GetTopGrids().Depths.GetChunkCoord(index));
+    GetLower().ForEachLayerInChunk(index, static_cast<float>(Desc.Space.CellSize), [&](int32_t column, const WaterLayer& layer) {
+        fn(firstColumn + core::IndexToLocal(Desc.Space, column), layer);
+    });
+}
+
 int32_t Water::GetChunkCount() const
 {
     return GetTopGrids().Depths.GetChunkCount();
