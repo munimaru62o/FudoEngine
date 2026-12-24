@@ -69,8 +69,8 @@ class FUDORUNTIME_API AFudoLowerWaterSurface : public AActor
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
   private:
-    /** Brings the plates up to date with the water. Called after the steps of a frame. */
-    void HandleStepped();
+    /** Brings the plates up to date with the water. Called when play begins, and after the steps of a frame. */
+    void UpdatePlates();
 
     /** Sets what depends on the size of a chunk, and makes the mesh. Returns false and logs why if the chunks are too large to draw. */
     bool SetUp(const fudo::sim::Water& water);
@@ -139,5 +139,6 @@ class FUDORUNTIME_API AFudoLowerWaterSurface : public AActor
     /** cm. */
     double ColumnSize = 0.0;
 
-    bool bHasLoggedFull = false;
+    /** Whether the limit of the plates was reported already, so it is not at each step. */
+    bool bHasReportedFull = false;
 };

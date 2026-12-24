@@ -173,17 +173,13 @@ bool HasLayersInArea(const WaterGrids& grids, const LowerLayers& layers, int32_t
 }
 
 /**
- * The columns of the open water that the lower surfaces draw, in front of the entrances (see LowerSurfaceOpenColumns).
- * They have no lower layers. Only the ones in the chunk of the area are complete.
+ * The columns of the open water in front of the entrances, that the lower surfaces have to draw (see LowerSurfaceOpenColumns).
+ * Only the ones in the chunk of the area and up to 2 columns past it are complete.
  */
-std::vector<bool> FindOpenColumns(const LowerLayers& layers, const SurfaceArea& area)
+std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area)
 {
     std::vector<bool> openColumns(static_cast<std::size_t>(area.GetCount()));
     std::vector<int32_t> found;
-    const auto isOnlyTop = [&](const LayerId& top) {
-        const LayerRange range = GetLayerRange(layers.GetChunk(top.Chunk), top.Column);
-        return range.First == range.End;
-    };
     const auto add = [&](int32_t index) {
         openColumns[static_cast<std::size_t>(index)] = true;
         found.push_back(index);
@@ -193,7 +189,7 @@ std::vector<bool> FindOpenColumns(const LowerLayers& layers, const SurfaceArea& 
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
         const std::optional<LayerId>& top = area.GetTop(index);
-        if (top.has_value() && isOnlyTop(*top) && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column))
+        if (top.has_value() && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column))
         {
             add(index);
         }
@@ -206,9 +202,14 @@ std::vector<bool> FindOpenColumns(const LowerLayers& layers, const SurfaceArea& 
         const std::size_t end = found.size();
         for (; first < end; ++first)
         {
+            const LayerId from = *area.GetTop(found[first]);
             area.ForEachSide(found[first], [&](int32_t next) {
-                const std::optional<LayerId>& top = area.GetTop(next);
-                if (top.has_value() && !openColumns[static_cast<std::size_t>(next)] && isOnlyTop(*top))
+                if (openColumns[static_cast<std::size_t>(next)])
+                {
+                    return;
+                }
+                // Not the deck of a bridge: there, the water goes on in the layer under it
+                if (const std::optional<LayerId> id = FindNextLayer(grids, layers, area, from, next); id.has_value() && id->Layer == TopLayer)
                 {
                     add(next);
                 }
@@ -250,7 +251,8 @@ class SurfaceFinder
         : Grids(grids)
         , Layers(layers)
         , Area(area)
-        , UndrawnOpenColumns(FindOpenColumns(layers, area))
+        , OpenColumns(FindOpenColumns(grids, layers, area))
+        , UndrawnOpenColumns(OpenColumns)
         , FirstLayers(static_cast<std::size_t>(area.GetCount()))
     {
         int32_t layerCount = 0;
@@ -268,6 +270,9 @@ class SurfaceFinder
     }
 
   public:
+    /** See FindOpenColumns. */
+    [[nodiscard]] const std::vector<bool>& GetOpenColumns() const { return OpenColumns; }
+
     /** Calls fn(surface) for each surface that draws something in the chunk of the area, with a SurfaceLayer for each column. */
     template <class Fn>
     void ForEachSurface(Fn&& fn)
@@ -392,6 +397,8 @@ class SurfaceFinder
     const LowerLayers& Layers;
     const SurfaceArea& Area;
 
+    std::vector<bool> OpenColumns;
+
     /** The open columns of the chunk that no surface draws yet. */
     std::vector<bool> UndrawnOpenColumns;
 
@@ -495,10 +502,45 @@ void FillWallLevels(const SurfaceArea& area, std::span<const SurfaceLayer> surfa
     }
 }
 
-/** Sets the heights that other surfaces draw at in each column. The levels must be set already, also in the walls. */
-void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, std::span<const SurfaceLayer> surface,
-    std::span<LowerSurfaceColumn> columns)
+/** The columns with a lower layer that the surface draws, and up to 2 columns around them: how far the surface goes on into the walls. */
+std::vector<bool> FindColumnsNearLower(const SurfaceArea& area, std::span<const SurfaceLayer> surface)
 {
+    constexpr int32_t ColumnsIntoWall = 2;
+    std::vector<bool> nearColumns(surface.size());
+    std::vector<int32_t> found;
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        const SurfaceLayer& layer = surface[static_cast<std::size_t>(index)];
+        if (layer.IsDrawn && layer.Id.has_value() && layer.Id->Layer != TopLayer)
+        {
+            nearColumns[static_cast<std::size_t>(index)] = true;
+            found.push_back(index);
+        }
+    }
+    // Only from the columns that the last round added, so each one is gone around once
+    std::size_t first = 0;
+    for (int32_t i = 0; i < ColumnsIntoWall; ++i)
+    {
+        const std::size_t end = found.size();
+        for (; first < end; ++first)
+        {
+            area.ForEachAround(found[first], [&](int32_t around) {
+                if (!nearColumns[static_cast<std::size_t>(around)])
+                {
+                    nearColumns[static_cast<std::size_t>(around)] = true;
+                    found.push_back(around);
+                }
+            });
+        }
+    }
+    return nearColumns;
+}
+
+/** Sets the heights that other surfaces draw at in each column. The levels must be set already, also in the walls. */
+void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, const std::vector<bool>& openColumns,
+    std::span<const SurfaceLayer> surface, std::span<LowerSurfaceColumn> columns)
+{
+    const std::vector<bool> nearColumns = FindColumnsNearLower(area, surface);
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
         const SurfaceLayer& layer = surface[static_cast<std::size_t>(index)];
@@ -508,6 +550,12 @@ void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const S
             continue;
         }
         LowerSurfaceColumn& column = columns[static_cast<std::size_t>(index)];
+        if (openColumns[static_cast<std::size_t>(index)] || !nearColumns[static_cast<std::size_t>(index)])
+        {
+            // Not a wall of the passage, but the open ground. Another surface goes on flat into it, also where it is dry (e.g. a rock in a river)
+            column.OtherHeights = SurfaceHeights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+            continue;
+        }
         // Behind a thin wall, there can be another space at the height of this surface
         const LayerId other = layer.Id.has_value() ? *layer.Id : layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level));
         const HeightRange space = layers.GetSpace(grids, other);
@@ -529,14 +577,15 @@ void ForEachLowerSurface(const WaterGrids& grids, const LowerLayers& layers, int
         return;
     }
     std::vector<LowerSurfaceColumn> columns;
-    SurfaceFinder(grids, layers, area).ForEachSurface([&](std::span<SurfaceLayer> surface) {
+    SurfaceFinder finder(grids, layers, area);
+    finder.ForEachSurface([&](std::span<SurfaceLayer> surface) {
         SetWater(surface, columns, getLayer);
         if (!HasWaterToDraw(area, surface, columns))
         {
             return;
         }
         FillWallLevels(area, surface, columns);
-        SetOtherHeights(grids, layers, area, surface, columns);
+        SetOtherHeights(grids, layers, area, finder.GetOpenColumns(), surface, columns);
         fn(columns);
     });
 }
@@ -550,7 +599,18 @@ bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerLayers& layers, 
     }
     bool hasHeights = false;
     const SurfaceArea area(grids, chunk);
-    const std::vector<bool> openColumns = FindOpenColumns(layers, area);
+    // From the surfaces themselves, so the top layer is left out only where one of them really draws it.
+    // They can miss an open column: if a cave under it is joined to the passage, the surface of the passage has the cave there
+    std::vector<bool> drawnOpenColumns(static_cast<std::size_t>(area.GetCount()));
+    SurfaceFinder(grids, layers, area).ForEachSurface([&](std::span<const SurfaceLayer> surface) {
+        for (std::size_t i = 0; i < surface.size(); ++i)
+        {
+            if (surface[i].IsDrawn && surface[i].Id->Layer == TopLayer)
+            {
+                drawnOpenColumns[i] = true;
+            }
+        }
+    });
     const ChunkLayers& chunkLayers = layers.GetChunk(chunk);
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
@@ -560,11 +620,12 @@ bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerLayers& layers, 
         }
         const int32_t column = area.GetTop(index)->Column;
         SurfaceHeights& result = heights[static_cast<std::size_t>(column)];
-        if (openColumns[static_cast<std::size_t>(index)])
+        if (drawnOpenColumns[static_cast<std::size_t>(index)])
         {
             // The whole column, also below the ground, where the surface goes on flat into the shore
             result = SurfaceHeights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
             hasHeights = true;
+            continue;
         }
         const LayerRange range = GetLayerRange(chunkLayers, column);
         if (range.First < range.End)

@@ -193,8 +193,11 @@ The surface texture only holds the water on top of the highest solid cell. The w
 
 1. Place an `AFudoLowerWaterSurface` in the level. Where it is placed does not matter.
 2. Set its `Material` to the material of the water. It gets the same parameters as above, so both surfaces look the same.
-3. Add the parameter `FudoWaterOtherHeights` (Texture Object) to the material, and multiply the opacity by the result of a Custom node with this code.
-   Its inputs are `FudoWaterOtherHeights`, the Absolute World Position with the material offsets (the default), and `FudoWaterBounds` with all four values:
+3. Add the parameter `FudoWaterOtherHeights` (Texture Object) to the material, and multiply the opacity by the result of a Custom node with the code below.
+   Give the node these three inputs, with the names that the code uses:
+   - `OtherHeights`: the parameter `FudoWaterOtherHeights`
+   - `Location`: Absolute World Position, with the material offsets (the default)
+   - `Bounds`: the RGBA output of the parameter `FudoWaterBounds`, since all four values are needed
 
 ```hlsl
 return FudoWaterIsDrawnByOther(OtherHeights, Location, Bounds) ? 0.0 : 1.0;
@@ -269,6 +272,7 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
 | Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Place an `AFudoLowerWaterSurface` (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | A seam is seen at the entrance of a tunnel | The material does not hide the surface where the other one is drawn | Use `FudoWaterIsDrawnByOther` in the material (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
+| The water under the ground is missing in some places, with holes at the entrances | There are more than 1024 surfaces (about one for each water chunk with water under the ground), which the log reports | Make the wet passages fewer, or the columns larger. |
 | The water slopes up at the entrance of a tunnel or a bridge | There is also water on the hill or the bridge right next to the entrance, and the surfaces are joined to it | Not supported yet. Keep the ground right around the entrance dry. |
 | Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
 | Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |

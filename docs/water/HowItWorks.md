@@ -274,6 +274,7 @@ The way it finds the level near the shore is different (it looks at the column o
 - In a wall, the surface goes on flat, so it ends inside the wall.
 - In a full tunnel, the surface is drawn at the ceiling.
 - Chunks without water in or next to their lower layers get no mesh.
+- At most 1024 surfaces are drawn.
 
 The surface of the top layer and that of the lower layers meet in the open water, 3 columns in front of an entrance, and not at the entrance itself.
 Under a bridge, the top layer is the dry deck, so a surface drawn from it would fade out toward the entrance. A little in front of it, both have the same values.

@@ -1273,6 +1273,21 @@ bool IsDrawnByOther(const LowerSurfaceColumn& column, float height)
     return column.OtherHeights.Floor <= height && height <= column.OtherHeights.Ceiling;
 }
 
+/** The same bridge, over a river with a closed cave deep under it. */
+Column BridgeOverCave(const ColumnCoord& column)
+{
+    Column result = Bridge(column);
+    result.LowerGaps.push_back(Gap{ -10.0f, -8.0f });
+    return result;
+}
+
+/** The same bridge and cave, with a shaft between them under the bridge. */
+Column BridgeOverShaft(const ColumnCoord& column)
+{
+    const bool isBridge = column.X == 0 || column.X == 1;
+    return isBridge ? Column{ 4.0f, { Gap{ -10.0f, 3.0f } } } : BridgeOverCave(column);
+}
+
 /** Whether the lower surfaces draw the water at a height in a column, so the surface of the top layer must not. */
 bool IsTopDrawnByOther(const Water& water, const ColumnCoord& column, float height)
 {
@@ -1432,7 +1447,7 @@ TEST_CASE("All water is drawn by exactly one surface", "[sim][water][layers][sur
     WaterDesc desc = ValidDesc;
     desc.Space.ChunkShift = GENERATE(0, 1, 2, 3);
     CAPTURE(desc.Space.ChunkShift);
-    const Scene scene = GENERATE(Scene(RandomLayers), Scene(Bridge), Scene(Tunnel), Scene(Siphon));
+    const Scene scene = GENERATE(Scene(RandomLayers), Scene(Bridge), Scene(Tunnel), Scene(Siphon), Scene(BridgeOverCave), Scene(BridgeOverShaft));
     Water water = MakeArea(desc, scene);
     Add(water, ColumnCoord{ -7, -7 }, 10.0, 200.0f);
     Add(water, ColumnCoord{ 3, 2 }, -100.0, 50.0f);
@@ -1473,7 +1488,8 @@ TEST_CASE("All water is drawn by exactly one surface", "[sim][water][layers][sur
 
 TEST_CASE("The surfaces have the same values as the top layer where they meet it", "[sim][water][layers][surface]")
 {
-    Water water = MakeArea(ValidDesc, Bridge);
+    // A cave under the river makes no difference
+    Water water = MakeArea(ValidDesc, GENERATE(Scene(Bridge), Scene(BridgeOverCave)));
     Add(water, ColumnCoord{ -6, 0 }, 0.0, 256.0f);
     RunSteps(water, 60); // Still flowing
 
@@ -1494,6 +1510,41 @@ TEST_CASE("The surfaces have the same values as the top layer where they meet it
             CHECK(surfaces[0].Get(column).Depth == top.Depth);
             CHECK(surfaces[0].Get(column).Velocity == top.Velocity);
         }
+    }
+}
+
+TEST_CASE("The dry columns next to the water are drawn by exactly one surface", "[sim][water][layers][surface]")
+{
+    // Rocks in the river at different distances from the bridge at X 0 and 1. The water goes on flat into them, so they are drawn too
+    const int32_t rockX = GENERATE(-6, -5, -4, -3, -2, 3, 4, 5, 6);
+    const auto isRock = [rockX](const ColumnCoord& column) { return column.X == rockX && (column.Y == 0 || column.Y == 1); };
+    Water water = MakeArea(ValidDesc, [&](const ColumnCoord& column) { return isRock(column) ? Column{ 5.0f, {} } : Bridge(column); });
+    Add(water, ColumnCoord{ -7, 0 }, 0.0, 256.0f);
+    RunSteps(water, 3000);
+
+    const int32_t chunkSize = GetChunkSizeInCells(water.GetSpace());
+    for (const int32_t y : { 0, 1 })
+    {
+        const ColumnCoord rock{ rockX, y };
+        CAPTURE(rock);
+        int32_t drawnCount = IsTopDrawnByOther(water, rock, 1.0f) ? 0 : 1;
+        // Also the surfaces of the chunks beside it, whose meshes go up to 2 columns past them
+        for (const int32_t chunkOffset : { -1, 0, 1 })
+        {
+            const ColumnCoord inChunk{ rockX + chunkOffset * chunkSize, y };
+            const int32_t first = CellToChunk(water.GetSpace(), inChunk).X * chunkSize;
+            if (rockX < first - 2 || rockX >= first + chunkSize + 2)
+            {
+                continue;
+            }
+            for (const LowerSurface& surface : GetLowerSurfaces(water, inChunk))
+            {
+                const LowerSurfaceColumn& value = surface.Get(rock);
+                CHECK(value.Depth == 0.0f);
+                drawnCount += IsDrawnByOther(value, 1.0f) ? 0 : 1;
+            }
+        }
+        CHECK(drawnCount == 1);
     }
 }
 

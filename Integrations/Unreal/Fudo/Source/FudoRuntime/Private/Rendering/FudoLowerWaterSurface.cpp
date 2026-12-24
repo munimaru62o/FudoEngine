@@ -37,6 +37,12 @@ static_assert(ColumnsPastChunk + 2 <= fudo::sim::LowerSurfaceBorder);
 /** The plates in a row of the textures, if they are not too large for that many. */
 constexpr int32 PreferredPlatesPerRow = 16;
 
+/**
+ * The most plates that are drawn. About as many as can be found in real time: 1000 take almost a whole step of 1/30 s.
+ * A level that needs more most likely has far more wet passages than intended.
+ */
+constexpr int32 MaxPlates = 1024;
+
 /** A flat mesh with one vertex at the center of each column of a chunk and of ColumnsPastChunk around it. The middle of the chunk is at 0. */
 UStaticMesh* CreatePlateMesh(UObject* owner, int32 chunkColumns, double columnSize)
 {
@@ -126,7 +132,10 @@ void AFudoLowerWaterSurface::BeginPlay()
     }
     if (SetUp(*subsystem->GetFudoWorld()->GetWater()))
     {
-        SteppedHandle = subsystem->OnStepped.AddUObject(this, &AFudoLowerWaterSurface::HandleStepped);
+        SteppedHandle = subsystem->OnStepped.AddUObject(this, &AFudoLowerWaterSurface::UpdatePlates);
+        // There can be water already if this was spawned during play.
+        // Without its plates, the water at the entrances would be hidden until the next step
+        UpdatePlates();
         subsystem->GetWater()->SetLowerSurfaceDrawn(true);
     }
 }
@@ -153,8 +162,7 @@ bool AFudoLowerWaterSurface::SetUp(const fudo::sim::Water& water)
     ChunkColumns = fudo::core::GetChunkSizeInCells(space);
     PlateColumns = fudo::sim::GetLowerSurfaceSize(space);
     ColumnSize = FudoConversion::FromFudoLength(space.CellSize);
-    MaxPlateRows = maxTextureSize / PlateColumns;
-    PlatesPerRow = FMath::Min(PreferredPlatesPerRow, MaxPlateRows);
+    PlatesPerRow = FMath::Min(PreferredPlatesPerRow, maxTextureSize / PlateColumns);
     if (PlatesPerRow == 0)
     {
         UE_LOG(LogFudo,
@@ -165,11 +173,12 @@ bool AFudoLowerWaterSurface::SetUp(const fudo::sim::Water& water)
             maxTextureSize);
         return false;
     }
+    MaxPlateRows = FMath::Min(FMath::DivideAndRoundUp(MaxPlates, PlatesPerRow), maxTextureSize / PlateColumns);
     PlateMesh = CreatePlateMesh(this, ChunkColumns, ColumnSize);
     return true;
 }
 
-void AFudoLowerWaterSurface::HandleStepped()
+void AFudoLowerWaterSurface::UpdatePlates()
 {
     const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
     const fudo::world::World* fudoWorld = subsystem != nullptr ? subsystem->GetFudoWorld() : nullptr;
@@ -224,10 +233,14 @@ int32 AFudoLowerWaterSurface::FindOrAddPlate(const FIntVector& surface)
     {
         if (Plates.Num() >= PlatesPerRow * MaxPlateRows)
         {
-            if (!bHasLoggedFull)
+            if (!bHasReportedFull)
             {
-                bHasLoggedFull = true;
-                UE_LOG(LogFudo, Warning, TEXT("%s: more than %d surfaces of water. The others are not drawn"), *GetPathName(), Plates.Num());
+                bHasReportedFull = true;
+                // Not check(): it depends on the level and on what is dug in it, and the game can go on
+                ensureAlwaysMsgf(false,
+                    TEXT("%s: more than %d surfaces of water under the ground. The others are not drawn, and can leave holes at their entrances"),
+                    *GetPathName(),
+                    Plates.Num());
             }
             return INDEX_NONE;
         }
