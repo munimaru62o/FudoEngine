@@ -97,9 +97,20 @@ struct WaterDesc
      * How fast flows lose their speed (1/s). 0 or more.
      * A flow that nothing drives falls to exp(-FlowDamping) of its speed in one second.
      *
-     * @note With 0, waves never settle.
+     * @note It slows deep and shallow water alike, so on a slope it limits how much water can flow down
+     *       to gravity * PipeDepth * slope / FlowDamping (m^3/s for each meter of width). More than that piles up.
+     *       With 0 and no BottomFriction, waves never settle.
      */
     double FlowDamping = 0.0;
+
+    /**
+     * How strongly the ground slows the water that flows over it (a drag coefficient, without a unit). 0 or more.
+     * It slows shallow water far more than deep water, so a river on a slope gets a depth instead of running thin and fast:
+     * with a flow of q m^3/s for each meter of its width and little FlowDamping,
+     * about (BottomFriction * q^2 / (gravity * slope))^(1/3) m, whatever the PipeDepth is.
+     * About 0.013 is typical for a river, and larger values make it deeper and slower. With 0 there is no friction.
+     */
+    double BottomFriction = 0.0;
 };
 
 /**

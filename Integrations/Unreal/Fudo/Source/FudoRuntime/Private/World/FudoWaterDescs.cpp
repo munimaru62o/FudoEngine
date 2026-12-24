@@ -84,6 +84,7 @@ TOptional<FWaterDescs> MakeWaterDescs(const UFudoSettings& settings, UWorld& lev
     descs.Water.StepSeconds = 1.0 / settings.StepsPerSecond;
     descs.Water.PipeDepth = settings.WaterPipeDepth;
     descs.Water.FlowDamping = settings.WaterFlowDamping;
+    descs.Water.BottomFriction = settings.WaterBottomFriction;
     // World::Create checks this too, but the area can only be converted with a valid size of the columns
     if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Water, gravity); valid.HasError())
     {

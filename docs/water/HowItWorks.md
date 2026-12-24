@@ -82,16 +82,17 @@ flowchart LR
     A["Terrain edits<br/>are applied"] --> B["Ground heights<br/>of the water are updated"] --> C["Water is added<br/>(queued commands)"] --> S["Sources add water,<br/>drains empty columns"] --> D["Water flows"]
 ```
 
-The water flows in four stages. Each stage reads only what the stages before it wrote, so the result does not depend on the order in which the chunks are visited.
+The water flows in five stages. Each stage reads only what the stages before it wrote, so the result does not depend on the order in which the chunks are visited.
 
 | Stage | Reads | Writes | What it does |
 |---|---|---|---|
 | 1. Update the flows | levels of the two columns of each side, the flow | the flow | A higher level on one side pushes the flow toward the other side. The old flow keeps part of its speed. |
-| 2. How much can leave | depth, flows on the four sides | a share for each column (0 to 1) | If the flows would take more water out of a column than it has, they are scaled down to what it has. |
-| 3. Limit the flows | flows, shares | flows | Each flow is scaled by the share of the column it comes from. |
-| 4. Move the water | depth, flows on the four sides | depth | The water that the flows bring in minus what they take out. |
+| 2. Friction | ground heights and depths of the two columns of each side, the flow | the flow | The ground slows the flow, far more where the water is shallow. Skipped if `BottomFriction` is 0. |
+| 3. How much can leave | depth, flows on the four sides | a share for each column (0 to 1) | If the flows would take more water out of a column than it has, they are scaled down to what it has. |
+| 4. Limit the flows | flows, shares | flows | Each flow is scaled by the share of the column it comes from. |
+| 5. Move the water | depth, flows on the four sides | depth | The water that the flows bring in minus what they take out. |
 
-Stages 2 and 3 keep every depth at 0 or more, and the total amount of water does not change (apart from rounding).
+Stages 3 and 4 keep every depth at 0 or more, and the total amount of water does not change (apart from rounding).
 
 ## Virtual pipes
 
@@ -108,7 +109,8 @@ kept = exp(−FlowDamping × StepSeconds)
 | Setting | Effect |
 |---|---|
 | `PipeDepth` (m) | How deep the pipe is. Waves travel at √(gravity × `PipeDepth`), whatever the real depth of the water is. Use the typical depth of the water in the game. |
-| `FlowDamping` (1/s) | How fast a flow that nothing drives loses its speed. With 0, waves never settle. With 0.5, the water is about flat after a minute. |
+| `FlowDamping` (1/s) | How fast a flow that nothing drives loses its speed. With 0 and no friction, waves never settle. With 0.5, the water is about flat after a minute. |
+| `BottomFriction` | How strongly the ground slows the water, without a unit. See [Friction and rivers](#friction-and-rivers). With 0 there is none. |
 | Gravity | How strongly a difference of the water levels pushes the water. One value for the whole world (in Unreal Engine, the gravity of the level), so the water and the physics agree. |
 
 **Stability.** If a step is too long, the water overshoots the level it moves toward, by more at each step.
@@ -121,7 +123,36 @@ courant² < (1 + kept) ÷ 4      (with a small margin)
 
 The limit depends only on the settings, not on the water, so water that passes the check stays stable.
 With the gravity of the Earth, a column of 1 m, a `PipeDepth` of 1 m and a `FlowDamping` of 0.5, a step can be up to about 0.22 s.
-A stronger damping lowers the limit.
+A stronger damping lowers the limit. Friction does not change it, since it only weakens the flows.
+
+### Friction and rivers
+
+The pipes do not know how deep the water is, so without friction nothing slows shallow water more than deep water:
+a river on a slope runs thin and fast. `BottomFriction` adds the friction of the ground.
+For a flow of `q` (m³/s for each meter of width) through water of the depth `h`:
+
+```
+change of q per second = −BottomFriction × PipeDepth × q × |q| ÷ h³
+```
+
+`h` reaches from the higher ground of the two columns up to the higher water level.
+A river settles where the friction is as strong as the slope, so its depth follows from its flow:
+
+```
+depth = ∛(BottomFriction × q² ÷ (gravity × slope))      (with little FlowDamping)
+```
+
+- For example, 0.5 m³/s for each meter of width down a slope of 1 % is about 0.32 m deep with a `BottomFriction` of 0.013.
+  The flow is known, so the speed follows too: 0.5 ÷ 0.32, about 1.6 m/s. A different `PipeDepth` changes neither of them.
+- `FlowDamping` slows deep and shallow water alike. On a slope it limits the flow for each meter of width:
+
+  ```
+  largest flow = gravity × PipeDepth × slope ÷ FlowDamping
+  ```
+
+  With a `PipeDepth` of 1 m, a slope of 1 % and a `FlowDamping` of 0.5, that is about 0.2 m³/s. More water than that piles up at the top of the river.
+  So a river needs a low `FlowDamping`, but then waves in deep water take longer to calm down, since friction hardly slows deep water.
+- The friction is calculated from the flow that is left after the step, so it can stop a flow but never turn it around, however shallow the water is.
 
 ## The area and its edges
 

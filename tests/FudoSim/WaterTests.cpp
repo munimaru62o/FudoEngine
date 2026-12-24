@@ -54,6 +54,9 @@ constexpr double StepSeconds = 1.0 / 30.0;
 /** 1 m columns, 4 per chunk side. */
 constexpr WaterDesc ValidDesc{ ColumnSpace{ 1.0, 2 }, StepSeconds, 1.0, 0.5 };
 
+/** Typical for a river. */
+constexpr double RiverFriction = 0.013;
+
 /** The test area: columns from -8 to 7 on each axis. It has the same columns for every ChunkShift up to 3. */
 constexpr int32_t AreaFirst = -8;
 constexpr int32_t AreaLast = 7;
@@ -205,10 +208,13 @@ TEST_CASE("Water is created only from valid settings", "[sim][water]")
     pipe.PipeDepth = bad;
     WaterDesc damping = ValidDesc;
     damping.FlowDamping = bad;
+    WaterDesc friction = ValidDesc;
+    friction.BottomFriction = bad;
     CHECK(Validate(space, EarthGravity).HasError());
     CHECK(Validate(step, EarthGravity).HasError());
     CHECK(Validate(pipe, EarthGravity).HasError());
     CHECK(Validate(damping, EarthGravity).HasError() == (bad != 0.0)); // Only no damping at all is allowed
+    CHECK(Validate(friction, EarthGravity).HasError() == (bad != 0.0));
     CHECK(Validate(ValidDesc, bad).HasError());
     CHECK(Validate(WaterDesc{}, EarthGravity).HasError());
 }
@@ -232,7 +238,8 @@ TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
     // Each passes the check of the step, where a very large value and a very small one cancel out
     const WaterDesc desc = GENERATE(WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e40, 1e-82, 0.0 }, // DepthPerFlow is too large
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e-41, 1e80, 0.0 },                             // FlowPerLevel is too large, and DepthPerFlow too small
-        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 });                            // FlowPerLevel is too small, so water would never flow
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 },                             // FlowPerLevel is too small, so water would never flow
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1.0, 0.0, 1e40 });                        // Friction is too large
     CAPTURE(desc.StepSeconds, desc.PipeDepth);
     REQUIRE(fudo::sim::water::IsFlowStable(desc, EarthGravity));
 
@@ -244,9 +251,11 @@ TEST_CASE("Settings with factors out of range are rejected", "[sim][water]")
 TEST_CASE("Water stays calm up to the longest step that is allowed", "[sim][water]")
 {
     const double damping = GENERATE(0.0, 2.0, 100.0);
-    CAPTURE(damping);
+    const double friction = GENERATE(0.0, RiverFriction, 1.0);
+    CAPTURE(damping, friction);
     WaterDesc desc = ValidDesc;
     desc.FlowDamping = damping;
+    desc.BottomFriction = friction;
     // The longest step that passes, found by halving the range
     double valid = 0.001;
     double invalid = 1.0;
@@ -289,7 +298,10 @@ TEST_CASE("Water spreads until its level is flat", "[sim][water]")
 
 TEST_CASE("The amount of water does not change and no depth is below 0", "[sim][water]")
 {
-    Water water = MakeArea(ValidDesc, RoughGround);
+    WaterDesc desc = ValidDesc;
+    desc.BottomFriction = GENERATE(0.0, RiverFriction);
+    CAPTURE(desc.BottomFriction);
+    Water water = MakeArea(desc, RoughGround);
     Add(water, ColumnCoord{ -7, -7 }, 100.0f);
     Add(water, ColumnCoord{ 0, 6 }, 50.0f);
     for (int32_t i = 0; i < 1500; ++i)
@@ -328,9 +340,12 @@ TEST_CASE("Water flows over a ground lower than its level", "[sim][water]")
 
 TEST_CASE("The result does not depend on how the area is divided into chunks", "[sim][water]")
 {
-    const auto run = [](int32_t chunkShift, bool reverseChunks) {
+    const double friction = GENERATE(0.0, RiverFriction);
+    CAPTURE(friction);
+    const auto run = [friction](int32_t chunkShift, bool reverseChunks) {
         WaterDesc desc = ValidDesc;
         desc.Space.ChunkShift = chunkShift;
+        desc.BottomFriction = friction;
         Water water = MakeArea(desc, RoughGround, reverseChunks);
         Add(water, ColumnCoord{ -1, -1 }, 40.0f);
         Add(water, ColumnCoord{ 4, 7 }, 10.0f);
@@ -344,6 +359,39 @@ TEST_CASE("The result does not depend on how the area is divided into chunks", "
     CHECK(run(0, false) == expected);
     CHECK(run(1, true) == expected);
     CHECK(run(2, false) == expected);
+}
+
+TEST_CASE("Friction gives a river on a slope the depth of its flow, whatever the pipes are", "[sim][water]")
+{
+    // 0.5 m^3/s for each meter of width, down a slope of 1 % into a drain
+    constexpr double Slope = 0.01;
+    constexpr double FlowPerWidth = 0.5;
+    constexpr int32_t ChunkCount = 16;
+    WaterDesc desc = ValidDesc;
+    desc.FlowDamping = 0.0;
+    desc.BottomFriction = RiverFriction;
+    desc.PipeDepth = GENERATE(0.5, 2.0);
+    CAPTURE(desc.PipeDepth);
+    Water water = MakeWater(desc);
+    const int32_t chunkSize = GetChunkSizeInCells(desc.Space);
+    for (int32_t x = 0; x < ChunkCount; ++x)
+    {
+        const std::vector<float> ground =
+            MakeGround(desc.Space, ColumnChunkCoord{ x, 0 }, [Slope](const ColumnCoord& column) { return static_cast<float>(-Slope * column.X); });
+        REQUIRE(water.CreateChunk(ColumnChunkCoord{ x, 0 }, ground).IsSuccess());
+    }
+    const double width = chunkSize;
+    const double length = ChunkCount * chunkSize;
+    REQUIRE(
+        water.Enqueue(SetWaterSourceCommand{ 1, WorldPos{ 0.0, 0.0, 0.0 }, WorldPos{ 1.0, width, 0.0 }, static_cast<float>(FlowPerWidth * width) })
+            .IsSuccess());
+    REQUIRE(water.Enqueue(SetWaterDrainCommand{ 1, WorldPos{ length - 1.0, 0.0, 0.0 }, WorldPos{ length, width, 0.0 } }).IsSuccess());
+    RunSteps(water, 9000);
+
+    // Where the friction is as strong as the slope
+    const double expected = std::cbrt(RiverFriction * FlowPerWidth * FlowPerWidth / (EarthGravity * Slope));
+    CHECK(water.GetDepth(ColumnCoord{ ChunkCount * chunkSize / 4, 1 }) == Approx(expected).epsilon(0.02));
+    CHECK(water.GetDepth(ColumnCoord{ ChunkCount * chunkSize / 2, 1 }) == Approx(expected).epsilon(0.02));
 }
 
 TEST_CASE("Water flows into a chunk that is added later", "[sim][water]")
@@ -439,8 +487,9 @@ TEST_CASE("Wrong input is rejected and changes nothing", "[sim][water]")
 TEST_CASE("The largest input that is allowed does not overflow", "[sim][water]")
 {
     // Usual settings, and settings whose factors are close to the ends of their range
-    const WaterDesc desc = GENERATE(ValidDesc, WaterDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0 });
-    CAPTURE(desc.Space.CellSize);
+    const WaterDesc desc = GENERATE(
+        ValidDesc, WaterDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0 }, WaterDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0, 1.0e8 });
+    CAPTURE(desc.Space.CellSize, desc.BottomFriction);
     const auto cliffs = [](const ColumnCoord& column) { return (column.X + column.Y) % 2 == 0 ? MaxGroundHeight : -MaxGroundHeight; };
     Water water = MakeArea(desc, cliffs);
 

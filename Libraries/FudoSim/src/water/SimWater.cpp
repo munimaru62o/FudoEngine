@@ -64,14 +64,18 @@ core::ValidationResult Validate(const WaterDesc& desc, double gravity)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::FlowDamping must be 0 or more");
     }
+    if (!std::isfinite(desc.BottomFriction) || desc.BottomFriction < 0.0)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::BottomFriction must be 0 or more");
+    }
     if (!std::isfinite(gravity) || gravity <= 0.0)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the gravity of the water must be more than 0");
     }
     if (!water::AreFactorsInRange(desc, gravity))
     {
-        return core::MakeError(
-            core::ErrorCode::InvalidArgument, "CellSize, StepSeconds or PipeDepth of the WaterDesc, or the gravity, is too large or too small");
+        return core::MakeError(core::ErrorCode::InvalidArgument,
+            "CellSize, StepSeconds, PipeDepth or BottomFriction of the WaterDesc, or the gravity, is too large or too small");
     }
     if (!water::IsFlowStable(desc, gravity))
     {
@@ -230,6 +234,11 @@ void Water::Step()
         const core::ProfileScope scope(Profiler, "Fudo Water Flows");
         Top->UpdateFlows(settings);
         Lower->UpdateFlows(grids, settings);
+        if (settings.Friction > 0.0f)
+        {
+            Top->ApplyFriction(settings);
+            Lower->ApplyFriction(grids, settings);
+        }
         Top->UpdateOutflowScales(settings);
         Lower->UpdateOutflowScales(grids, settings);
         Top->LimitFlows();

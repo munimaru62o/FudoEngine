@@ -57,6 +57,33 @@ void TopWater::UpdateFlows(const FlowSettings& settings)
     }
 }
 
+void TopWater::ApplyFriction(const FlowSettings& settings)
+{
+    for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
+    {
+        const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
+        const ChunkReader groundHeights(Grids.GroundHeights, chunk);
+        const ChunkReader depths(Grids.Depths, chunk);
+        const std::span<float> flowsX = Grids.FlowsX.GetChunkData(i);
+        const std::span<float> flowsY = Grids.FlowsY.GetChunkData(i);
+        core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
+            const float groundHeight = groundHeights.Get(local);
+            const float depth = depths.Get(local);
+            // At the edge of the water there is no next column, and the flow is 0
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisX); nextGroundHeight != nullptr)
+            {
+                const float passedDepth = GetPassedDepth(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisX));
+                flowsX[index] = GetFlowAfterFriction(flowsX[index], passedDepth, settings.Friction);
+            }
+            if (const float* nextGroundHeight = groundHeights.TryGetNext(local, core::AxisY); nextGroundHeight != nullptr)
+            {
+                const float passedDepth = GetPassedDepth(groundHeight, depth, *nextGroundHeight, *depths.TryGetNext(local, core::AxisY));
+                flowsY[index] = GetFlowAfterFriction(flowsY[index], passedDepth, settings.Friction);
+            }
+        });
+    }
+}
+
 void TopWater::UpdateOutflowScales(const FlowSettings& settings)
 {
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)

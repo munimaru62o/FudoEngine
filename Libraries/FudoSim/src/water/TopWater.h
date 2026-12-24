@@ -40,6 +40,8 @@ class TopWater
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
 
     void UpdateFlows(const FlowSettings& settings);
+    /** Only needed if settings.Friction is not 0. */
+    void ApplyFriction(const FlowSettings& settings);
     void UpdateOutflowScales(const FlowSettings& settings);
     void LimitFlows();
     void MoveWater(const FlowSettings& settings);
