@@ -12,6 +12,7 @@
 #include "RenderUtils.h"
 #include "Rendering/FudoFloatTexture.h"
 #include "Rendering/FudoWaterMaterial.h"
+#include "World/FudoLowerWaterTextures.h"
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
@@ -167,6 +168,21 @@ void UFudoWater::SetLowerSurfaceDrawn(bool isDrawn)
     }
 }
 
+UFudoLowerWaterTextures* UFudoWater::GetLowerTextures()
+{
+    // The same columns as the surface texture, which checks that they fit in a texture
+    if (LowerTextures != nullptr || FudoWorld == nullptr || GetSurfaceTexture() == nullptr)
+    {
+        return LowerTextures;
+    }
+    UFudoLowerWaterTextures* textures = NewObject<UFudoLowerWaterTextures>(this);
+    if (textures->SetUp(*FudoWorld->GetWater(), FirstColumn, FIntPoint(SurfaceTexture->GetSizeX(), SurfaceTexture->GetSizeY())))
+    {
+        LowerTextures = textures;
+    }
+    return LowerTextures;
+}
+
 float UFudoWater::GetFullyWetDepth()
 {
     return static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
@@ -215,6 +231,10 @@ void UFudoWater::Update()
     if (OtherHeightsTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWater()->GetGroundRevision() != OtherHeightsRevision)
     {
         WriteOtherHeightsTexture();
+    }
+    if (LowerTextures != nullptr && FudoWorld != nullptr)
+    {
+        LowerTextures->Update(*FudoWorld->GetWater());
     }
 }
 
@@ -281,7 +301,7 @@ void UFudoWater::WriteOtherHeightsTexture()
     const fudo::core::ColumnSpace space = water.GetSpace();
     const int32 width = OtherHeightsTexture->GetSizeX();
     TArray<FVector2f> pixels;
-    pixels.Init(FudoWaterMaterial::MakeOtherHeights(fudo::sim::SurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
+    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::sim::SurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
     TArray<fudo::sim::SurfaceHeights> heights;
     heights.SetNum(fudo::core::GetCellsPerChunk(space));
     // Without anything that draws the lower surfaces, the one on top of the ground goes on up to the entrances
@@ -296,7 +316,7 @@ void UFudoWater::WriteOtherHeightsTexture()
         for (int32 index = 0; index < heights.Num(); ++index)
         {
             const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, index);
-            pixels[(column.Y - FirstColumn.Y) * width + (column.X - FirstColumn.X)] = FudoWaterMaterial::MakeOtherHeights(heights[index]);
+            pixels[(column.Y - FirstColumn.Y) * width + (column.X - FirstColumn.X)] = FudoWaterMaterial::MakeHeights(heights[index]);
         }
     }
     OtherHeightsRevision = water.GetGroundRevision();

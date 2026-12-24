@@ -255,7 +255,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | `L_FudoWater` | A pool and a dam built from Fudo terrain. The dam opens after a few seconds and the water flows downhill. |
 | `L_FudoCapture` | Water flowing along an ordinary level captured into the terrain, with the capture baked in the editor. |
 | `L_FudoBuoyancy` | Logs and boxes floating in a pool and carried through a dam. The pool, walls and rocks are meshes with collision. |
-| `L_FudoNiagara` | A river fed by a source, winding between rocks to a drain, with Niagara leaves floating down it. |
+| `L_FudoNiagara` | A river fed by a source, winding between rocks and under a bridge to a drain, with Niagara leaves floating down it. |
 | `L_FudoTunnels` | Water under two bridges, through a channel under a wall into a second pool, and into a tunnel that you dig. |
 
 In play, the left mouse button digs or places stone (the right one switches between the two), and F adds water where the camera looks.

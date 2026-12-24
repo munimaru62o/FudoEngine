@@ -6,8 +6,6 @@
 #include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
 
-#include <span>
-
 #include "FudoLowerWaterSurfaceComponent.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -16,11 +14,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UTexture2D;
 
-namespace fudo::sim
-{
-class Water;
-struct LowerSurfaceColumn;
-} // namespace fudo::sim
+struct FFudoLowerWaterTile;
 
 /**
  * @struct FFudoLowerWaterPlate
@@ -37,11 +31,8 @@ struct FFudoLowerWaterPlate
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> Material;
 
-    /** The chunk of the surface (X and Y), and which surface of the chunk it is (Z). Unset while the plate draws none. */
+    /** What the tile of the plate had in the last update (see FFudoLowerWaterTile). Unset while the plate draws nothing. */
     TOptional<FIntVector> Surface;
-
-    /** Whether its surface was found in the last update. */
-    bool bIsFound = false;
 };
 
 /**
@@ -80,26 +71,16 @@ class FUDORUNTIME_API UFudoLowerWaterSurfaceComponent : public UActorComponent
     /** Brings the plates up to date with the water. Called when play begins, and after the steps of a frame. */
     void UpdatePlates();
 
-    /** Sets what depends on the size of a chunk, and makes the mesh. Returns false and logs why if the chunks are too large to draw. */
-    bool SetUp(const fudo::sim::Water& water);
-
-    /** The plate that draws a surface, or an unused one that draws it from now on. INDEX_NONE if there is no more room in the textures. */
-    int32 FindOrAddPlate(const FIntVector& surface);
-
     /** Adds a plate that draws nothing yet. */
     void AddPlate();
 
-    /** Writes a surface into the pixels of a plate, and puts the plate at the height of its water. */
-    void UpdatePlate(int32 index, std::span<const fudo::sim::LowerSurfaceColumn> columns);
-
-    /** Writes the pixels into the textures. Makes larger ones first if there are more plates than fit. */
-    void UpdateTextures();
-
-    /** Gives a plate its place in the textures. */
-    void SetPlateParameters(int32 index);
-
-    /** The first pixel of a plate in the textures. */
-    FIntPoint GetFirstPixel(int32 plate) const { return FIntPoint(plate % PlatesPerRow, plate / PlatesPerRow) * PlateColumns; }
+    /**
+     * Puts a plate at the place of its surface.
+     *
+     * @param chunkSize    The length of a side of a chunk (cm).
+     * @param isSurfaceNew Whether the plate drew another surface or none before.
+     */
+    static void PlacePlate(const FFudoLowerWaterPlate& plate, const FFudoLowerWaterTile& tile, double chunkSize, bool isSurfaceNew);
 
   public:
     /** How the water looks. It is meant to be the material of the water on top of the ground. */
@@ -111,42 +92,13 @@ class FUDORUNTIME_API UFudoLowerWaterSurfaceComponent : public UActorComponent
     UPROPERTY()
     TObjectPtr<UStaticMesh> PlateMesh;
 
-    /** They stay when their surfaces go away, for the next ones. */
+    /** One for each tile of UFudoLowerWaterTextures, in the same order. */
     UPROPERTY(Transient)
     TArray<FFudoLowerWaterPlate> Plates;
 
-    /** The columns of every plate, like UFudoWater::GetSurfaceTexture. */
+    /** The surface texture that the plates have. */
     UPROPERTY()
     TObjectPtr<UTexture2D> SurfaceTexture;
 
-    /** The heights in the same columns that other surfaces draw at, like UFudoWater::GetOtherHeightsTexture. */
-    UPROPERTY()
-    TObjectPtr<UTexture2D> OtherHeightsTexture;
-
-    TMap<FIntVector, int32> PlatesBySurface;
-
-    // The pixels of all plates. Rows are added at the end, so the pixels of a plate stay where they are
-
-    TArray<FLinearColor> SurfacePixels;
-    TArray<FVector2f> OtherHeightsPixels;
-
     FDelegateHandle SteppedHandle;
-
-    /** The columns along one side of a plate in the textures. 0 until SetUp. */
-    int32 PlateColumns = 0;
-
-    /** The plates in one row of the textures. */
-    int32 PlatesPerRow = 0;
-
-    /** The rows of plates that the textures can have. */
-    int32 MaxPlateRows = 0;
-
-    /** The columns along one side of a chunk. */
-    int32 ChunkColumns = 0;
-
-    /** cm. */
-    double ColumnSize = 0.0;
-
-    /** Whether the limit of the plates was reported already, so it is not at each step. */
-    bool bHasReportedFull = false;
 };

@@ -36,7 +36,7 @@ inline constexpr int32_t LowerSurfaceOpenColumns = 3;
 
 /**
  * @struct SurfaceHeights
- * @brief The heights in a column that another surface draws the water at (m). Floor is above Ceiling if there are none.
+ * @brief A range of heights in a column (m), e.g. where a surface draws the water. Floor is above Ceiling if there are none.
  */
 struct SurfaceHeights
 {
@@ -63,5 +63,15 @@ struct LowerSurfaceColumn
 
     /** Where this surface must not be drawn. Without it, two surfaces would cover each other where they meet, e.g. at an entrance. */
     SurfaceHeights OtherHeights;
+
+    /**
+     * The heights of the places in the column that get their water from this surface, e.g. particles that float on it.
+     * They are those of the layer, and go on halfway into the ground to the layers over and under it,
+     * so a place a little above the ceiling or below the floor still belongs to it.
+     * In a wall, they are those around the level, halfway to the layers over and under it, and to the levels of other surfaces in the same wall.
+     * No place in the ground or in a layer belongs to two surfaces, except right at the height where they are divided.
+     * There are none where the surface only has the values for the columns next to it, and another surface or the top layer has the places.
+     */
+    SurfaceHeights OwnHeights;
 };
 } // namespace fudo::sim

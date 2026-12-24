@@ -71,6 +71,82 @@ FFudoWaterColumnsAround FudoWaterGetColumnsAround(float2 uv, float2 columnCounts
     return around;
 }
 
+// --- The water under the ground (bridges, tunnels, caves) ---
+// The surface texture only has the water on top of the ground. The water under it is in the textures of UFudoLowerWaterTextures:
+// 1. Read the pixels texture (FudoWaterLowerPixels) at FudoWaterGetColumn. It has up to three pixels of the other two for the column.
+// 2. Read the heights texture (FudoWaterLowerHeights) at each of them, at FudoWaterGetLowerPixel.
+// 3. FudoWaterChooseLowerPixel says which of them has the water at the height of the place, if any.
+// 4. Read the four columns around the place from the surface texture and from the lower one (FudoWaterLowerSurface),
+//    at FudoWaterGetFirstLowerPixel and one further along X, Y, or both, take each from FudoWaterChooseColumn, and blend them.
+
+/** Instead of a pixel: the water on top of the ground is the one at the place. */
+#define FUDO_WATER_TOP_PIXEL -1.0
+
+/** Instead of a pixel: the place is in a dry space under the ground. */
+#define FUDO_WATER_DRY_PIXEL -2.0
+
+/** The level in a dry space under the ground (cm). Below everything, so nothing there is in the water. */
+#define FUDO_WATER_DRY_LEVEL -1000000.0
+
+/** The column that a UV of the surface texture is in, and the pixel of that column in the surface texture and the pixels texture. */
+int2 FudoWaterGetColumn(float2 uv, float2 columnCounts)
+{
+    return int2(clamp(floor(uv * columnCounts), 0.0, columnCounts - 1.0));
+}
+
+/** Where a pixel of the lower textures is, from its number in the pixels texture. Pixel (0, 0) for a number below 0, which stands for none. */
+int2 FudoWaterGetLowerPixel(float pixel, float2 textureSize)
+{
+    const int index = int(max(pixel, 0.0));
+    const int width = int(max(textureSize.x, 1.0));
+    const int row = index / width;
+    return int2(index - row * width, row);
+}
+
+/**
+ * Which pixel of the lower textures has the water at the height of a place, or FUDO_WATER_TOP_PIXEL or FUDO_WATER_DRY_PIXEL.
+ * In the ground, a place belongs to the nearest water over or under it.
+ *
+ * @param pixels       The column of the place in the pixels texture.
+ * @param firstHeights The heights texture at the pixel in G of pixels. secondHeights is at the one in B, and thirdHeights in A.
+ * @param height       cm.
+ */
+float FudoWaterChooseLowerPixel(float4 pixels, float4 firstHeights, float4 secondHeights, float4 thirdHeights, float height)
+{
+    const bool isFirst = pixels.y >= 0.0 && height >= firstHeights.z && height <= firstHeights.w;
+    const bool isSecond = pixels.z >= 0.0 && height >= secondHeights.z && height <= secondHeights.w;
+    const bool isThird = pixels.w >= 0.0 && height >= thirdHeights.z && height <= thirdHeights.w;
+    const float other = height <= pixels.x ? FUDO_WATER_DRY_PIXEL : FUDO_WATER_TOP_PIXEL;
+    return isFirst ? pixels.y : (isSecond ? pixels.z : (isThird ? pixels.w : other));
+}
+
+/**
+ * The pixel in the lower textures of the column at FirstUV of FudoWaterGetColumnsAround. The others are one pixel further along X, Y, or both.
+ *
+ * @param pixel The result of FudoWaterChooseLowerPixel.
+ */
+int2 FudoWaterGetFirstLowerPixel(float pixel, float2 textureSize, float2 uv, float2 columnCounts)
+{
+    // The place can be in any of the four columns
+    const int2 first = int2(floor(uv * columnCounts - 0.5));
+    // Clamped for a place outside the area, which gets the column at the edge like in the surface texture
+    const int2 offset = clamp(first - FudoWaterGetColumn(uv, columnCounts), int2(-1, -1), int2(0, 0));
+    return FudoWaterGetLowerPixel(pixel, textureSize) + offset;
+}
+
+/**
+ * A column for FudoWaterBlendOnSurface: from the texture that has the water at the place.
+ *
+ * @param pixel The result of FudoWaterChooseLowerPixel.
+ * @param top   The column in the surface texture.
+ * @param lower The column in the lower surface texture.
+ */
+float4 FudoWaterChooseColumn(float pixel, float4 top, float4 lower)
+{
+    const float4 other = pixel == FUDO_WATER_DRY_PIXEL ? float4(FUDO_WATER_DRY_LEVEL, 0.0, 0.0, 0.0) : top;
+    return pixel >= 0.0 ? lower : other;
+}
+
 /**
  * The water at a place between four columns, for things on the water such as floating particles.
  * The depth and the velocity are blended from the four columns like FudoWaterSample does.
