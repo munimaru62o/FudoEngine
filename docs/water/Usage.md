@@ -115,7 +115,7 @@ if (water != nullptr && water->IsInArea(location))
 
 Where there are open spaces under the ground, for example under a bridge or in a tunnel, the height of the location chooses the water:
 it is that of the lowest space whose ceiling is above the location. So a location on a bridge is about the water there, and one under it about the water under it.
-Elsewhere the height changes nothing, except for `IsUnderwater`. Sources and drains do not use it yet.
+Elsewhere the height changes nothing, except for `IsUnderwater`. For sources and drains, see [below](#sources-and-drains).
 
 All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (see [Reading and changing the terrain](../terrain/Usage.md#reading-and-changing-the-terrain)): digging into it or building it up changes where the water flows.
 
@@ -148,8 +148,12 @@ void AMySpring::BeginPlay()
 }
 ```
 
-- The columns of a box are the ones whose centers are inside it, seen from above. Its height is not used.
+- The columns of a box are the ones whose centers are inside it, seen from above.
   Every column must be inside the area, and at least one must be inside the box.
+- The height of a box is only used where there are open spaces under the ground, for example under a bridge or in a tunnel:
+  - A source adds to one space in each column: the lowest one whose ceiling is above the **middle** of its box.
+  - A drain empties **every** space from the bottom to the top of its box. To drain a river and not the bridge over it, or the other way around, keep the box on one side of the ceiling.
+  - The spaces are chosen again at every step, so sources and drains follow the ground as it is dug.
 - Where a drain overlaps a source, the drain wins.
 - To remove one early, keep the Id that `AddSource` or `AddDrain` returns and call `RemoveSource` or `RemoveDrain`.
   An owner that is destroyed is noticed after the next frame that advances the world, so its source or drain works for one more frame at most. A component removes its own right away.
@@ -246,7 +250,6 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
 | Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Not supported yet. The debug views show it (console: `Fudo.Debug.ShowWater 1`). |
-| A source or a drain does nothing to the water under a bridge or in a tunnel | They only change the water on top of the highest solid cell | Not supported yet. `EnqueueAdd` can add water there. |
 | Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
 | Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |
 | Floating bodies fall through the floor | The floor exists only as Fudo terrain | Give the level real collision. Fudo terrain is not a physics collider. |

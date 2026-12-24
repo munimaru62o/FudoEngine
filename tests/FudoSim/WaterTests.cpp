@@ -686,6 +686,14 @@ TEST_CASE("Enqueue rejects a source or a drain with a broken box or volume", "[s
     CHECK(water.Enqueue(SetWaterSourceCommand{ 1, thinMin, thinMax, 1.0f }).GetError().Code == ErrorCode::InvalidArgument);
     CHECK(water.Enqueue(SetWaterDrainCommand{ 1, thinMin, thinMax }).GetError().Code == ErrorCode::InvalidArgument);
 
+    // The bottom above the top
+    const WorldPos highMin{ 0.0, 0.0, 1.0 };
+    const WorldPos lowMax{ 1.0, 1.0, 0.0 };
+    CHECK(water.Enqueue(SetWaterSourceCommand{ 1, highMin, lowMax, 1.0f }).GetError().Code == ErrorCode::InvalidArgument);
+    CHECK(water.Enqueue(SetWaterDrainCommand{ 1, highMin, lowMax }).GetError().Code == ErrorCode::InvalidArgument);
+    const WorldPos nanMin{ 0.0, 0.0, std::numeric_limits<double>::quiet_NaN() };
+    CHECK(water.Enqueue(SetWaterDrainCommand{ 1, nanMin, lowMax }).GetError().Code == ErrorCode::InvalidArgument);
+
     const float volume = GENERATE(0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());
     CAPTURE(volume);
     CHECK(water.Enqueue(MakeSource(water, 1, inside, inside, volume)).GetError().Code == ErrorCode::InvalidArgument);

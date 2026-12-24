@@ -250,6 +250,10 @@ class LowerLayers
      */
     [[nodiscard]] LayerId FindLayer(int32_t chunk, int32_t column, double height) const;
 
+    /** Calls fn(id) for the layers of a column from the one that bottom belongs to up to the one that top belongs to (see FindLayer). */
+    template <class Fn>
+    void ForEachLayerBetween(int32_t chunk, int32_t column, double bottom, double top, Fn&& fn) const;
+
     /**
      * The layer of a column next to a layer that its water goes on in, to read the water across columns.
      * Like FindLayer, but only among the layers that are open to from at some height.
@@ -298,6 +302,22 @@ class LowerLayers
   private:
     std::vector<ChunkLayers> Chunks;
 };
+
+template <class Fn>
+void LowerLayers::ForEachLayerBetween(int32_t chunk, int32_t column, double bottom, double top, Fn&& fn) const
+{
+    const LayerId lowest = FindLayer(chunk, column, bottom);
+    const LayerId highest = FindLayer(chunk, column, top);
+    bool isBetween = false;
+    ForEachLayerUpward(GetLayerRange(GetChunk(chunk), column), [&](int32_t layer) {
+        isBetween = isBetween || layer == lowest.Layer;
+        if (isBetween)
+        {
+            fn(LayerId{ chunk, column, layer });
+        }
+        isBetween = isBetween && layer != highest.Layer;
+    });
+}
 
 template <class Fn>
 void LowerLayers::ForEachSide(const WaterGrids& grids, int32_t chunk, Fn&& fn) const

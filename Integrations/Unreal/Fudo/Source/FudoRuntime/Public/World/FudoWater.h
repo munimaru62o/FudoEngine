@@ -49,7 +49,7 @@ struct FUDORUNTIME_API FFudoWaterSurface
  * Water also flows under bridges and through tunnels of the terrain. Where there are such open spaces under the ground,
  * the height of a location chooses the water: that of the lowest space whose ceiling is above the location.
  * So a location on a bridge is about the water there, and one under it about the water under it.
- * Sources, drains and the surface texture are only about the water on top of the highest ground.
+ * Sources and drains choose it with the heights of their boxes. The surface texture is only about the water on top of the highest ground.
  *
  * Usage:
  * @code
@@ -86,7 +86,9 @@ class FUDORUNTIME_API UFudoWater : public UObject
 
     /**
      * Places a source that adds water at every step from the next one, e.g. a spring at the head of a river.
-     * The water is spread evenly over the columns whose centers are inside Box (cm), seen from above (its height is not used).
+     * The water is spread evenly over the columns whose centers are inside Box (cm), seen from above.
+     * Where there are open spaces under the ground, e.g. under a bridge, the height of the middle of Box chooses the one it goes to,
+     * again at every step, so it follows the ground as it is dug. Elsewhere it goes on top of the ground, whatever the height is.
      * It stays until RemoveSource is called with its Id, or until Owner is destroyed (checked after each frame that advanced the world),
      * so an actor that places it in BeginPlay does not have to remove it.
      *
@@ -103,7 +105,9 @@ class FUDORUNTIME_API UFudoWater : public UObject
 
     /**
      * Places a drain that removes all the water on its columns at every step from the next one, e.g. at the foot of a river.
-     * Where it overlaps a source, the drain wins. Box, Owner and the return value are the same as for AddSource.
+     * Where there are open spaces under the ground, it drains every one from the bottom to the top of Box, again at every step,
+     * and the top of the ground only if Box reaches above the ceiling of the highest space. Elsewhere the height of Box is not used.
+     * Where it overlaps a source, the drain wins. The columns, Owner and the return value are the same as for AddSource.
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
     int32 AddDrain(UObject* Owner, const FBox& Box);

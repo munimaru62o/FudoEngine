@@ -193,9 +193,19 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
     return core::MakeSuccess();
 }
 
+core::Result<core::ColumnBox> Water::FindPlacementColumns(const core::WorldPos& min, const core::WorldPos& max) const
+{
+    // Written so that NaN fails too
+    if (!(min.Z <= max.Z))
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the bottom of the box must not be above its top");
+    }
+    return GetTopGrids().Depths.FindCellsInWorldBox(min, max);
+}
+
 core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = GetTopGrids().Depths.FindCellsInWorldBox(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = FindPlacementColumns(command.Min, command.Max);
     if (columns.HasError())
     {
         return core::Unexpected{ columns.GetError() };
@@ -213,7 +223,7 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
 
 core::ValidationResult Water::ValidateCommand(const SetWaterDrainCommand& command) const
 {
-    const core::Result<core::ColumnBox> columns = GetTopGrids().Depths.FindCellsInWorldBox(command.Min, command.Max);
+    const core::Result<core::ColumnBox> columns = FindPlacementColumns(command.Min, command.Max);
     return columns.HasError() ? core::ValidationResult{ core::Unexpected{ columns.GetError() } } : core::MakeSuccess();
 }
 
@@ -269,7 +279,8 @@ void Water::ApplyCommands()
         {
             const core::ColumnBox columns = *core::WorldBoxToCells(Desc.Space, command.Min, command.Max);
             const double stepDepth = command.VolumePerSecond * Desc.StepSeconds / (static_cast<double>(core::GetColumnCount(columns)) * cellArea);
-            SourcesById.insert_or_assign(command.Id, PlacedSource{ columns, static_cast<float>(stepDepth) });
+            const double height = (command.Min.Z + command.Max.Z) / 2.0;
+            SourcesById.insert_or_assign(command.Id, PlacedSource{ columns, height, static_cast<float>(stepDepth) });
         }
         else if constexpr (std::same_as<T, RemoveWaterSourceCommand>)
         {
@@ -277,7 +288,8 @@ void Water::ApplyCommands()
         }
         else if constexpr (std::same_as<T, SetWaterDrainCommand>)
         {
-            DrainsById.insert_or_assign(command.Id, PlacedDrain{ *core::WorldBoxToCells(Desc.Space, command.Min, command.Max) });
+            const core::ColumnBox columns = *core::WorldBoxToCells(Desc.Space, command.Min, command.Max);
+            DrainsById.insert_or_assign(command.Id, PlacedDrain{ columns, command.Min.Z, command.Max.Z });
         }
         else
         {
@@ -290,20 +302,29 @@ void Water::ApplyCommands()
 
 void Water::ApplySourcesAndDrains()
 {
-    // Enqueue checked that every column of each box is in a chunk
-    const auto getDepth = [this](const core::ColumnCoord& column) -> float& {
-        float* depth = Top->GetGrids().Depths.TryGet(column);
-        FUDO_ASSERT_MSG(depth != nullptr, "the water chunk must exist");
-        return *depth;
+    water::WaterGrids& grids = Top->GetGrids();
+    // The layers are found at every step, since the ground can have changed
+    const water::LowerLayers& layers = Lower->GetLayers();
+    // Calls fn(chunk index, column index) for each column of a box. Enqueue checked that all of them are in a chunk
+    const auto forEachColumn = [&](const core::ColumnBox& columns, const auto& fn) {
+        core::ForEachColumnInBox(columns, [&](const core::ColumnCoord& column) {
+            const std::optional<int32_t> chunk = grids.Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
+            FUDO_ASSERT_MSG(chunk.has_value(), "the water chunk must exist");
+            fn(*chunk, core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, column)));
+        });
     };
     for (const auto& entry : SourcesById)
     {
         const PlacedSource& source = entry.second;
-        core::ForEachColumnInBox(source.Columns, [&](const core::ColumnCoord& column) { getDepth(column) += source.StepDepth; });
+        forEachColumn(source.Columns,
+            [&](int32_t chunk, int32_t column) { Lower->GetDepth(grids, layers.FindLayer(chunk, column, source.Height)) += source.StepDepth; });
     }
     for (const auto& entry : DrainsById)
     {
-        core::ForEachColumnInBox(entry.second.Columns, [&](const core::ColumnCoord& column) { getDepth(column) = 0.0f; });
+        const PlacedDrain& drain = entry.second;
+        forEachColumn(drain.Columns, [&](int32_t chunk, int32_t column) {
+            layers.ForEachLayerBetween(chunk, column, drain.Bottom, drain.Top, [&](const water::LayerId& id) { Lower->GetDepth(grids, id) = 0.0f; });
+        });
     }
 }
 
