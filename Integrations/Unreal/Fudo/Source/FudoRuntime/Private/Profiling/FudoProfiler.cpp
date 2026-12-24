@@ -30,7 +30,7 @@ thread_local TArray<FOpenScope, TInlineAllocator<16>> OpenScopes;
     #if STATS
 /**
  * The stat of a part, made the first time the part begins.
- * The names are string literals of the core, so their addresses are the keys.
+ * The names are string literals, so their addresses are the keys.
  */
 TStatId FindStatId(const char* name)
 {

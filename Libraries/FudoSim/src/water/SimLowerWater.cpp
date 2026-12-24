@@ -6,11 +6,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
 
+#include "ChunkActivity.h"
 #include "LowerLayers.h"
 #include "LowerWaterHandover.h"
 #include "TopWater.h"
@@ -49,15 +49,19 @@ void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
     UpdateActiveChunks(grids);
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
-        for (Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+        // Otherwise their flows in the grids are 0, and stay so
+        if (grids.GetActivity(i).HasFlows)
         {
-            // The grids were updated as if it were a whole pipe
-            const float excess = GetPipeLevelDifference(grids, pipe) * (1.0f - pipe.Weight) * settings.FlowPerLevel;
-            float& flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
-            flow -= excess;
-            pipe.Flow = flow;
+            for (Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+            {
+                // The grids were updated as if it were a whole pipe
+                const float excess = GetPipeLevelDifference(grids, pipe) * (1.0f - pipe.Weight) * settings.FlowPerLevel;
+                float& flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
+                flow -= excess;
+                pipe.Flow = flow;
+            }
         }
-        if (!Layers.GetChunk(i).HasActivePipes)
+        if (!Layers.GetActivity(i).HasFlows)
         {
             continue;
         }
@@ -76,12 +80,15 @@ void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
     };
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
-        for (const Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+        if (grids.GetActivity(i).HasFlows)
         {
-            // The friction in the grids was for a whole pipe, so it is calculated again from the flow before it
-            GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) = applyTo(pipe);
+            for (const Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+            {
+                // The friction in the grids was for a whole pipe, so it is calculated again from the flow before it
+                GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) = applyTo(pipe);
+            }
         }
-        if (!Layers.GetChunk(i).HasActivePipes)
+        if (!Layers.GetActivity(i).HasFlows)
         {
             continue;
         }
@@ -97,7 +104,7 @@ void LowerWater::UpdateOutflowScales(WaterGrids& grids, const FlowSettings& sett
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
-        if (!layers.HasActiveLayers)
+        if (!Layers.GetActivity(i).HasFlowsAround)
         {
             continue;
         }
@@ -126,7 +133,7 @@ void LowerWater::LimitFlows(const WaterGrids& grids)
 {
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
-        if (!Layers.GetChunk(i).HasActivePipes)
+        if (!Layers.GetActivity(i).HasFlows)
         {
             continue;
         }
@@ -142,7 +149,7 @@ void LowerWater::MoveWater(WaterGrids& grids, const FlowSettings& settings)
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
-        if (!layers.HasActiveLayers)
+        if (!Layers.GetActivity(i).HasFlowsAround)
         {
             continue;
         }
@@ -194,27 +201,17 @@ void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
             || std::ranges::any_of(layers.JoinedColumns, [&](int32_t column) { return topDepths[static_cast<std::size_t>(column)] > 0.0f; });
     };
 
-    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
-    {
-        Layers.GetChunk(i).IsWet = isWet(i);
-    }
-    const auto isWetAt = [this](const std::optional<int32_t>& chunk) { return chunk.has_value() && Layers.GetChunk(*chunk).IsWet; };
+    UpdateActivities(Layers.GetActivities(), isWet, [this](int32_t chunk) { return Layers.GetChunk(chunk).Neighbors; });
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
-        const bool hadActivePipes = std::exchange(layers.HasActivePipes, layers.IsWet || std::ranges::any_of(layers.Nexts, isWetAt));
-        if (hadActivePipes && !layers.HasActivePipes)
+        const ChunkActivity& activity = Layers.GetActivity(i);
+        if (activity.HadFlows && !activity.HasFlows)
         {
             std::ranges::fill(layers.Pipes | std::views::transform(&Pipe::Flow), 0.0f);
         }
-    }
-    const auto hasActivePipesAt = [this](const std::optional<int32_t>& chunk) { return chunk.has_value() && Layers.GetChunk(*chunk).HasActivePipes; };
-    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
-    {
-        ChunkLayers& layers = Layers.GetChunk(i);
-        const bool hadActiveLayers =
-            std::exchange(layers.HasActiveLayers, layers.HasActivePipes || std::ranges::any_of(layers.Befores, hasActivePipesAt));
-        if (hadActiveLayers && !layers.HasActiveLayers)
+        // They are read even then: water can come over the ground into a joined top layer during the step
+        if (activity.HadFlowsAround && !activity.HasFlowsAround)
         {
             std::ranges::fill(layers.Flows, ColumnFlows{});
             std::ranges::fill(layers.TopFlows, ColumnFlows{});

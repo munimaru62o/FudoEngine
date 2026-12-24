@@ -18,6 +18,6 @@
  */
 namespace FudoProfiler
 {
-/** The profiler for fudo::world::WorldDesc. Its functions are thread-safe, and it needs no context. */
+/** The profiler for fudo::world::WorldDesc, and for the parts that the plugin does after the steps. Its functions are thread-safe, and it needs no context. */
 fudo::core::Profiler Get();
 } // namespace FudoProfiler

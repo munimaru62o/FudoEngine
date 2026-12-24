@@ -111,7 +111,7 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
     /** Writes the pixels into the textures. Makes larger ones first if there are more tiles than fit. */
     void WriteTextures();
 
-    /** Writes the pixels texture, if it was created. */
+    /** Writes the pixels texture, if it was created. Needed only after a surface got or lost its tile or a place, or the ground changed. */
     void WritePixelsTexture();
 
     /** Finds the highest ceiling under the ground in each column. */
@@ -165,6 +165,9 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
 
     int32 ChunkColumns = 0;
     double ColumnSize = 0.0;
+
+    /** Whether the pixels texture has to be written again, since a surface got or lost its tile or a place in it. */
+    bool HavePlacesChanged = false;
 
     /** Whether the limit of the tiles was reported already, so it is not at each step. */
     bool HasReportedFull = false;

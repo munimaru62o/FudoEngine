@@ -20,6 +20,7 @@ It lists each part with how long it took in the frame and how many times it ran.
 A frame can run several steps of the world (up to `MaxStepsPerFrame` in the project settings), and their times add up.
 The wind may advance only on some steps (see `WorldDesc::StepSeconds`), so `Fudo Wind Step` and the parts in it can come and go.
 `Fudo Wind Obstacles` runs at every step.
+`Fudo Water Textures` is not a part of a step: after the steps of a frame, the plugin writes the water that changed into the textures that show it.
 
 ### Unreal Insights
 

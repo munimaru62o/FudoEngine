@@ -87,7 +87,7 @@ Gravity is the gravity of the level (World Settings, or Project Settings > Physi
 | Bottom of the box | The ground where the terrain has nothing solid above it. Terrain below it is not seen by the water. |
 | Top of the box | Not used. |
 
-Every column of the area is calculated at each step, whether it has water or not, so make the area only as large as needed.
+Dry parts of the area cost little time, but they take up memory, so make the area only as large as needed.
 
 ## Reading and changing the water
 

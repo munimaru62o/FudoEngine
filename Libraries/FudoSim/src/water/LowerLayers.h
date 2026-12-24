@@ -4,7 +4,6 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +12,7 @@
 #include <span>
 #include <vector>
 
+#include "ChunkActivity.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
 #include "fudo/core/base/Result.h"
@@ -127,25 +127,8 @@ struct ChunkLayers
     /** Like Flows for the top layer of each column, 0 where it is not joined. Without the flows in the grids. Empty if none is joined. */
     std::vector<ColumnFlows> TopFlows;
 
-    /** The chunks before this one along each axis, as in ChunkNeighbors. Their pipes can end here. */
-    std::array<std::optional<int32_t>, core::ColumnCoord::AxisCount> Befores;
-    /** The chunks after this one along each axis. The pipes of this chunk can end there. */
-    std::array<std::optional<int32_t>, core::ColumnCoord::AxisCount> Nexts;
-
-    // What a step has to calculate. See LowerWater::UpdateActiveChunks.
-
-    /** Whether there is water in a lower layer, or in a top layer that is joined to one. Only used to update the two below. */
-    bool IsWet = true;
-
-    /** Whether the flows in Pipes can be other than 0. If not, they are all 0. True after the pipes changed, since they can get flows then. */
-    bool HasActivePipes = true;
-
-    /**
-     * Whether the pipes of this chunk or of one before it are active. If not, Flows and TopFlows are all 0.
-     * TopFlows is read even then: water can come over the ground into a joined top layer during the step.
-     * True after the pipes changed, like HasActivePipes.
-     */
-    bool HasActiveLayers = true;
+    /** The pipes of the chunks before this one can end here, and those of this chunk can end in the ones after it. */
+    core::ChunkNeighbors<core::ColumnCoord::AxisCount> Neighbors;
 };
 
 /** The lower layers of a chunk without water, and without pipes yet. The layers must have passed LowerLayers::Validate. */
@@ -211,6 +194,13 @@ class LowerLayers
     [[nodiscard]] int32_t GetChunkCount() const { return static_cast<int32_t>(Chunks.size()); }
     [[nodiscard]] ChunkLayers& GetChunk(int32_t chunk) { return Chunks[static_cast<std::size_t>(chunk)]; }
     [[nodiscard]] const ChunkLayers& GetChunk(int32_t chunk) const { return Chunks[static_cast<std::size_t>(chunk)]; }
+
+    /**
+     * What a step has to calculate in each chunk, for Pipes and the layers they join.
+     * IsWet means water in a lower layer, or in a top layer that is joined to one. Without flows around, Flows and TopFlows are all 0.
+     */
+    [[nodiscard]] std::span<ChunkActivity> GetActivities() { return Activities; }
+    [[nodiscard]] const ChunkActivity& GetActivity(int32_t chunk) const { return Activities[static_cast<std::size_t>(chunk)]; }
 
     /** Adds the layers of the chunk that was created last in the grids. UpdatePipes and UpdatePipeEnds have to be called after it. */
     void AddChunk(const WaterGrids& grids, ChunkLayers layers);
@@ -278,7 +268,7 @@ class LowerLayers
     /** Makes the pipes on all sides of the columns of a chunk again, without flow. */
     void UpdatePipes(const WaterGrids& grids, int32_t chunk);
 
-    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. They become active. */
+    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. Their ChunkActivity starts again. */
     void UpdatePipeEnds(const WaterGrids& grids, int32_t chunk);
 
     /**
@@ -301,6 +291,9 @@ class LowerLayers
 
   private:
     std::vector<ChunkLayers> Chunks;
+
+    /** One for each chunk. */
+    std::vector<ChunkActivity> Activities;
 };
 
 template <class Fn>
@@ -357,7 +350,7 @@ void LowerLayers::ForEachPipeEnd(int32_t chunk, Fn&& fn) const
             fn(pipe, pipe.To, false);
         }
     }
-    for (const std::optional<int32_t>& before : layers.Befores)
+    for (const std::optional<int32_t>& before : layers.Neighbors.Befores)
     {
         if (!before.has_value())
         {

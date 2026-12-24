@@ -456,6 +456,37 @@ TEST_CASE("Water that comes back to a dry tunnel exit has no velocity left from 
     CHECK(exit.Velocity.Y == expected.Velocity.Y);
 }
 
+TEST_CASE("Water in a tunnel that was dug open and drained has no velocity left from the water that ran in it", "[sim][water][layers]")
+{
+    // Small chunks, so the top layer over the tunnel is left out of the step until it is dug open
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    const Scene tunnel = [](const ColumnCoord& column) { return column.Y == 1 ? Column{ 20.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 20.0f, {} }; };
+    const Scene ditch = [](const ColumnCoord& column) { return Column{ column.Y == 1 ? 0.0f : 20.0f, {} }; };
+    const auto run = [&](bool hasTunnelWater) {
+        Water water = MakeArea(desc, tunnel);
+        if (hasTunnelWater)
+        {
+            Add(water, ColumnCoord{ AreaFirst, 1 }, 0.0, 20.0f);
+        }
+        RunSteps(water, 30); // Still flowing
+        ChangeGround(water, ditch);
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, 0.0 }, WorldPos{ 8.0, 8.0, 0.0 } }).IsSuccess());
+        water.Step();
+        REQUIRE(GetTotalDepth(water) == 0.0);
+
+        REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 0 }).IsSuccess());
+        Add(water, ColumnCoord{ 0, 1 }, 0.0, 10.0f);
+        water.Step();
+        return GetLayers(water, ColumnCoord{ 0, 1 })[0];
+    };
+    const WaterLayer expected = run(false);
+    const WaterLayer layer = run(true);
+    CHECK(layer.Depth == expected.Depth);
+    CHECK(layer.Velocity.X == expected.Velocity.X);
+    CHECK(layer.Velocity.Y == expected.Velocity.Y);
+}
+
 TEST_CASE("Water in many joined layers stays calm up to the longest step that is allowed", "[sim][water][layers]")
 {
     // Every other column is open, and the ones between have floors at every 2 m, so each open layer has 4 pipes on each side.
@@ -1721,6 +1752,80 @@ TEST_CASE("The surface in a cave under an entrance goes on into its walls", "[si
         CHECK(surface->Get(wall).Level == level);
         CHECK_FALSE(IsDrawnByOther(surface->Get(wall), level));
     }
+}
+
+TEST_CASE("Only the chunks with a new revision have changed", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(0, 1, 2);
+    CAPTURE(desc.Space.ChunkShift);
+    const Scene scene = GENERATE(Scene(RandomLayers), Scene(Tunnel), Scene(Bridge));
+    Water water = MakeArea(desc, scene);
+    /** Everything that can be read from a chunk. */
+    const auto readChunk = [&water](int32_t chunk) {
+        std::vector<float> values;
+        for (const float height : water.GetGroundHeightView(chunk).GetData())
+        {
+            values.push_back(height);
+        }
+        for (int32_t i = 0; i < GetCellsPerChunk(water.GetSpace()); ++i)
+        {
+            const ColumnCoord column = ChunkToCell(water.GetSpace(), water.GetDepthView(chunk).GetCoord()) + IndexToLocal(water.GetSpace(), i);
+            water.ForEachLayer(column, [&values](const WaterLayer& layer) {
+                values.insert(values.end(), { layer.Floor, layer.Ceiling, layer.Depth, layer.Velocity.X, layer.Velocity.Y });
+            });
+        }
+        return values;
+    };
+    std::vector<std::vector<float>> lastValues;
+    for (int32_t chunk = 0; chunk < water.GetChunkCount(); ++chunk)
+    {
+        lastValues.push_back(readChunk(chunk));
+    }
+
+    uint64_t lastSeen = water.GetRevision();
+    int32_t unchangedCount = 0;
+    const auto check = [&] {
+        for (int32_t chunk = 0; chunk < water.GetChunkCount(); ++chunk)
+        {
+            std::vector<float> values = readChunk(chunk);
+            if (water.GetChunkRevision(chunk) <= lastSeen)
+            {
+                CAPTURE(chunk);
+                CHECK(std::ranges::equal(values, lastValues[static_cast<std::size_t>(chunk)]));
+                ++unchangedCount;
+            }
+            lastValues[static_cast<std::size_t>(chunk)] = std::move(values);
+        }
+        lastSeen = water.GetRevision();
+    };
+    // Water comes, runs, is dug out and drained away, and comes again
+    for (int32_t round = 0; round < 2; ++round)
+    {
+        CAPTURE(round);
+        Add(water, ColumnCoord{ -7, 1 }, 0.0, 10.0f);
+        for (int32_t i = 0; i < 40; ++i)
+        {
+            water.Step();
+            check();
+        }
+        ChangeGround(water, round == 0 ? Scene(Tunnel) : Scene(Bridge));
+        check();
+        // One chunk only, so what it does to the others is seen
+        const ColumnChunkCoord dug = CellToChunk(desc.Space, ColumnCoord{ 0, 1 });
+        const ChunkGround ground = GetGround(desc.Space, dug, scene);
+        REQUIRE(water.SetGroundHeights(dug, ground.GroundHeights, ground.LowerLayers).IsSuccess());
+        check();
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, -100.0 }, WorldPos{ 8.0, 8.0, 100.0 } }).IsSuccess());
+        for (int32_t i = 0; i < 3; ++i)
+        {
+            water.Step();
+            check();
+        }
+        REQUIRE(GetTotalDepth(water) == 0.0);
+        REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 0 }).IsSuccess());
+    }
+    CHECK(unchangedCount > 0);
 }
 
 TEST_CASE("The ground revision goes up when the ground is set", "[sim][water][surface]")

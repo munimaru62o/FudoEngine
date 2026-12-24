@@ -18,7 +18,8 @@ stat Fudo
 フレーム内での各パートの所要時間と実行回数が一覧表示されます。  
 1 フレーム中にワールドのステップが複数回実行されることがあり（プロジェクト設定の `MaxStepsPerFrame` まで）、それらの時間は合算されます。  
 風は一部のステップでのみ進む場合があるため（`WorldDesc::StepSeconds` を参照）、`Fudo Wind Step` とその内部パートは表示されたり消えたりすることがあります。  
-`Fudo Wind Obstacles` は毎ステップ実行されます。
+`Fudo Wind Obstacles` は毎ステップ実行されます。  
+`Fudo Water Textures` はステップの一部ではありません。フレーム内のステップがすべて終わった後に、プラグインが変化した水を表示用のテクスチャへ書き込む処理です。
 
 ### Unreal Insights
 
