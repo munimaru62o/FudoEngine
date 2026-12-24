@@ -13,6 +13,7 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterLayer.h"
 #include "fudo/terrain/Terrain.h"
 #include "fudo/world/World.h"
 
@@ -20,12 +21,16 @@ namespace fudo::world::rules
 {
 /**
  * @class WaterGroundUpdater
- * @brief The coupling rule that gives the shape of the terrain to the water, as the height of the ground in each column.
+ * @brief The coupling rule that gives the shape of the terrain to the water: the height of the ground in each column,
+ * and the open spaces under it that water can flow through (e.g. under a bridge, in a tunnel).
  *
- * The terrain finds the ground (Terrain::FindGroundHeight). This class decides where it has to be found again,
- * and turns it into the ground of the water columns. WaterAreaDesc::FloorHeight is the ground where the terrain has none above that height.
- * If the water is coarser than the terrain, a water column contains several columns of cells, and the highest of them counts.
- * So water never leaks through a wall thinner than a water column, but a ditch narrower than one may carry no water.
+ * The terrain finds the open spaces (Terrain::ForEachGap). This class decides where they have to be found again,
+ * and turns them into the ground and the lower layers of the water columns.
+ * - The highest space is open to the sky, and its floor is the ground. Each space under it is a lower layer,
+ *   also one that is closed on all sides: finding out which ones water can reach would have to be done again at every edit.
+ * - Nothing is below WaterAreaDesc::FloorHeight. It is the ground where the terrain has none above it, and the floor of a space that reaches below it.
+ * - If the water is coarser than the terrain, a water column contains several columns of cells, and a height is closed where any of them is solid.
+ *   So water never leaks through a wall thinner than a water column, but a ditch or a tunnel narrower than one may carry no water.
  *
  * It keeps no pointers to the modules. The world gives them to each Update.
  */
@@ -60,7 +65,7 @@ class WaterGroundUpdater
 
   public:
     /**
-     * Gives the water the new ground heights of its chunks over the terrain that changed since the last call.
+     * Gives the water the new ground and lower layers of its chunks over the terrain that changed since the last call.
      * The modules must be the same ones at every call.
      */
     void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Water& water);
@@ -75,9 +80,8 @@ class WaterGroundUpdater
     /** Notes a water chunk whose ground has to be calculated again, once per chunk. */
     void NoteWaterChunk(const core::ColumnChunkCoord& chunk);
 
-    /** Fills GroundHeights with the heights of a water chunk. */
-    void CalculateGroundHeights(
-        const core::ColumnChunkCoord& waterChunk, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials);
+    /** Fills GroundHeights and LowerLayers with those of a water chunk. */
+    void CalculateGround(const core::ColumnChunkCoord& waterChunk, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials);
 
   private:
     core::GridSpace TerrainSpace;
@@ -97,5 +101,8 @@ class WaterGroundUpdater
 
     /** The ground heights of one water chunk, in the order of LocalToIndex. */
     std::vector<float> GroundHeights;
+
+    /** The lower layers of the same chunk, in the order that Water::SetGroundHeights takes them. */
+    std::vector<sim::LowerWaterLayer> LowerLayers;
 };
 } // namespace fudo::world::rules

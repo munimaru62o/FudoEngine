@@ -55,9 +55,9 @@ void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const cor
 
     for (const core::ColumnChunkCoord& chunk : ChangedWaterChunks)
     {
-        CalculateGroundHeights(chunk, terrainModule, materials);
-        const core::ValidationResult set = water.SetGroundHeights(chunk, GroundHeights);
-        FUDO_ASSERT_MSG(set.IsSuccess(), "every chunk of the area must exist, and the heights are within the limit");
+        CalculateGround(chunk, terrainModule, materials);
+        const core::ValidationResult set = water.SetGroundHeights(chunk, GroundHeights, LowerLayers);
+        FUDO_ASSERT_MSG(set.IsSuccess(), "every chunk of the area must exist, and the heights and layers are in order and within the limit");
     }
 }
 
@@ -95,21 +95,38 @@ void WaterGroundUpdater::NoteWaterChunk(const core::ColumnChunkCoord& chunk)
     }
 }
 
-void WaterGroundUpdater::CalculateGroundHeights(
+void WaterGroundUpdater::CalculateGround(
     const core::ColumnChunkCoord& waterChunk, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials)
 {
+    // The terrain can be higher than the water accepts
+    const auto toWaterHeight = [this](double height) {
+        return static_cast<float>(std::clamp(height, static_cast<double>(Area.FloorHeight), static_cast<double>(sim::MaxGroundHeight)));
+    };
+
+    LowerLayers.clear();
     const core::ColumnCoord firstColumn = core::ChunkToCell(WaterSpace, waterChunk);
     for (std::size_t i = 0; i < GroundHeights.size(); ++i)
     {
         const core::ColumnCoord column = firstColumn + core::IndexToLocal(WaterSpace, static_cast<int32_t>(i));
         // Create checked that the cells of the area fit in int32_t
         const core::ColumnBox cells = core::GetCellsInColumn(WaterSpace, column, TerrainSpace);
-        double highest = static_cast<double>(Area.FloorHeight);
-        core::ForEachColumnInBox(cells, [&](const core::ColumnCoord& cellColumn) {
-            highest = std::max(highest, terrainModule.FindGroundHeight(cellColumn, materials).value_or(highest));
+        GroundHeights[i] = Area.FloorHeight;
+        bool isHighest = true;
+        terrainModule.ForEachGap(cells, materials, [&](const terrain::TerrainGap& gap) {
+            const float floor = toWaterHeight(gap.Floor);
+            if (isHighest)
+            {
+                GroundHeights[i] = floor;
+                isHighest = false;
+                return;
+            }
+            // No height is left of a gap that is completely below the floor of the area or above the limit
+            const float ceiling = toWaterHeight(gap.Ceiling);
+            if (floor < ceiling)
+            {
+                LowerLayers.push_back(sim::LowerWaterLayer{ static_cast<int32_t>(i), floor, ceiling });
+            }
         });
-        // The terrain can be higher than the water accepts
-        GroundHeights[i] = static_cast<float>(std::min(highest, static_cast<double>(sim::MaxGroundHeight)));
     }
 }
 } // namespace fudo::world::rules

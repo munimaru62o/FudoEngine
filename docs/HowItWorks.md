@@ -89,7 +89,7 @@ Because the origin is the same, a cell of one field can always find the cells of
 | Field | Grid | Each cell holds |
 |---|---|---|
 | Terrain | 3D cells | A material, and how much of the cell it fills from its bottom. Chunks are created only where something is placed |
-| Water | 2D columns, seen from above | The ground height, the depth, and the flows to the next columns |
+| Water | 2D columns, seen from above | The ground height, the depth, and the flows to the next columns. Also for each open space under the ground, e.g. under a bridge |
 | Wind | 3D cells | The velocities on its faces, and how much of it the terrain fills and how open its faces are |
 
 - The size of the cells and of the chunks are settings, and they are powers of two, so a position finds its cell and chunk with simple arithmetic.
@@ -109,7 +109,7 @@ flowchart LR
 ```
 
 1. **The edits** that were queued since the last step are applied to the terrain.
-2. **The coupling rules** pass what changed in the terrain to the water (the height of the ground) and to the wind (what blocks it). See [Coupling rules](#coupling-rules).
+2. **The coupling rules** pass what changed in the terrain to the water (the height of the ground and the open spaces under it) and to the wind (what blocks it). See [Coupling rules](#coupling-rules).
 3. **The water** flows for one step.
 4. **The wind** advances, but only once every few steps (`WindStepSeconds`), as it costs far more than the water. The obstacles are updated at every step anyway,
    so the wind sees the latest terrain when it advances.
@@ -145,11 +145,11 @@ The modules do not read each other. The connections are **coupling rules** in Fu
 
 | Rule | From | To |
 |---|---|---|
-| `WaterGroundUpdater` | The terrain | The ground height of each water column: the top of the solid terrain under it |
+| `WaterGroundUpdater` | The terrain | The ground height of each water column (the top of the solid terrain under it), and the open spaces under the ground |
 | `WindObstacleUpdater` | The terrain | How much of each wind cell is solid, and how open each of its faces is |
 
 - A rule asks the module that owns the answer, and hands the result to the other module.
-  For example, the ground height comes from the terrain, which knows its own cells. The water only knows the ground height of each column.
+  For example, the ground height comes from the terrain, which knows its own cells. The water only knows the ground height of each column and the spaces under it.
 - A rule updates only what is over the terrain chunks that changed (see [Edits and reads](#edits-and-reads)).
 - The world creates a rule only when it has both of its modules. A world can have any of the modules: a world without terrain has water on a flat floor,
   and a world without water has no ground rule.

@@ -45,6 +45,8 @@ struct FUDORUNTIME_API FFudoWaterSurface
  *
  * Get it with UFudoWorldSubsystem::GetWater. A level has water only if an AFudoWaterArea is placed in it.
  * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
+ * Water also flows under bridges and through tunnels of the terrain, but except for EnqueueAdd,
+ * every function here is only about the water on top of the highest ground.
  *
  * Usage:
  * @code
@@ -71,7 +73,8 @@ class FUDORUNTIME_API UFudoWater : public UObject
   public:
     /**
      * Queues water to add at a location (cm). It is applied at the next step.
-     * The height of the location is not used: the water goes on top of the ground there.
+     * The height of the location is only used where there are open spaces under the ground, e.g. under a bridge or in a tunnel:
+     * the water goes to the lowest space whose ceiling is above the location. Elsewhere it goes on top of the ground.
      * Returns false and logs why if the location is outside the area of the water, CubicMeters is not more than 0 or far too large,
      * or the game world has ended (nothing is queued then).
      */
