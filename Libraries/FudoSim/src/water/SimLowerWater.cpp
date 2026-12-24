@@ -33,15 +33,37 @@ void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
 {
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
-        for (const Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+        for (Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
         {
             // The grids were updated as if it were a whole pipe
             const float excess = GetPipeLevelDifference(grids, pipe) * (1.0f - pipe.Weight) * settings.FlowPerLevel;
-            GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) -= excess;
+            float& flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
+            flow -= excess;
+            pipe.Flow = flow;
         }
         for (Pipe& pipe : Layers.GetChunk(i).Pipes)
         {
             pipe.Flow = UpdateFlow(pipe.Flow, GetPipeLevelDifference(grids, pipe) * pipe.Weight, settings);
+        }
+    }
+}
+
+void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
+{
+    // A pipe with a part of the width has the same flow for each meter of its width as a whole pipe with more flow
+    const auto applyTo = [&](const Pipe& pipe) {
+        return GetFlowAfterFriction(pipe.Flow, GetPipePassedDepth(grids, pipe), settings.Friction / pipe.Weight);
+    };
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        for (const Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+        {
+            // The friction in the grids was for a whole pipe, so it is calculated again from the flow before it
+            GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) = applyTo(pipe);
+        }
+        for (Pipe& pipe : Layers.GetChunk(i).Pipes)
+        {
+            pipe.Flow = applyTo(pipe);
         }
     }
 }
@@ -146,5 +168,15 @@ float LowerWater::GetPipeLevelDifference(const WaterGrids& grids, const Pipe& pi
         Layers.GetDepth(grids, pipe.From),
         Layers.GetSpace(grids, pipe.To).Floor,
         Layers.GetDepth(grids, pipe.To));
+}
+
+float LowerWater::GetPipePassedDepth(const WaterGrids& grids, const Pipe& pipe) const
+{
+    const float passedDepth = GetPassedDepth(Layers.GetSpace(grids, pipe.From).Floor,
+        Layers.GetDepth(grids, pipe.From),
+        Layers.GetSpace(grids, pipe.To).Floor,
+        Layers.GetDepth(grids, pipe.To));
+    const HeightRange opening = Layers.GetOpening(grids, pipe.From, pipe.To);
+    return std::min(passedDepth, opening.Ceiling - opening.Floor);
 }
 } // namespace fudo::sim::water

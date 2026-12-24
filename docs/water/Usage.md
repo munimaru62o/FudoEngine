@@ -68,7 +68,8 @@ The settings are in Project Settings > Plugins > Fudo. The values of the sample 
 | `WaterCellSize` | 0.5 m | The edge of one column. A power of two, not smaller than `TerrainCellSize`. The same as the terrain is best: with larger columns, a ditch narrower than a column may carry no water. |
 | `WaterChunkShift` | 4 | The number of columns along X and Y of a chunk, as a power of two. A chunk has 2^shift columns along X and Y (4 → 16 × 16). The area is made of whole chunks. |
 | `WaterPipeDepth` | 1.0 m | The typical depth of the water. Waves travel at about √(gravity × depth), about 3 m/s for 1 m. Larger values need more steps per second or larger columns. |
-| `WaterFlowDamping` | 0.5 /s | How fast the water calms down. With 0, waves never settle. |
+| `WaterFlowDamping` | 0.1 /s | How fast the water calms down. With 0 and no friction, waves never settle. It also limits how much water can flow down a slope (see [How the water works](HowItWorks.md#friction-and-rivers)). |
+| `WaterBottomFriction` | 0.013 | How strongly the ground slows the water, without a unit. It slows shallow water far more than deep water, which gives a river on a slope its depth. About 0.013 is typical for a river, and 0 is no friction (the default). |
 | `StepsPerSecond` | 30 | Fixed steps per second of game time. |
 | `MaxStepsPerFrame` | 4 | The most steps in one frame. When a frame is slower, the world runs slower instead of making the next frames slower still. |
 | `TerrainCellSize`, `TerrainChunkShift`, `TerrainMaxTrackedChunks` | 0.5 m, 4, 1024 | The terrain grid. |
@@ -236,6 +237,8 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | A source or a drain is not placed | Its box reaches outside the area, or is thinner than a column | `AddSource` and `AddDrain` return 0 and log why. Keep the box inside the area and at least a column across. |
 | Water flows through the level as if it were not there | The level was not captured into the terrain | Cover it with `AFudoCaptureArea`s with a solid material. Meshes need simple collision, must not be movable, and must block WorldDynamic (see [Capturing the level](../terrain/Usage.md#capturing-the-level)). |
 | Water flows through a thin wall | The wall is thinner than a column and was missed | Captured walls fill every cell they reach into, so check that the wall has simple collision and is inside a capture area. |
+| A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
+| Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
 | No water under a bridge or in a tunnel | One ground per column: the water is on top of the highest solid cell | Not supported yet. |
 | Floating bodies fall through the floor | The floor exists only as Fudo terrain | Give the level real collision. Fudo terrain is not a physics collider. |

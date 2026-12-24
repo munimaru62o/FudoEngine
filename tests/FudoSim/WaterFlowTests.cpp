@@ -22,7 +22,7 @@ using fudo::tests::EarthGravity;
 
 namespace
 {
-constexpr WaterDesc Desc{ ColumnSpace{ 2.0, 2 }, 0.05, 1.5, 0.5 };
+constexpr WaterDesc Desc{ ColumnSpace{ 2.0, 2 }, 0.05, 1.5, 0.5, 0.013 };
 } // namespace
 
 TEST_CASE("The flow settings follow from the description", "[sim][water-flow]")
@@ -31,6 +31,7 @@ TEST_CASE("The flow settings follow from the description", "[sim][water-flow]")
     CHECK(settings.FlowPerLevel == Approx(EarthGravity * Desc.PipeDepth * Desc.StepSeconds));
     CHECK(settings.FlowKept == Approx(std::exp(-Desc.FlowDamping * Desc.StepSeconds)));
     CHECK(settings.DepthPerFlow == Approx(Desc.StepSeconds / (Desc.Space.CellSize * Desc.Space.CellSize)));
+    CHECK(settings.Friction == Approx(Desc.PipeDepth * Desc.StepSeconds * Desc.BottomFriction / Desc.Space.CellSize));
 }
 
 TEST_CASE("The level difference keeps small depths on high ground", "[sim][water-flow]")
@@ -48,6 +49,63 @@ TEST_CASE("A flow speeds up toward the lower level and slows down by damping", "
     CHECK(fudo::sim::water::UpdateFlow(0.0f, 3.0f, settings) == 6.0f);
     CHECK(fudo::sim::water::UpdateFlow(0.0f, -3.0f, settings) == -6.0f);
     CHECK(fudo::sim::water::UpdateFlow(4.0f, 0.0f, settings) == 2.0f);
+}
+
+TEST_CASE("Water passes between two columns from the higher ground up to the higher level", "[sim][water-flow]")
+{
+    using fudo::sim::water::GetPassedDepth;
+    CHECK(GetPassedDepth(0.0f, 3.0f, 0.0f, 1.0f) == 3.0f);
+    CHECK(GetPassedDepth(0.0f, 3.0f, 2.0f, 0.5f) == 1.0f);
+    CHECK(GetPassedDepth(2.0f, 0.5f, 0.0f, 3.0f) == 1.0f); // The same from the other side
+    CHECK(GetPassedDepth(0.0f, 1.0f, 2.0f, 0.5f) == 0.5f);
+    CHECK(GetPassedDepth(0.0f, 1.0f, 2.0f, 0.0f) <= 0.0f); // A dry step that the water does not reach
+
+    // As in the test of the level difference
+    constexpr float HighGround = 8192.0f;
+    CHECK(GetPassedDepth(HighGround, 0.0002f, HighGround - 1.0f, 0.0001f) == 0.0002f);
+}
+
+TEST_CASE("Friction weakens a flow, more in shallow water, and never turns it around", "[sim][water-flow]")
+{
+    using fudo::sim::water::GetFlowAfterFriction;
+    constexpr float Friction = 0.5f;
+    const float flow = GENERATE(6.0f, -6.0f);
+    const float depth = GENERATE(0.01f, 0.5f, 2.0f);
+    CAPTURE(flow, depth);
+    const float after = GetFlowAfterFriction(flow, depth, Friction);
+    CHECK(after / flow > 0.0f);
+    CHECK(after / flow < 1.0f);
+    CHECK(std::abs(after) < std::abs(GetFlowAfterFriction(flow, 2.0f * depth, Friction)));
+    // The friction is the one of the flow that is left
+    CHECK(after + Friction / (depth * depth * depth) * after * std::abs(after) == Approx(flow));
+
+    CHECK(GetFlowAfterFriction(flow, depth, 0.0f) == flow);
+}
+
+TEST_CASE("Friction leaves the right flow for the largest settings that are allowed", "[sim][water-flow]")
+{
+    // Thin water that falls down a very high step
+    constexpr float HighGround = 1.0e6f;
+    constexpr float Depth = 0.001f;
+    constexpr WaterDesc LargeDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0, 1.0e8 };
+    REQUIRE(Validate(LargeDesc, EarthGravity).IsSuccess());
+    const FlowSettings settings = fudo::sim::water::MakeFlowSettings(LargeDesc, EarthGravity);
+    const float flow = fudo::sim::water::UpdateFlow(0.0f, fudo::sim::water::GetLevelDifference(HighGround, Depth, 0.0f, 0.0f), settings);
+    const float passedDepth = fudo::sim::water::GetPassedDepth(HighGround, Depth, 0.0f, 0.0f);
+
+    // Almost all of the flow is lost, so friction / passedDepth^3 * after^2 is about the flow before
+    const double expected = std::sqrt(static_cast<double>(flow) * std::pow(static_cast<double>(passedDepth), 3.0) / settings.Friction);
+    CHECK(fudo::sim::water::GetFlowAfterFriction(flow, passedDepth, settings.Friction) == Approx(expected));
+}
+
+TEST_CASE("Friction stops a flow that has no water to pass through", "[sim][water-flow]")
+{
+    using fudo::sim::water::GetFlowAfterFriction;
+    // The cube of the last one is too small for a float
+    const float depth = GENERATE(-1.0f, 0.0f, 1.0e-20f);
+    CAPTURE(depth);
+    CHECK(GetFlowAfterFriction(6.0f, depth, 0.5f) == 0.0f);
+    CHECK(GetFlowAfterFriction(0.0f, depth, 0.5f) == 0.0f);
 }
 
 TEST_CASE("Only the flows that leave a column count as its outflow", "[sim][water-flow]")

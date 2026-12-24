@@ -24,6 +24,7 @@
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
 #include "fudo/sim/water/WaterLayer.h"
+#include "water/WaterFlow.h"
 
 using Catch::Approx;
 using fudo::core::ColumnBox;
@@ -47,6 +48,9 @@ namespace
 {
 /** 1 m columns, 4 per chunk side. */
 constexpr WaterDesc ValidDesc{ ColumnSpace{ 1.0, 2 }, 1.0 / 30.0, 1.0, 0.5 };
+
+/** Typical for a river. */
+constexpr double RiverFriction = 0.013;
 
 /** The test area: columns from -8 to 7 on each axis. It has the same columns for every ChunkShift up to 3. */
 constexpr int32_t AreaFirst = -8;
@@ -312,7 +316,10 @@ TEST_CASE("A tunnel does not change the water over it that it is not joined to",
 
 TEST_CASE("The amount of water in all layers does not change and no depth is below 0", "[sim][water][layers]")
 {
-    Water water = MakeArea(ValidDesc, RandomLayers);
+    WaterDesc desc = ValidDesc;
+    desc.BottomFriction = GENERATE(0.0, RiverFriction);
+    CAPTURE(desc.BottomFriction);
+    Water water = MakeArea(desc, RandomLayers);
     Add(water, ColumnCoord{ -7, -7 }, 10.0, 200.0f);
     Add(water, ColumnCoord{ 3, 2 }, -100.0, 50.0f);
     for (int32_t i = 0; i < 1000; ++i)
@@ -326,9 +333,12 @@ TEST_CASE("The amount of water in all layers does not change and no depth is bel
 
 TEST_CASE("The water in the layers does not depend on how the area is divided into chunks", "[sim][water][layers]")
 {
-    const auto run = [](int32_t chunkShift, bool reverseChunks) {
+    const double friction = GENERATE(0.0, RiverFriction);
+    CAPTURE(friction);
+    const auto run = [friction](int32_t chunkShift, bool reverseChunks) {
         WaterDesc desc = ValidDesc;
         desc.Space.ChunkShift = chunkShift;
+        desc.BottomFriction = friction;
         Water water = MakeArea(desc, RandomLayers, reverseChunks);
         Add(water, ColumnCoord{ -1, -1 }, 10.0, 100.0f);
         Add(water, ColumnCoord{ 4, 7 }, -100.0, 30.0f);
@@ -353,7 +363,8 @@ TEST_CASE("Water in many joined layers stays calm up to the longest step that is
     };
     WaterDesc desc = ValidDesc;
     desc.FlowDamping = GENERATE(0.0, 2.0);
-    CAPTURE(desc.FlowDamping);
+    desc.BottomFriction = GENERATE(0.0, RiverFriction);
+    CAPTURE(desc.FlowDamping, desc.BottomFriction);
     // The longest step that passes, found by halving the range
     double valid = 0.001;
     double invalid = 1.0;
@@ -388,6 +399,38 @@ TEST_CASE("Water in many joined layers stays calm up to the longest step that is
         });
         REQUIRE(highest - lowest < MaxRange);
     }
+}
+
+TEST_CASE("Friction in pipes that share a side is that of their own width and opening", "[sim][water][layers]")
+{
+    // An open column next to a bridge with water over and under it, so the two pipes between them have half the width each
+    constexpr float OpenDepth = 4.0f;
+    constexpr float DeckHeight = 2.0f;
+    constexpr float CeilingHeight = 1.0f;
+    constexpr float BridgeLevel = 3.0f;
+    constexpr float Weight = 0.5f;
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    desc.BottomFriction = 100.0; // So strong that one step shows it
+    Water water = MakeWater(desc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, [](const ColumnCoord&) { return Column{}; });
+    CreateChunk(water, ColumnChunkCoord{ 1, 0 }, [](const ColumnCoord&) { return Column{ DeckHeight, { Gap{ 0.0f, CeilingHeight } } }; });
+    Add(water, ColumnCoord{ 0, 0 }, 0.0, OpenDepth);
+    Add(water, ColumnCoord{ 1, 0 }, DeckHeight, BridgeLevel - DeckHeight);
+    Add(water, ColumnCoord{ 1, 0 }, 0.0, BridgeLevel);
+    water.Step();
+
+    const fudo::sim::water::FlowSettings settings = fudo::sim::water::MakeFlowSettings(desc, EarthGravity);
+    const float flowBefore = (OpenDepth - BridgeLevel) * Weight * settings.FlowPerLevel;
+    const auto getAddedDepth = [&](float passedDepth) {
+        return fudo::sim::water::GetFlowAfterFriction(flowBefore, passedDepth, settings.Friction / Weight) * settings.DepthPerFlow;
+    };
+    const float addedOver = getAddedDepth(OpenDepth - DeckHeight);
+    const float addedUnder = getAddedDepth(CeilingHeight);
+    const std::vector<WaterLayer> layers = GetLayers(water, ColumnCoord{ 1, 0 });
+    CHECK(layers[0].Depth - (BridgeLevel - DeckHeight) == Approx(addedOver).epsilon(0.001));
+    CHECK(layers[1].Depth - BridgeLevel == Approx(addedUnder).epsilon(0.001));
+    CHECK(OpenDepth - water.GetDepth(ColumnCoord{ 0, 0 }) == Approx(addedOver + addedUnder).epsilon(0.001));
 }
 
 TEST_CASE("Added water goes to the lowest layer whose ceiling is above it", "[sim][water][layers]")

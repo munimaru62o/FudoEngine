@@ -76,6 +76,14 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     double WaterFlowDamping = 0.0;
 
     /**
+     * How strongly the ground slows the water that flows over it, without a unit. 0 or more, and 0 for no friction.
+     * It slows shallow water far more than deep water, so a river on a slope gets a depth instead of running thin and fast.
+     * About 0.013 is typical for a river. WaterFlowDamping has to be low enough too, since it limits how much water can flow down a slope.
+     */
+    UPROPERTY(config, EditAnywhere, Category = "Water")
+    double WaterBottomFriction = 0.0;
+
+    /**
      * The edge of one wind cell, in meters. A power of two, and not smaller than TerrainCellSize.
      * A few meters is typical: the wind is calculated in 3D, and each cell costs far more than a column of water.
      */

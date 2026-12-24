@@ -43,6 +43,9 @@ struct FlowSettings
 
     /** How much one step of a flow changes the depth of a column (m per m^3/s). */
     float DepthPerFlow = 0.0f;
+
+    /** How strongly one step of friction slows a flow through a whole pipe (s). 0 for none. See GetFlowAfterFriction. */
+    float Friction = 0.0f;
 };
 
 // The factors of FlowSettings, in double so that they can be checked before they become float
@@ -64,15 +67,21 @@ struct FlowSettings
     return desc.StepSeconds / core::GetCellArea(desc.Space);
 }
 
+[[nodiscard]] inline double GetFriction(const WaterDesc& desc)
+{
+    return desc.PipeDepth * desc.StepSeconds * desc.BottomFriction / desc.Space.CellSize;
+}
+
 /**
  * Whether the factors are from MinFlowFactor to MaxFlowFactor.
  * FlowKept is not checked, since it is always from 0 to 1, and 0 only means that no flow is kept.
+ * Friction may be below MinFlowFactor, since 0 only means that there is none.
  */
 [[nodiscard]] inline bool AreFactorsInRange(const WaterDesc& desc, double gravity)
 {
     // False for NaN too
     const auto isInRange = [](double factor) { return factor >= MinFlowFactor && factor <= MaxFlowFactor; };
-    return isInRange(GetFlowPerLevel(desc, gravity)) && isInRange(GetDepthPerFlow(desc));
+    return isInRange(GetFlowPerLevel(desc, gravity)) && isInRange(GetDepthPerFlow(desc)) && GetFriction(desc) <= MaxFlowFactor;
 }
 
 /** @param desc Must have passed Validate() with gravity, which checks the range of the factors. */
@@ -82,6 +91,7 @@ struct FlowSettings
         static_cast<float>(GetFlowPerLevel(desc, gravity)),
         static_cast<float>(GetFlowKept(desc)),
         static_cast<float>(GetDepthPerFlow(desc)),
+        static_cast<float>(GetFriction(desc)),
     };
 }
 
@@ -92,6 +102,7 @@ struct FlowSettings
  * One step changes its height x to x' = (1 + kept - s) * x - kept * xBefore, with s = 8 * courant^2.
  * The factor 8 is the 4 neighbors times 2, since a neighbor is as far below the average as the column is above it.
  * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4. StabilityMargin is applied to that.
+ * Friction is left out: it only weakens the flows, so it does not make waves grow.
  */
 [[nodiscard]] inline bool IsFlowStable(const WaterDesc& desc, double gravity)
 {
@@ -107,10 +118,47 @@ struct FlowSettings
     return (groundHeightA - groundHeightB) + (depthA - depthB);
 }
 
-/** The flow from A to B after one step, before LimitFlow. */
+/** The flow from A to B after one step, before the friction and LimitFlow. */
 [[nodiscard]] inline float UpdateFlow(float flow, float levelDifference, const FlowSettings& settings)
 {
     return flow * settings.FlowKept + levelDifference * settings.FlowPerLevel;
+}
+
+/**
+ * How deep the water is where it passes between two columns (m): from the higher ground of the two up to the higher level.
+ * 0 or less if no water reaches over the higher ground.
+ */
+[[nodiscard]] inline float GetPassedDepth(float groundHeightA, float depthA, float groundHeightB, float depthB)
+{
+    // Not the levels minus the higher ground, for the same reason as in GetLevelDifference
+    const float higherBy = groundHeightA - groundHeightB;
+    return std::max(depthA + std::min(higherBy, 0.0f), depthB - std::max(higherBy, 0.0f));
+}
+
+/**
+ * What the friction of the ground leaves of a flow in one step. It never turns the flow around.
+ *
+ * For each meter of width, the friction changes the flow q by -BottomFriction * PipeDepth * q * |q| / depth^3 each second.
+ * The drive of the pipe has the factor PipeDepth too, so the flow at which both are equal does not depend on it.
+ * The friction is calculated from the flow after the step, which gives a quadratic equation:
+ * after + friction / passedDepth^3 * after * |after| = flow.
+ * So however shallow the water is, the friction only stops it, and the flow it settles at does not depend on the length of the step.
+ *
+ * @param passedDepth See GetPassedDepth.
+ * @param friction FlowSettings::Friction, divided by the part of a whole pipe that the flow has.
+ */
+[[nodiscard]] inline float GetFlowAfterFriction(float flow, float passedDepth, float friction)
+{
+    const float cubedDepth = passedDepth * passedDepth * passedDepth;
+    // Also for a depth so small that its cube is rounded to 0
+    if (cubedDepth <= 0.0f)
+    {
+        return 0.0f;
+    }
+    // In double, since the ratio can be larger than the largest float in thin water with extreme settings
+    const double ratio = 4.0 * friction * std::abs(flow) / cubedDepth;
+    // The quadratic formula, rearranged so that it does not divide by 0 without friction, or lose digits when it is weak
+    return static_cast<float>(2.0 * flow / (1.0 + std::sqrt(1.0 + ratio)));
 }
 
 /**

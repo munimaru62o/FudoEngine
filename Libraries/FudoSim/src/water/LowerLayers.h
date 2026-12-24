@@ -86,7 +86,10 @@ struct Pipe
     int32_t Axis;
     /** The part of a whole pipe that it has (more than 0, up to 1). */
     float Weight;
-    /** The flow from From to To (m^3/s). Not used for a pipe between two top layers, whose flow is in the grids. */
+    /**
+     * The flow from From to To (m^3/s).
+     * The flow of a pipe between two top layers is in the grids. Here it is only the one before the friction, during a step.
+     */
     float Flow;
 };
 

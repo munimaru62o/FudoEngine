@@ -39,6 +39,7 @@ class LowerWater
     // The parts of a step, each after the one of the top layer
 
     void UpdateFlows(WaterGrids& grids, const FlowSettings& settings);
+    void ApplyFriction(WaterGrids& grids, const FlowSettings& settings);
     void UpdateOutflowScales(WaterGrids& grids, const FlowSettings& settings);
     void LimitFlows(const WaterGrids& grids);
     void MoveWater(WaterGrids& grids, const FlowSettings& settings);
@@ -55,6 +56,9 @@ class LowerWater
   private:
     /** How much higher the level of the water at the start of a pipe is than at its end (m). */
     [[nodiscard]] float GetPipeLevelDifference(const WaterGrids& grids, const Pipe& pipe) const;
+
+    /** How deep the water is where it passes through a pipe (m), at most up to the ceiling. See GetPassedDepth. */
+    [[nodiscard]] float GetPipePassedDepth(const WaterGrids& grids, const Pipe& pipe) const;
 
   private:
     LowerLayers Layers;
