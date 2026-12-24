@@ -8,6 +8,7 @@
 
 #include "World/FudoPlacements.h"
 
+#include "fudo/sim/water/WaterVelocity.h"
 #include "fudo/world/World.h"
 
 #include "FudoWater.generated.h"
@@ -212,8 +213,18 @@ class FUDORUNTIME_API UFudoWater : public UObject
     void Update();
 
   private:
-    /** Writes the water into the surface texture, if it was created. */
+    /** Writes the water that changed since the last time into the surface texture, if it was created. The first time, all of it. */
     void UpdateSurfaceTexture();
+
+    /**
+     * Writes the water of a chunk into pixels for the surface texture.
+     *
+     * @param pixels     Those of the columns from firstColumn on.
+     * @param width      The number of columns along X in pixels.
+     * @param velocities Only to not allocate them for each chunk: one for each column of a chunk.
+     */
+    void WriteSurfacePixels(int32 chunk, const FIntPoint& firstColumn, int32 width, TArrayView<FLinearColor> pixels,
+        TArrayView<fudo::sim::WaterVelocity> velocities) const;
 
     /** Writes the heights that the lower surfaces are drawn at into their texture, if it was created. */
     void WriteOtherHeightsTexture();
@@ -240,6 +251,15 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Null until GetSurfaceTexture is called. Kept after the game world ends, with the last water. */
     UPROPERTY()
     TObjectPtr<UTexture2D> SurfaceTexture;
+
+    /**
+     * The index in the water of the chunk at each place of the area, along X first, then Y. INDEX_NONE where there is none.
+     * Set when SurfaceTexture is created. The chunks are all created with the world.
+     */
+    TArray<int32> ChunkIndices;
+
+    /** The revision of the water that SurfaceTexture was last written from. 0 before the first time. */
+    uint64 SurfaceRevision = 0;
 
     /** Null until GetOtherHeightsTexture is called. */
     UPROPERTY()

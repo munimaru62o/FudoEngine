@@ -16,6 +16,7 @@
 #include <span>
 #include <variant>
 
+#include "ChunkActivity.h"
 #include "LowerLayers.h"
 #include "LowerSurfaces.h"
 #include "LowerWater.h"
@@ -25,6 +26,7 @@
 #include "WaterSurfaceBlend.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/GridBlend.h"
 
@@ -127,6 +129,7 @@ core::ValidationResult Water::CreateChunk(
     Top->CreateChunk(chunk, groundHeights);
     Lower->CreateChunk(Top->GetGrids(), lowerLayers);
     ++GroundRevision;
+    ChunkRevisions.push_back(++Revision);
     return core::MakeSuccess();
 }
 
@@ -148,6 +151,19 @@ core::ValidationResult Water::SetGroundHeights(
     }
     Lower->SetGround(*Top, *index, groundHeights, lowerLayers);
     ++GroundRevision;
+
+    // Water that is pushed out can go into the chunks next to it, and the flows between them can change
+    ++Revision;
+    const auto markChanged = [this](const std::optional<int32_t>& changed) {
+        if (changed.has_value())
+        {
+            ChunkRevisions[static_cast<std::size_t>(*changed)] = Revision;
+        }
+    };
+    const core::ChunkNeighbors neighbors = GetTopGrids().Depths.FindNeighbors(chunk);
+    markChanged(index);
+    std::ranges::for_each(neighbors.Befores, markChanged);
+    std::ranges::for_each(neighbors.Nexts, markChanged);
     return core::MakeSuccess();
 }
 
@@ -261,6 +277,23 @@ void Water::Step()
         const core::ProfileScope scope(Profiler, "Fudo Water Move");
         Top->MoveWater(settings);
         Lower->MoveWater(grids, settings);
+    }
+    UpdateChunkRevisions();
+}
+
+void Water::UpdateChunkRevisions()
+{
+    ++Revision;
+    const auto hasChanged = [](const water::ChunkActivity& activity) {
+        // Also after its flows ended: they were set to 0, and a drain can have taken the last water
+        return activity.HasFlowsAround || activity.HadFlowsAround;
+    };
+    for (int32_t i = 0; i < GetChunkCount(); ++i)
+    {
+        if (hasChanged(GetTopGrids().GetActivity(i)) || hasChanged(GetLower().GetLayers().GetActivity(i)))
+        {
+            ChunkRevisions[static_cast<std::size_t>(i)] = Revision;
+        }
     }
 }
 

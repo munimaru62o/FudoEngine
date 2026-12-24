@@ -9,11 +9,13 @@
 #include "Engine/Texture2D.h"
 #include "FudoConversion.h"
 #include "FudoLog.h"
+#include "Profiling/FudoProfiler.h"
 #include "RenderUtils.h"
 #include "Rendering/FudoFloatTexture.h"
 #include "Rendering/FudoWaterMaterial.h"
 #include "World/FudoLowerWaterTextures.h"
 
+#include "fudo/core/base/Profiler.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/ColumnSpace.h"
@@ -141,6 +143,17 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
 
     SurfaceTexture = FudoFloatTexture::Create(
         FIntPoint(static_cast<int32>(ColumnCounts.X), static_cast<int32>(ColumnCounts.Y)), PF_A32B32G32R32F, TF_Bilinear, TEXT("FudoWaterSurface"));
+
+    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const int32 chunkSize = fudo::core::GetChunkSizeInCells(water.GetSpace());
+    const FIntPoint chunkCounts = FIntPoint(SurfaceTexture->GetSizeX(), SurfaceTexture->GetSizeY()) / chunkSize;
+    ChunkIndices.Init(INDEX_NONE, chunkCounts.X * chunkCounts.Y);
+    for (int32 i = 0; i < water.GetChunkCount(); ++i)
+    {
+        const fudo::core::ColumnCoord first = fudo::core::ChunkToCell(water.GetSpace(), water.GetDepthView(i).GetCoord());
+        const FIntPoint place = (FIntPoint(first.X, first.Y) - FirstColumn) / chunkSize;
+        ChunkIndices[place.Y * chunkCounts.X + place.X] = i;
+    }
     UpdateSurfaceTexture();
     return SurfaceTexture;
 }
@@ -226,6 +239,8 @@ void UFudoWater::Disconnect()
 void UFudoWater::Update()
 {
     RemoveGonePlacements();
+
+    const fudo::core::ProfileScope scope(FudoProfiler::Get(), "Fudo Water Textures");
     UpdateSurfaceTexture();
     // They change only with the ground
     if (OtherHeightsTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWater()->GetGroundRevision() != OtherHeightsRevision)
@@ -255,40 +270,65 @@ void UFudoWater::UpdateSurfaceTexture()
         return;
     }
     const fudo::sim::Water& water = *FudoWorld->GetWater();
-    const fudo::core::ColumnSpace space = water.GetSpace();
-    const int32 columnsPerChunk = fudo::core::GetCellsPerChunk(space);
+    const int32 chunkSize = fudo::core::GetChunkSizeInCells(water.GetSpace());
     // The texture exists, so GetSurfaceTexture has checked that the size fits in int32
-    const int32 width = static_cast<int32>(ColumnCounts.X);
-    const int32 height = static_cast<int32>(ColumnCounts.Y);
-
-    // Columns without a chunk stay 0 (the area is a box around the chunks)
-    TArray<FLinearColor> pixels;
-    pixels.Init(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), width * height);
+    const FIntPoint chunkCounts(static_cast<int32>(ColumnCounts.X / chunkSize), static_cast<int32>(ColumnCounts.Y / chunkSize));
+    // A new texture has no values yet, also not where there is no chunk
+    const bool isTextureNew = SurfaceRevision == 0;
 
     TArray<fudo::sim::WaterVelocity> velocities;
-    velocities.SetNum(columnsPerChunk);
-    for (int32 i = 0; i < water.GetChunkCount(); ++i)
+    velocities.SetNum(fudo::core::GetCellsPerChunk(water.GetSpace()));
+    for (int32 y = 0; y < chunkCounts.Y; ++y)
     {
-        const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(i);
-        const fudo::core::ChunkView<float, fudo::core::ColumnSpace> groundHeights = water.GetGroundHeightView(i);
-        water.GetVelocities(i, std::span<fudo::sim::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
-        const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, depths.GetCoord());
-        for (int32 index = 0; index < columnsPerChunk; ++index)
+        // One rectangle for each row of chunks, from the first to the last one that changed: writing many small ones is slow
+        const TConstArrayView<int32> row = MakeConstArrayView(ChunkIndices).Slice(y * chunkCounts.X, chunkCounts.X);
+        const auto hasChanged = [&](int32 chunk) { return isTextureNew || (chunk != INDEX_NONE && water.GetChunkRevision(chunk) > SurfaceRevision); };
+        const int32 first = row.IndexOfByPredicate(hasChanged);
+        if (first == INDEX_NONE)
         {
-            const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, index);
-            const float depth = depths.GetAt(index);
-            // Added in double: on high ground, a small depth added in float would be rounded away
-            const double level = static_cast<double>(groundHeights.GetAt(index)) + static_cast<double>(depth);
-            const FVector velocity = FudoConversion::FromFudoWaterVelocity(velocities[index]);
-            pixels[(column.Y - FirstColumn.Y) * width + (column.X - FirstColumn.X)] =
-                FLinearColor(static_cast<float>(FudoConversion::FromFudoLength(level)),
-                    static_cast<float>(FudoConversion::FromFudoLength(depth)),
-                    static_cast<float>(velocity.X),
-                    static_cast<float>(velocity.Y));
+            continue;
         }
-    }
+        const int32 last = row.FindLastByPredicate(hasChanged);
 
-    FudoFloatTexture::WriteRows(*SurfaceTexture, MoveTemp(pixels));
+        const FIntPoint firstPixel = FIntPoint(first, y) * chunkSize;
+        const int32 width = (last - first + 1) * chunkSize;
+        // Columns without a chunk stay 0 (the area is a box around the chunks)
+        TArray<FLinearColor> pixels;
+        pixels.Init(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), width * chunkSize);
+        for (const int32 chunk : row.Slice(first, last - first + 1))
+        {
+            if (chunk != INDEX_NONE)
+            {
+                WriteSurfacePixels(chunk, FirstColumn + firstPixel, width, pixels, velocities);
+            }
+        }
+        FudoFloatTexture::WriteRegion(*SurfaceTexture, firstPixel, width, MoveTemp(pixels));
+    }
+    SurfaceRevision = water.GetRevision();
+}
+
+void UFudoWater::WriteSurfacePixels(
+    int32 chunk, const FIntPoint& firstColumn, int32 width, TArrayView<FLinearColor> pixels, TArrayView<fudo::sim::WaterVelocity> velocities) const
+{
+    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::core::ColumnSpace space = water.GetSpace();
+    const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(chunk);
+    const fudo::core::ChunkView<float, fudo::core::ColumnSpace> groundHeights = water.GetGroundHeightView(chunk);
+    water.GetVelocities(chunk, std::span<fudo::sim::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
+    const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, depths.GetCoord());
+    for (int32 index = 0; index < velocities.Num(); ++index)
+    {
+        const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, index);
+        const float depth = depths.GetAt(index);
+        // Added in double: on high ground, a small depth added in float would be rounded away
+        const double level = static_cast<double>(groundHeights.GetAt(index)) + static_cast<double>(depth);
+        const FVector velocity = FudoConversion::FromFudoWaterVelocity(velocities[index]);
+        pixels[(column.Y - firstColumn.Y) * width + (column.X - firstColumn.X)] =
+            FLinearColor(static_cast<float>(FudoConversion::FromFudoLength(level)),
+                static_cast<float>(FudoConversion::FromFudoLength(depth)),
+                static_cast<float>(velocity.X),
+                static_cast<float>(velocity.Y));
+    }
 }
 
 void UFudoWater::WriteOtherHeightsTexture()

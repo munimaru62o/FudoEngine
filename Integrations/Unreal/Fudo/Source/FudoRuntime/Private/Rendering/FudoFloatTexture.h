@@ -30,19 +30,21 @@ namespace FudoFloatTexture
 }
 
 /**
- * Writes pixels into whole rows of a texture, from the first row.
+ * Writes pixels into a rectangle of a texture.
  *
  * @tparam T A pixel in the format of the texture.
- * @param pixels As many full rows as there are to write.
+ * @param firstPixel The corner of the rectangle with the lowest X and Y.
+ * @param width      The pixels of the rectangle along X.
+ * @param pixels     As many rows of that width as there are to write.
  */
 template <class T>
-void WriteRows(UTexture2D& texture, TArray<T> pixels)
+void WriteRegion(UTexture2D& texture, const FIntPoint& firstPixel, int32 width, TArray<T> pixels)
 {
-    const int32 width = texture.GetSizeX();
     check(pixels.Num() > 0 && pixels.Num() % width == 0);
     // Kept until the render thread has copied them
     const TSharedRef<TArray<T>> keptPixels = MakeShared<TArray<T>>(MoveTemp(pixels));
-    const TSharedRef<FUpdateTextureRegion2D> region = MakeShared<FUpdateTextureRegion2D>(0, 0, 0, 0, width, keptPixels->Num() / width);
+    const TSharedRef<FUpdateTextureRegion2D> region =
+        MakeShared<FUpdateTextureRegion2D>(firstPixel.X, firstPixel.Y, 0, 0, width, keptPixels->Num() / width);
     texture.UpdateTextureRegions(0,
         1,
         &region.Get(),
@@ -50,5 +52,12 @@ void WriteRows(UTexture2D& texture, TArray<T> pixels)
         sizeof(T),
         reinterpret_cast<uint8*>(keptPixels->GetData()),
         [keptPixels, region](uint8*, const FUpdateTextureRegion2D*) {});
+}
+
+/** Writes pixels into whole rows of a texture, from the first row. There must be as many full rows as there are to write. */
+template <class T>
+void WriteRows(UTexture2D& texture, TArray<T> pixels)
+{
+    WriteRegion(texture, FIntPoint::ZeroValue, texture.GetSizeX(), MoveTemp(pixels));
 }
 } // namespace FudoFloatTexture

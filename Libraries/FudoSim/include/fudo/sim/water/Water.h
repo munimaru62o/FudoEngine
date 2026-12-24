@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "fudo/core/base/CommandQueue.h"
 #include "fudo/core/base/FunctionRef.h"
@@ -383,6 +385,17 @@ class Water
     /** Goes up each time the ground or the layers of a chunk are set (CreateChunk, SetGroundHeights). Never goes down. */
     [[nodiscard]] uint64_t GetGroundRevision() const { return GroundRevision; }
 
+    /** Goes up at each Step, and each time the ground of a chunk is set. Never goes down. */
+    [[nodiscard]] uint64_t GetRevision() const { return Revision; }
+
+    /**
+     * The value of GetRevision when something in the i-th chunk last changed: its ground, or the depth or the velocity in any of its layers.
+     * So a reader keeps the value of GetRevision from when it last read the water, and reads only the chunks with a higher one, e.g. to draw it.
+     *
+     * @note It also goes up where the water only could have changed: in and next to every chunk with water, even if the water is still.
+     */
+    [[nodiscard]] uint64_t GetChunkRevision(int32_t index) const { return ChunkRevisions[static_cast<std::size_t>(index)]; }
+
   private:
     // The checks of Enqueue for each command
     [[nodiscard]] core::ValidationResult ValidateCommand(const AddWaterCommand& command) const;
@@ -414,6 +427,9 @@ class Water
     void ApplyCommands();
     void ApplySourcesAndDrains();
 
+    /** The last part of a Step: updates the revisions of the chunks that it calculated. */
+    void UpdateChunkRevisions();
+
   private:
     WaterDesc Desc;
 
@@ -425,6 +441,12 @@ class Water
 
     /** See GetGroundRevision. */
     uint64_t GroundRevision = 0;
+
+    /** See GetRevision. */
+    uint64_t Revision = 0;
+
+    /** See GetChunkRevision. One for each chunk. */
+    std::vector<uint64_t> ChunkRevisions;
 
     core::CommandQueue<WaterCommand> Commands;
 

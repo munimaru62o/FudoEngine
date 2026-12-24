@@ -186,7 +186,8 @@ depth = ∛(BottomFriction × q² ÷ (gravity × slope))      (with little FlowD
 
 The water exists only in an **area**: a rectangle of chunks, all created with the world.
 Dry chunks cost almost nothing in a step, since they are left out of it until water comes near.
-But every column takes up memory, and the surface texture for drawing the water is written for the whole area at each step, so the area should be only as large as needed.
+The same goes for the textures for drawing the water, which are written only around the chunks that can have changed.
+But every column takes up memory, so the area should still be only as large as needed.
 
 ```mermaid
 flowchart LR

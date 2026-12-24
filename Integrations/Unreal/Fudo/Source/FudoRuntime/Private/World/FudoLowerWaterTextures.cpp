@@ -37,6 +37,12 @@ constexpr int32 MaxPixels = 1 << 24;
 /** Marks no pixel and no ceiling in the pixels texture. FudoWaterColumns.ush uses the same. */
 constexpr float NoPixel = -1.0f;
 constexpr float NoCeiling = -1.0e30f;
+
+/** Whether any place in a column gets its water from a surface, from its pixel of the heights texture (see UFudoLowerWaterTextures::GetHeightsTexture). */
+bool HasPlaces(const FLinearColor& heights)
+{
+    return heights.B <= heights.A;
+}
 } // namespace
 
 UTexture2D* UFudoLowerWaterTextures::GetPixelsTexture()
@@ -97,7 +103,7 @@ bool UFudoLowerWaterTextures::SetUp(const fudo::sim::Water& water, const FIntPoi
 void UFudoLowerWaterTextures::Update(const fudo::sim::Water& water)
 {
     // --- The surfaces that there are now ---
-    const bool hadTiles = !TilesBySurface.IsEmpty();
+    HavePlacesChanged = false;
     for (FFudoLowerWaterTile& tile : Tiles)
     {
         tile.IsFound = false;
@@ -122,6 +128,7 @@ void UFudoLowerWaterTextures::Update(const fudo::sim::Water& water)
         {
             TilesBySurface.Remove(*tile.Surface);
             tile.Surface.Reset();
+            HavePlacesChanged = true;
         }
     }
 
@@ -135,8 +142,8 @@ void UFudoLowerWaterTextures::Update(const fudo::sim::Water& water)
     {
         UpdateCeilings(water);
     }
-    // Once more after the last surface is gone, so nothing goes on reading it
-    if (hadTiles || !TilesBySurface.IsEmpty() || hasGroundChanged)
+    // Not at each step: it has every column of the area
+    if (HavePlacesChanged || hasGroundChanged)
     {
         WritePixelsTexture();
     }
@@ -172,6 +179,7 @@ int32 UFudoLowerWaterTextures::FindOrAddTile(const FIntVector& surface)
     }
     Tiles[index].Surface = surface;
     TilesBySurface.Add(surface, index);
+    HavePlacesChanged = true;
     return index;
 }
 
@@ -195,7 +203,9 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::sim::
                 static_cast<float>(FudoConversion::FromFudoLength(column.Depth)),
                 static_cast<float>(velocity.X),
                 static_cast<float>(velocity.Y));
+            const bool hadPlaces = HasPlaces(HeightsPixels[pixel]);
             HeightsPixels[pixel] = FLinearColor(otherHeights.X, otherHeights.Y, ownHeights.X, ownHeights.Y);
+            HavePlacesChanged = HavePlacesChanged || HasPlaces(HeightsPixels[pixel]) != hadPlaces;
             if (column.Depth > 0.0f)
             {
                 lowest = std::min(lowest, level);
@@ -255,7 +265,7 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
                 const FIntPoint place = firstPlace + FIntPoint(x, y);
                 const int32 pixel = (firstPixel.Y + y) * width + firstPixel.X + x;
                 const bool isInArea = place.X >= 0 && place.Y >= 0 && place.X < ColumnCounts.X && place.Y < ColumnCounts.Y;
-                if (!isInArea || HeightsPixels[pixel].B > HeightsPixels[pixel].A)
+                if (!isInArea || !HasPlaces(HeightsPixels[pixel]))
                 {
                     continue;
                 }
