@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 
+#include "fudo/core/space/GridBlend.h"
 #include "fudo/sim/water/Water.h"
 
 namespace fudo::sim::water
@@ -59,12 +60,7 @@ struct ColumnWater
 [[nodiscard]] inline std::optional<WaterSurface> BlendColumns(
     const std::array<std::optional<ColumnWater>, 4>& columns, float fractionX, float fractionY)
 {
-    const std::array<float, 4> nearnesses = {
-        (1.0f - fractionX) * (1.0f - fractionY),
-        fractionX * (1.0f - fractionY),
-        (1.0f - fractionX) * fractionY,
-        fractionX * fractionY,
-    };
+    const std::array<float, 4> nearnesses = core::GetCornerWeights(fractionX, fractionY);
     float totalWeight = 0.0f;
     float depths = 0.0f;
     float velocitiesX = 0.0f;
