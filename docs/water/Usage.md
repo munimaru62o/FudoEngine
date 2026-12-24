@@ -191,7 +191,7 @@ flowchart LR
 
 The surface texture only holds the water on top of the highest solid cell. The water under it, for example under a bridge or in a cave, is drawn by a component of the plugin:
 
-1. Add a `UFudoLowerWaterSurfaceComponent` to the actor that draws the water, next to the `UFudoWaterParametersComponent`. Every level with the actor then has both surfaces.
+1. Add a `UFudoLowerWaterSurfaceComponent` to the actor that draws the water, next to the `UFudoWaterParametersComponent`.
 2. Set its `Material` to the material of the water. It gets the same parameters as above, so both surfaces look the same.
 3. Add the parameter `FudoWaterOtherHeights` (Texture Object) to the material, and multiply the opacity by the result of a Custom node with the code below.
    Give the node these three inputs, with the names that the code uses:
@@ -203,6 +203,7 @@ The surface texture only holds the water on top of the highest solid cell. The w
 return FudoWaterIsDrawnByOther(OtherHeights, Location, Bounds) ? 0.0 : 1.0;
 ```
 
+Once this is set up, every level with the actor draws both surfaces.
 The component adds and removes flat meshes as the water flows and the terrain is dug, so nothing has to be changed when a tunnel gets longer.
 Without step 3, the surface of the river and the one under the bridge cover each other at the entrance, and a seam is seen there.
 The material has to lift each vertex from the height it is at, not from 0, since the meshes are placed near the height of their water.

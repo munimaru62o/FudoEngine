@@ -191,7 +191,7 @@ flowchart LR
 
 サーフェステクスチャには、最も高いソリッドセルの上にある水だけが含まれます。その下にある水（橋の下や洞窟の中など）は、プラグインのコンポーネントが描画します。
 
-1. 水を描画するアクターに、`UFudoWaterParametersComponent` と並べて `UFudoLowerWaterSurfaceComponent` を追加します。これで、そのアクターを配置したレベルには必ず両方の水面があります。
+1. 水を描画するアクターに、`UFudoWaterParametersComponent` と並べて `UFudoLowerWaterSurfaceComponent` を追加します。
 2. `Material` に水のマテリアルを設定します。上記と同じパラメータが渡されるため、2 つの水面は同じ見た目になります。
 3. マテリアルに `FudoWaterOtherHeights`（Texture Object）パラメータを追加し、下のコードを持つ Custom ノードの結果を不透明度に掛けます。  
    ノードには、コードで使われている名前で次の 3 つの入力を追加します。
@@ -203,6 +203,7 @@ flowchart LR
 return FudoWaterIsDrawnByOther(OtherHeights, Location, Bounds) ? 0.0 : 1.0;
 ```
 
+この設定が済めば、そのアクターを配置したレベルでは両方の水面が描画されます。  
 水の流れや地形の掘削に合わせて、コンポーネントが平らなメッシュを追加・削除します。そのため、トンネルを掘り進めても何かを変更する必要はありません。  
 手順 3 を行わないと、川の水面と橋の下の水面が入口で重なり、つなぎ目が見えます。  
 メッシュは水の高さの近くに配置されるため、マテリアルは 0 からではなく、各頂点の現在の高さから水位まで持ち上げる必要があります。
