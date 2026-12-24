@@ -112,7 +112,7 @@ Others do not go through the cells to find what they need. The terrain knows how
 | Question | Function | Asked by |
 |---|---|---|
 | Where are the open spaces between the solid cells of this column? | `ForEachGap` | The water, for its ground and the spaces under it |
-| How high is the ground in this column? | `FindGroundHeight` | Users of the core, e.g. to place something on it |
+| How high is the ground in this column, and what is it made of? | `FindGround` | The game, e.g. to place something on it or to make a mesh of the surface |
 | How much of this box is solid? | `GetSolidShare` | The wind, for its cells |
 | How much of this box is blocked, seen through along an axis? | `GetBlockedShare` | The wind, for the faces of its cells |
 | Which filled cell does this line hit first? | `Trace` | The game, to pick a cell |

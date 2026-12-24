@@ -131,6 +131,7 @@ if (terrain != nullptr && terrain->Trace(start, end, hitCell, cellBefore))
 | `EnqueueSetMaterial(Cell, MaterialId, Fill)` | 次のステップでセルのマテリアルを設定します。空のマテリアルを指定すると掘削されます。 |
 | `EnqueueFillBox(Min, Max, MaterialId, Fill)` | 次のステップでボックス内のすべてのセル（両端を含む）のマテリアルを設定します。 |
 | `GetMaterialId(Cell)` | セルのマテリアルを取得します。 |
+| `FindGround(Location, OutHeight, OutMaterialId)` | 指定座標を真上から見たときの、地面の高さ（cm）とマテリアルを取得します。地面は、その場所で最も高いソリッドセルの上面です。地面がない場合は false を返します。 |
 | `Trace(Start, End, OutHitCell, OutCellBefore)` | 線分（cm 単位）上で最初に埋まっているセル（例：プレイヤーが見ているセル）と、その直前のセル（サーフェス上に何かを配置する位置）を取得します。 |
 | `GetSpace()` | `UFudoGridLibrary` で変換を行うためのセル空間を取得します。 |
 
@@ -140,6 +141,24 @@ if (terrain != nullptr && terrain->Trace(start, end, hitCell, cellBefore))
   各カラムの最上部セルを前のカラムより少し高く埋めることで、緩やかな斜面を作れます。
 - 編集内容はキューに入れられ、次のステップでまとめて適用されるため、水と風は同じステップで新しい地形を認識します。
 - `UFudoGridLibrary` はワールド座標（cm）とセルの間を変換します：`LocationToCell`、`CellToLocation`（セルの中心座標）、および `BoxToCells`（`EnqueueFillBox` 向けに、中心がボックス内にあるセルを取得）。
+- `FindGround` が返すのは、セルのカラムごとに 1 つの平らな高さです。隣のカラムとはブレンドせず、トンネルの床や橋の下も対象になりません。
+
+地表のメッシュを作る場合など、C++ から多数のカラムの地面を読み取るときは、代わりにコアの地形へカラムごとに問い合わせます。  
+5,000 カラムで約 0.1 ミリ秒です。地面の上に空のセルが多くある場所では、これより長くかかります。
+
+```cpp
+const fudo::world::World* world = GetWorld()->GetSubsystem<UFudoWorldSubsystem>()->GetFudoWorld();
+if (world != nullptr)
+{
+    const fudo::terrain::Terrain& terrain = *world->GetTerrain();
+    fudo::core::ForEachColumnInBox(columns, [&](const fudo::core::ColumnCoord& column) {   // columns はセルの範囲（fudo::core::ColumnBox）
+        if (const auto ground = terrain.FindGround(column, world->GetMaterials()))
+        {
+            // ground->Height（m）と ground->Material を使う
+        }
+    });
+}
+```
 
 ## サンプルマップ
 

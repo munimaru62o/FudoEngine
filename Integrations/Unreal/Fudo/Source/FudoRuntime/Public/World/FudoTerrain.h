@@ -73,6 +73,19 @@ class FUDORUNTIME_API UFudoTerrain : public UObject
     UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")
     int32 GetMaterialId(const FIntVector& Cell) const;
 
+    /**
+     * The ground at a location seen from above (its height is not used): the top of the highest solid cell of the column of cells there,
+     * e.g. to place something on it. It is flat within a column. What is under it (e.g. a tunnel) and materials that are not solid are ignored.
+     * OutHeight is in cm, and OutMaterialId is the material of that cell, as in the materials table.
+     * Returns false if the column has no solid cell, the location is outside the range of cell coordinates (including NaN),
+     * or the game world has ended.
+     *
+     * To read many columns from C++ (e.g. to make a mesh of the surface), call fudo::terrain::Terrain::FindGround for each instead,
+     * with the terrain and the materials of UFudoWorldSubsystem::GetFudoWorld. It takes the X and Y of the cells, and heights are in meters.
+     */
+    UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")
+    bool FindGround(const FVector& Location, double& OutHeight, int32& OutMaterialId) const;
+
     /** The space of the cells, for the conversions of UFudoGridLibrary. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Terrain")
     FFudoGridSpace GetSpace() const;
