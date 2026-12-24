@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 - Water that flows over the ground of a level, collects in hollows, and evens out its level.
 - The ground comes from the level itself: the collision of landscapes and static meshes is turned into Fudo terrain.
 - Digging or building up the terrain at runtime changes where the water flows: it flows into a hole that is dug, or stops at a wall that is built.
-- Water also flows under bridges and through tunnels and caves of the terrain. Only the [debug views](../debug/Usage.md) draw it there yet (see [Limits and troubleshooting](#limits-and-troubleshooting)).
+- Water also flows under bridges and through tunnels and caves of the terrain. One actor draws it there with the material of the game (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)).
 - The water at any location (level, depth, velocity), from C++ and Blueprint.
 - The water as a texture for materials, to draw it the way the game wants.
 - A component that makes physics bodies float and drift with the flow.
@@ -111,6 +111,7 @@ if (water != nullptr && water->IsInArea(location))
 | `IsUnderwater(Location)` | Whether a location is between the floor and the water level. |
 | `FindSurface(Location, OutSurface)` | The level, depth and velocity at a location, blended smoothly from the columns around it. False outside the area. |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | The water as a texture, and the area it covers (see [Drawing the water](#drawing-the-water)). |
+| `GetOtherHeightsTexture()` | The heights where the surface on top of the ground must not be drawn (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | `GetFullyWetDepth()` | The depth (cm) from which a column counts fully as wet near the shore, for the functions of `FudoWater.ush`. |
 
 Where there are open spaces under the ground, for example under a bridge or in a tunnel, the height of the location chooses the water:
@@ -186,6 +187,23 @@ flowchart LR
 
 `AFudoSampleWaterSurface` and `M_FudoSampleWater` in the sample project are a complete example.
 
+### Under bridges and in tunnels
+
+The surface texture only holds the water on top of the highest solid cell. The water under it, for example under a bridge or in a cave, is drawn by an actor of the plugin:
+
+1. Place an `AFudoLowerWaterSurface` in the level. Where it is placed does not matter.
+2. Set its `Material` to the material of the water. It gets the same parameters as above, so both surfaces look the same.
+3. Add the parameter `FudoWaterOtherHeights` (Texture Object) to the material, and multiply the opacity by the result of a Custom node with this code.
+   Its inputs are `FudoWaterOtherHeights`, the Absolute World Position with the material offsets (the default), and `FudoWaterBounds` with all four values:
+
+```hlsl
+return FudoWaterIsDrawnByOther(OtherHeights, Location, Bounds) ? 0.0 : 1.0;
+```
+
+The actor adds and removes flat meshes as the water flows and the terrain is dug, so nothing has to be placed again when a tunnel gets longer.
+Without step 3, the surface of the river and the one under the bridge cover each other at the entrance, and a seam is seen there.
+The material has to lift each vertex from the height it is at, not from 0, since the meshes are placed near the height of their water.
+
 ## Floating objects
 
 Add a `UFudoBuoyancyComponent` to an actor whose root component simulates physics (for example a Static Mesh Actor with Simulate Physics on).
@@ -249,7 +267,9 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
-| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Not supported yet. The debug views show it (console: `Fudo.Debug.ShowWater 1`). |
+| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Place an `AFudoLowerWaterSurface` (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
+| A seam is seen at the entrance of a tunnel | The material does not hide the surface where the other one is drawn | Use `FudoWaterIsDrawnByOther` in the material (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
+| The water slopes up at the entrance of a tunnel or a bridge | There is also water on the hill or the bridge right next to the entrance, and the surfaces are joined to it | Not supported yet. Keep the ground right around the entrance dry. |
 | Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
 | Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |
 | Floating bodies fall through the floor | The floor exists only as Fudo terrain | Give the level real collision. Fudo terrain is not a physics collider. |
