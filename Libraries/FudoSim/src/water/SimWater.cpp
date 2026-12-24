@@ -16,6 +16,7 @@
 #include <span>
 #include <variant>
 
+#include "LowerLayers.h"
 #include "LowerWater.h"
 #include "TopWater.h"
 #include "WaterFlow.h"
@@ -113,7 +114,7 @@ core::ValidationResult Water::CreateChunk(
     {
         return valid;
     }
-    if (const core::ValidationResult valid = water::LowerWater::Validate(groundHeights, lowerLayers); valid.HasError())
+    if (const core::ValidationResult valid = water::LowerLayers::Validate(groundHeights, lowerLayers); valid.HasError())
     {
         return valid;
     }
@@ -123,7 +124,8 @@ core::ValidationResult Water::CreateChunk(
     return core::MakeSuccess();
 }
 
-core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights)
+core::ValidationResult Water::SetGroundHeights(
+    const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers)
 {
     const std::optional<int32_t> index = Top->GetGrids().GroundHeights.FindChunkIndex(chunk);
     if (!index.has_value())
@@ -134,12 +136,11 @@ core::ValidationResult Water::SetGroundHeights(const core::ColumnChunkCoord& chu
     {
         return valid;
     }
-    if (const core::ValidationResult valid = water::LowerWater::Validate(groundHeights, Lower->GetLayers(*index)); valid.HasError())
+    if (const core::ValidationResult valid = water::LowerLayers::Validate(groundHeights, lowerLayers); valid.HasError())
     {
         return valid;
     }
-    Top->SetGroundHeights(*index, groundHeights);
-    Lower->UpdatePipes(Top->GetGrids(), *index);
+    Lower->SetGround(*Top, *index, groundHeights, lowerLayers);
     return core::MakeSuccess();
 }
 

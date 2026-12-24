@@ -1,0 +1,318 @@
+// Copyright (c) 2026 munimaru62o
+// See the LICENSE file for the license terms.
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "WaterFlow.h"
+#include "WaterGrids.h"
+#include "fudo/core/base/Result.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/sim/water/WaterLayer.h"
+
+namespace fudo::sim::water
+{
+/** The LayerId::Layer of the top layer, which is in the grids. */
+inline constexpr int32_t TopLayer = -1;
+
+/**
+ * @struct LayerId
+ * @brief One layer of one column.
+ */
+struct LayerId
+{
+    friend auto operator<=>(const LayerId&, const LayerId&) = default;
+
+    /** The index of the chunk. */
+    int32_t Chunk;
+    /** The index of the column in the chunk. */
+    int32_t Column;
+    /** The index in ChunkLayers::Layers, or TopLayer. */
+    int32_t Layer;
+};
+
+/**
+ * @struct LayerRange
+ * @brief The lower layers of one column: the indices in ChunkLayers::Layers from First to before End.
+ */
+struct LayerRange
+{
+    int32_t First = 0;
+    int32_t End = 0;
+};
+
+/**
+ * @struct HeightRange
+ * @brief The heights that a layer is open at, or that two layers are open to each other at (m).
+ */
+struct HeightRange
+{
+    float Floor;
+    /** Infinity if it is open to the sky. */
+    float Ceiling;
+};
+
+/** The heights that are in both ranges. The ceiling is not above the floor if there are none. */
+[[nodiscard]] inline HeightRange GetOverlap(const HeightRange& a, const HeightRange& b)
+{
+    return HeightRange{ std::max(a.Floor, b.Floor), std::min(a.Ceiling, b.Ceiling) };
+}
+
+[[nodiscard]] inline bool DoOverlap(const HeightRange& a, const HeightRange& b)
+{
+    const HeightRange overlap = GetOverlap(a, b);
+    return overlap.Floor < overlap.Ceiling;
+}
+
+/**
+ * @struct Pipe
+ * @brief The pipe between a layer (From) and one in the next column along an axis (To).
+ */
+struct Pipe
+{
+    LayerId From;
+    LayerId To;
+    int32_t Axis;
+    /** The part of a whole pipe that it has (more than 0, up to 1). */
+    float Weight;
+    /** The flow from From to To (m^3/s). Not used for a pipe between two top layers, whose flow is in the grids. */
+    float Flow;
+};
+
+/**
+ * @struct ChunkLayers
+ * @brief The lower layers of a chunk, and what the top layer needs where it is joined to lower ones.
+ */
+struct ChunkLayers
+{
+    /** In the order of ColumnIndex, and from the highest to the lowest in a column. */
+    std::vector<LowerWaterLayer> Layers;
+
+    /** Where the layers of each column start in Layers, with the end of the last one after them. Empty if there are no layers. */
+    std::vector<int32_t> FirstLayers;
+
+    // One value per layer
+
+    std::vector<float> Depths;
+    std::vector<float> OutflowScales;
+    /** The sums of the flows of the pipes on each side, after the last step. */
+    std::vector<ColumnFlows> Flows;
+
+    /**
+     * The pipes with a lower layer at one end or both, from the columns of this chunk.
+     * By the axis, then the column, then from the highest to the lowest.
+     */
+    std::vector<Pipe> Pipes;
+
+    /** The pipes between two top layers with a weight below 1, since another pipe is on the same side. */
+    std::vector<Pipe> SharedTopPipes;
+
+    /** The columns of this chunk whose top layer is joined to a lower one, in increasing order. */
+    std::vector<int32_t> JoinedColumns;
+
+    /** Like Flows for the top layer of each column, 0 where it is not joined. Without the flows in the grids. Empty if none is joined. */
+    std::vector<ColumnFlows> TopFlows;
+
+    /** The chunks before this one along each axis, as in ChunkNeighbors. Their pipes can end here. */
+    std::array<std::optional<int32_t>, core::ColumnCoord::AxisCount> Befores;
+};
+
+/** The lower layers of a chunk without water, and without pipes yet. The layers must have passed LowerLayers::Validate. */
+[[nodiscard]] ChunkLayers MakeChunkLayers(const core::ColumnSpace& space, std::span<const LowerWaterLayer> layers);
+
+/** Empty (First is End) if the column has no lower layers. */
+[[nodiscard]] inline LayerRange GetLayerRange(const ChunkLayers& chunk, int32_t column)
+{
+    if (chunk.Layers.empty())
+    {
+        return LayerRange{};
+    }
+    return LayerRange{ chunk.FirstLayers[static_cast<std::size_t>(column)], chunk.FirstLayers[static_cast<std::size_t>(column) + 1] };
+}
+
+/** The floor and the ceiling of a layer: the one with this index in chunk.Layers, or TopLayer. */
+[[nodiscard]] inline HeightRange GetSpace(const ChunkLayers& chunk, std::span<const float> groundHeights, int32_t column, int32_t layer)
+{
+    if (layer == TopLayer)
+    {
+        return HeightRange{ groundHeights[static_cast<std::size_t>(column)], std::numeric_limits<float>::infinity() };
+    }
+    const LowerWaterLayer& lower = chunk.Layers[static_cast<std::size_t>(layer)];
+    return HeightRange{ lower.Floor, lower.Ceiling };
+}
+
+/** Calls fn(layer) for the layers of a column from the lowest to the highest, with TopLayer as the last one. */
+template <class Fn>
+void ForEachLayerUpward(const LayerRange& range, Fn&& fn)
+{
+    for (int32_t layer = range.End - 1; layer >= range.First; --layer)
+    {
+        fn(layer);
+    }
+    fn(TopLayer);
+}
+
+/**
+ * @class LowerLayers
+ * @brief The layers of water under the top one, and the pipes that join them to the layers next to them.
+ *
+ * It keeps them and answers questions about them. LowerWater moves the water in them,
+ * and ChangeGround (LowerWaterHandover.h) replaces them when the ground changes.
+ *
+ * Two layers in neighboring columns are joined by a pipe if they are open to each other at some height.
+ * Where a layer is joined to several on one side, the pipes there share the width of one:
+ * each has the weight 1 / (the number of pipes on that side of the layer), or of the other layer if that has more.
+ * So the weights on a side never add up to more than 1, and the limit of the step in IsFlowStable holds for any layers.
+ *
+ * The i-th chunk is the same one as in the grids. The grids given to each function must be the same ones every time.
+ */
+class LowerLayers
+{
+  public:
+    /**
+     * Fails with ErrorCode::InvalidArgument if the layers are not as Water::CreateChunk needs them.
+     *
+     * @param groundHeights Checked already.
+     */
+    [[nodiscard]] static core::ValidationResult Validate(std::span<const float> groundHeights, std::span<const LowerWaterLayer> layers);
+
+  public:
+    [[nodiscard]] int32_t GetChunkCount() const { return static_cast<int32_t>(Chunks.size()); }
+    [[nodiscard]] ChunkLayers& GetChunk(int32_t chunk) { return Chunks[static_cast<std::size_t>(chunk)]; }
+    [[nodiscard]] const ChunkLayers& GetChunk(int32_t chunk) const { return Chunks[static_cast<std::size_t>(chunk)]; }
+
+    /** Adds the layers of the chunk that was created last in the grids. UpdatePipes and UpdatePipeEnds have to be called after it. */
+    void AddChunk(const WaterGrids& grids, ChunkLayers layers);
+
+    // The values of any layer, from here or from the grids
+
+    [[nodiscard]] HeightRange GetSpace(const WaterGrids& grids, const LayerId& id) const
+    {
+        return water::GetSpace(GetChunk(id.Chunk), grids.GroundHeights.GetChunkData(id.Chunk), id.Column, id.Layer);
+    }
+    [[nodiscard]] float GetDepth(const WaterGrids& grids, const LayerId& id) const
+    {
+        return id.Layer != TopLayer ? GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)]
+                                    : grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+    }
+    [[nodiscard]] float& GetDepth(WaterGrids& grids, const LayerId& id)
+    {
+        return id.Layer != TopLayer ? GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)]
+                                    : grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+    }
+    [[nodiscard]] float GetOutflowScale(const WaterGrids& grids, const LayerId& id) const
+    {
+        return id.Layer != TopLayer ? GetChunk(id.Chunk).OutflowScales[static_cast<std::size_t>(id.Layer)]
+                                    : grids.OutflowScales.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+    }
+
+    /** The heights that the layers at the ends of a pipe are open to each other at. */
+    [[nodiscard]] HeightRange GetOpening(const WaterGrids& grids, const LayerId& from, const LayerId& to) const
+    {
+        return GetOverlap(GetSpace(grids, from), GetSpace(grids, to));
+    }
+
+    /** Whether a chunk or one next to it has lower layers. If not, all its water is in the grids. */
+    [[nodiscard]] bool HasLayersAround(const WaterGrids& grids, int32_t chunk) const;
+
+    /** Calls fn(from, to, axis) for each side between a column of a chunk and the next one along an axis, with the ids of their top layers. */
+    template <class Fn>
+    void ForEachSide(const WaterGrids& grids, int32_t chunk, Fn&& fn) const;
+
+    /** Calls fn(pipe, id, isStart) for each end of a pipe that is on a layer of a chunk, with the layer and whether it is From. */
+    template <class Fn>
+    void ForEachPipeEnd(int32_t chunk, Fn&& fn) const;
+
+    /** Makes the pipes on all sides of the columns of a chunk again, without flow. */
+    void UpdatePipes(const WaterGrids& grids, int32_t chunk);
+
+    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. */
+    void UpdatePipeEnds(const WaterGrids& grids, int32_t chunk);
+
+    /**
+     * Sums the flows of the pipes on each side of the layers of a chunk, into Flows and TopFlows.
+     * Each side is summed on its own, so the rounding does not depend on how the area is divided into chunks.
+     *
+     * @param onlyOutflows Leaves out the flows that enter the layer.
+     */
+    void SumFlows(int32_t chunk, bool onlyOutflows);
+
+  private:
+    /** Makes the pipes from the columns of a chunk, without flow. */
+    void MakePipes(const WaterGrids& grids, int32_t chunk);
+
+    /** Makes the pipes on the side between two columns. The ids are of their top layers. */
+    void MakePipesBetween(const WaterGrids& grids, const LayerId& from, const LayerId& to, int32_t axis);
+
+    /** Finds the columns of a chunk whose top layer is joined to a lower one, from the pipes. */
+    void FindJoinedColumns(const WaterGrids& grids, int32_t chunk);
+
+  private:
+    std::vector<ChunkLayers> Chunks;
+};
+
+template <class Fn>
+void LowerLayers::ForEachSide(const WaterGrids& grids, int32_t chunk, Fn&& fn) const
+{
+    const core::ColumnSpace& space = grids.Depths.GetSpace();
+    const int32_t lastLocal = core::GetChunkSizeInCells(space) - 1;
+    const core::ChunkNeighbors neighbors = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
+    for (int32_t axis = 0; axis < core::ColumnCoord::AxisCount; ++axis)
+    {
+        const std::optional<int32_t> nextChunk = neighbors.Nexts[static_cast<std::size_t>(axis)];
+        const int32_t stride = core::GetIndexStride(space, axis);
+        core::ForEachColumnInChunk(space, [&](std::size_t index, const core::ColumnCoord& local) {
+            const int32_t column = static_cast<int32_t>(index);
+            const LayerId from{ chunk, column, TopLayer };
+            if (local[axis] < lastLocal)
+            {
+                fn(from, LayerId{ chunk, column + stride, TopLayer }, axis);
+            }
+            else if (nextChunk.has_value())
+            {
+                // The first column along the axis in the next chunk
+                fn(from, LayerId{ *nextChunk, column - lastLocal * stride, TopLayer }, axis);
+            }
+        });
+    }
+}
+
+template <class Fn>
+void LowerLayers::ForEachPipeEnd(int32_t chunk, Fn&& fn) const
+{
+    const ChunkLayers& layers = GetChunk(chunk);
+    for (const Pipe& pipe : layers.Pipes)
+    {
+        fn(pipe, pipe.From, true);
+        if (pipe.To.Chunk == chunk)
+        {
+            fn(pipe, pipe.To, false);
+        }
+    }
+    for (const std::optional<int32_t>& before : layers.Befores)
+    {
+        if (!before.has_value())
+        {
+            continue;
+        }
+        for (const Pipe& pipe : GetChunk(*before).Pipes)
+        {
+            if (pipe.To.Chunk == chunk)
+            {
+                fn(pipe, pipe.To, false);
+            }
+        }
+    }
+}
+} // namespace fudo::sim::water
