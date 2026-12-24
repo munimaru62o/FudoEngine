@@ -174,6 +174,8 @@ class Water
     {
         /** Never empty, and every column is in a chunk. */
         core::ColumnBox Columns;
+        /** The height that chooses the layer in each column (m). */
+        double Height;
         /** The depth added to each column at each step (m). */
         float StepDepth;
     };
@@ -186,6 +188,9 @@ class Water
     {
         /** Never empty, and every column is in a chunk. */
         core::ColumnBox Columns;
+        /** The heights that choose the lowest and the highest layer to drain in each column (m). */
+        double Bottom;
+        double Top;
     };
 
   public:
@@ -254,7 +259,7 @@ class Water
      * - AddWaterCommand: with ErrorCode::OutOfRange if the position is not in a chunk of the water,
      *   or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedDepth on the column.
      * - SetWaterSourceCommand and SetWaterDrainCommand: with ErrorCode::OutOfRange if a column of the box is in no chunk of the water,
-     *   or ErrorCode::InvalidArgument if the box has no column center inside,
+     *   or ErrorCode::InvalidArgument if the box has no column center inside or its bottom is above its top,
      *   or for a source if the volume per second is not more than 0 or one step of it is deeper than MaxAddedDepth on its columns.
      * - The commands that remove never fail.
      */
@@ -355,6 +360,9 @@ class Water
     [[nodiscard]] core::ValidationResult ValidateCommand(const SetWaterDrainCommand& command) const;
     [[nodiscard]] core::ValidationResult ValidateCommand(const RemoveWaterSourceCommand&) const { return core::MakeSuccess(); }
     [[nodiscard]] core::ValidationResult ValidateCommand(const RemoveWaterDrainCommand&) const { return core::MakeSuccess(); }
+
+    /** Finds the columns of the box of a source or a drain. Fails as Enqueue describes. */
+    [[nodiscard]] core::Result<core::ColumnBox> FindPlacementColumns(const core::WorldPos& min, const core::WorldPos& max) const;
 
     /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
     [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;

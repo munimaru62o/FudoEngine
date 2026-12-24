@@ -41,6 +41,7 @@ using fudo::sim::LowerWaterLayer;
 using fudo::sim::MaxGroundHeight;
 using fudo::sim::RemoveWaterDrainCommand;
 using fudo::sim::SetWaterDrainCommand;
+using fudo::sim::SetWaterSourceCommand;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterLayer;
@@ -377,7 +378,8 @@ TEST_CASE("Water that runs through dry layers and drains away does not depend on
         desc.Space.ChunkShift = chunkShift;
         desc.BottomFriction = friction;
         Water water = MakeArea(desc, scene);
-        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, 0.0 }, WorldPos{ 8.0, 8.0, 0.0 } }).IsSuccess());
+        // Over the roof, so it only drains the top layers
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, 20.0 }, WorldPos{ 8.0, 8.0, 20.0 } }).IsSuccess());
         // Enough for all the water to run out where nothing slows it. With friction, a thin film stays
         constexpr int32_t StepsPerPour = 60;
         std::vector<float> values;
@@ -596,6 +598,86 @@ TEST_CASE("A position belongs to the lowest layer whose ceiling is above it", "[
     CHECK_FALSE(water.FindLayer(WorldPos{ 1.5, 0.5, 1.0 }).has_value());
     CHECK_FALSE(water.FindLayer(WorldPos{ nan, 0.5, 1.0 }).has_value());
     CHECK_FALSE(water.IsUnderwater(WorldPos{ 1.5, 0.5, 1.0 }));
+}
+
+TEST_CASE("A source adds to the layer that the middle of its box belongs to", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    Water water = MakeWater(desc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, [](const ColumnCoord&) { return Column{ 10.0f, { Gap{ 5.0f, 8.0f }, Gap{ 0.0f, 2.0f } } }; });
+
+    const float stepDepth = static_cast<float>(ValidDesc.StepSeconds);
+    const auto check = [&](double bottom, double top, const std::vector<float>& expected) {
+        CAPTURE(bottom, top);
+        const std::vector<WaterLayer> before = GetLayers(water, ColumnCoord{ 0, 0 });
+        REQUIRE(water.Enqueue(SetWaterSourceCommand{ 0, WorldPos{ 0.0, 0.0, bottom }, WorldPos{ 1.0, 1.0, top }, 1.0f }).IsSuccess());
+        water.Step();
+        const std::vector<WaterLayer> after = GetLayers(water, ColumnCoord{ 0, 0 });
+        REQUIRE(after.size() == expected.size());
+        for (std::size_t i = 0; i < after.size(); ++i)
+        {
+            CHECK(after[i].Depth - before[i].Depth == Approx(expected[i]).margin(1e-6));
+        }
+    };
+    check(10.0, 12.0, { stepDepth, 0.0f, 0.0f });
+    check(1.0, 11.0, { 0.0f, stepDepth, 0.0f });
+    check(-3.0, 3.0, { 0.0f, 0.0f, stepDepth });
+}
+
+TEST_CASE("A drain empties every layer from the bottom to the top of its box", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    const auto check = [&desc](double bottom, double top, const std::vector<float>& expected) {
+        CAPTURE(bottom, top);
+        Water water = MakeWater(desc);
+        CreateChunk(water, ColumnChunkCoord{ 0, 0 }, [](const ColumnCoord&) { return Column{ 10.0f, { Gap{ 5.0f, 8.0f }, Gap{ 0.0f, 2.0f } } }; });
+        for (const double height : { 10.0, 5.0, 0.0 })
+        {
+            Add(water, ColumnCoord{ 0, 0 }, height, 1.0f);
+        }
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ 0.0, 0.0, bottom }, WorldPos{ 1.0, 1.0, top } }).IsSuccess());
+        water.Step();
+        CHECK(GetDepths(water) == expected);
+    };
+    check(10.0, 12.0, { 0.0f, 1.0f, 1.0f });
+    check(8.0, 12.0, { 0.0f, 1.0f, 1.0f }); // From the ceiling of the second layer
+    check(5.0, 7.0, { 1.0f, 0.0f, 1.0f });
+    check(6.0, 6.0, { 1.0f, 0.0f, 1.0f });
+    check(-3.0, 1.0, { 1.0f, 1.0f, 0.0f });
+    check(1.0, 6.0, { 1.0f, 0.0f, 0.0f });
+    check(6.0, 11.0, { 0.0f, 0.0f, 1.0f });
+    check(-3.0, 11.0, { 0.0f, 0.0f, 0.0f });
+}
+
+TEST_CASE("Sources and drains follow the ground when it changes", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    const Scene hill = [](const ColumnCoord&) { return Column{ 10.0f, {} }; };
+    const Scene cave = [](const ColumnCoord&) { return Column{ 10.0f, { Gap{ 0.0f, 3.0f } } }; };
+    Water water = MakeWater(desc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, hill);
+    const WorldPos min{ 0.0, 0.0, 0.0 };
+    const WorldPos max{ 1.0, 1.0, 2.0 };
+
+    // In the hill, so its water comes out on top until a cave is dug
+    REQUIRE(water.Enqueue(SetWaterSourceCommand{ 0, min, max, 30.0f }).IsSuccess());
+    water.Step();
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 })[0].Depth == Approx(1.0f));
+    ChangeGround(water, cave);
+    water.Step();
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 })[0].Depth == Approx(1.0f));
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 })[1].Depth == Approx(1.0f));
+
+    REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, min, max }).IsSuccess());
+    water.Step();
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 })[0].Depth == Approx(1.0f));
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 })[1].Depth == 0.0f);
+    ChangeGround(water, hill);
+    water.Step();
+    CHECK(GetLayers(water, ColumnCoord{ 0, 0 })[0].Depth == 0.0f);
 }
 
 TEST_CASE("The surface under a floor does not mix with the water on it", "[sim][water][layers]")

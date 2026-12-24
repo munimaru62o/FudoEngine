@@ -13,7 +13,8 @@
  * @brief A source of water, e.g. a spring at the head of a river: adds water at every step over the columns inside its box.
  *
  * Every column whose center is inside the box, seen from above, must be inside the area of the water (AFudoWaterArea).
- * The height of the box is not used. See UFudoPlacementComponent for when it is placed, and UFudoWater::AddSource.
+ * Where there are open spaces under the ground, e.g. under a bridge, the height of the middle of the box chooses the one it adds to.
+ * Elsewhere the height is not used. See UFudoPlacementComponent for when it is placed, and UFudoWater::AddSource.
  */
 UCLASS(ClassGroup = (Fudo), meta = (BlueprintSpawnableComponent, DisplayName = "Fudo Water Source"))
 class FUDORUNTIME_API UFudoWaterSourceComponent : public UFudoPlacementComponent
