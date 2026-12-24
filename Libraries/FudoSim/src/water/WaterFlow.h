@@ -155,8 +155,10 @@ struct FlowSettings
     {
         return 0.0f;
     }
+    // In double, since the ratio can be larger than the largest float in thin water with extreme settings
+    const double ratio = 4.0 * friction * std::abs(flow) / cubedDepth;
     // The quadratic formula, rearranged so that it does not divide by 0 without friction, or lose digits when it is weak
-    return 2.0f * flow / (1.0f + std::sqrt(1.0f + 4.0f * friction * std::abs(flow) / cubedDepth));
+    return static_cast<float>(2.0 * flow / (1.0 + std::sqrt(1.0 + ratio)));
 }
 
 /**

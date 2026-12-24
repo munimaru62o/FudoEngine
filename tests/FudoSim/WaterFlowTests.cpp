@@ -82,6 +82,22 @@ TEST_CASE("Friction weakens a flow, more in shallow water, and never turns it ar
     CHECK(GetFlowAfterFriction(flow, depth, 0.0f) == flow);
 }
 
+TEST_CASE("Friction leaves the right flow for the largest settings that are allowed", "[sim][water-flow]")
+{
+    // Thin water that falls down a very high step
+    constexpr float HighGround = 1.0e6f;
+    constexpr float Depth = 0.001f;
+    constexpr WaterDesc LargeDesc{ ColumnSpace{ 1048576.0, 2 }, 2.0, 5.0e9, 0.0, 1.0e8 };
+    REQUIRE(Validate(LargeDesc, EarthGravity).IsSuccess());
+    const FlowSettings settings = fudo::sim::water::MakeFlowSettings(LargeDesc, EarthGravity);
+    const float flow = fudo::sim::water::UpdateFlow(0.0f, fudo::sim::water::GetLevelDifference(HighGround, Depth, 0.0f, 0.0f), settings);
+    const float passedDepth = fudo::sim::water::GetPassedDepth(HighGround, Depth, 0.0f, 0.0f);
+
+    // Almost all of the flow is lost, so friction / passedDepth^3 * after^2 is about the flow before
+    const double expected = std::sqrt(static_cast<double>(flow) * std::pow(static_cast<double>(passedDepth), 3.0) / settings.Friction);
+    CHECK(fudo::sim::water::GetFlowAfterFriction(flow, passedDepth, settings.Friction) == Approx(expected));
+}
+
 TEST_CASE("Friction stops a flow that has no water to pass through", "[sim][water-flow]")
 {
     using fudo::sim::water::GetFlowAfterFriction;
