@@ -117,7 +117,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 
 | System | What it does |
 |---|---|
-| `NS_FudoLeaves` | Leaves that float down the river with `FudoWaterBlendOnSurface`, and blow along the ground with the wind in the north. |
+| `NS_FudoLeaves` | Leaves that float down the river with `FudoWaterBlendOnSurface`. |
 | `NS_FudoWindTracers` | White streaks that drift with the wind in the air, so the stalls and the flow over the obstacles can be seen. |
 
 ## Limits and troubleshooting

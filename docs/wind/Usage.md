@@ -47,7 +47,7 @@ flowchart LR
 |---|---|
 | 1. Settings | Set the wind settings in Project Settings > Plugins > Fudo (see [Settings](#settings)). The terrain settings and a materials DataTable are needed too, as for the water. |
 | 2. Wind area | Place an `AFudoWindArea` and scale its box over the air where the wind should be, a little larger than the place to watch. Set its `AmbientWind`, the wind that blows in from its sides. |
-| 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the wind should go around, and give them a solid material. |
+| 3. Terrain | Place one or more `AFudoCaptureArea`s over the landscapes and meshes the wind should go around, and give them a solid material (one that blocks the wind, with `bIsSolid` on). |
 | 4. Look at it | Turn on the debug view (console: `Fudo.Debug.ShowWind 1` for an arrow in each wind cell. See [Debug views](../debug/Usage.md)). |
 | 5. Use it | Read the wind with `UFudoWind::FindVelocity`, or give it to Niagara (see [Particles (Niagara)](#particles-niagara)). |
 
@@ -60,7 +60,7 @@ The settings are in Project Settings > Plugins > Fudo. The values of the sample 
 | Setting | Sample | Meaning |
 |---|---|---|
 | `WindCellSize` | 4 m | The edge of one wind cell. A power of two, not smaller than `TerrainCellSize`. The wind is calculated in 3D, so each cell costs far more than a column of water: a few meters is typical. |
-| `WindChunkShift` | 3 | A chunk has 2^shift cells along each axis (3 → 8 × 8 × 8). The area is made of whole chunks. |
+| `WindChunkShift` | 3 | The number of cells along each axis of a chunk, as a power of two. A chunk has 2^shift cells along each axis (3 → 8 × 8 × 8). The area is made of whole chunks. |
 | `WindPressureIterations` | 20 | How many times each calculation evens out the air (1 to 1000). More let the wind go around obstacles and follow a new ambient wind across more cells, and cost more. |
 | `WindStepSeconds` | 0.5 s | How often the wind is calculated. It is rounded to a whole number of steps (`StepsPerSecond`), and the wind of the last calculation is kept in between. Longer times cost less, and respond more slowly to a new ambient wind or to digging. |
 
@@ -70,7 +70,7 @@ The level has no wind (and the error is logged) if the settings are invalid. The
 
 | Part | Meaning |
 |---|---|
-| Box | The area is every wind chunk with a cell whose center is inside the box, so it can reach past the box by up to one chunk. It must be at least one cell thick along each axis, and have at most 2^18 cells (for example 64 × 64 × 64). |
+| Box | Where the wind is calculated. The area is every wind chunk with a cell whose center is inside the box, so it can reach past the box by up to one chunk. It must be at least one cell thick along each axis, and have at most 2^18 cells (for example 64 × 64 × 64). |
 | `AmbientWind` | The wind that blows in from the sides when play begins (cm/s), until `UFudoWind::EnqueueSetAmbientWind` changes it. |
 
 - The cells at the sides of the area hold the ambient wind, and the wind right next to them is less real, so make the box a little larger than the place to watch.
@@ -158,7 +158,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | Map | What it shows |
 |---|---|
 | `L_FudoWind` | The wind over a hill and a wall, drawn as arrows by the debug view. |
-| `L_FudoNiagara` | In the north, the ambient wind blows over a long wall, a hill and a pocket open to the wind, and a fan adds a gust near the ground. Leaves and white streaks drift with it. |
+| `L_FudoNiagara` | In the north, the ambient wind blows over a long wall, a hill and a pocket open to the wind, and a fan adds a gust near the ground. White streaks drift with it. |
 
 In play, the left mouse button digs or places stone (the right one switches between the two), so a hole can be dug through a wall to let the wind through.
 

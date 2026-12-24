@@ -20,6 +20,7 @@
 #include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/space/BoxChunks.h"
 #include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/GridAxis.h"
 
 namespace fudo::sim
 {
@@ -160,23 +161,15 @@ class FaceSampler
         {
             return Outside;
         }
-        // Beyond this many cells from 0 a position is outside the range of cell coordinates, and has no chunk
-        constexpr double MaxCellDistance = 4.0e9;
         std::array<int64_t, AxisCount> firsts{};
         std::array<float, AxisCount> fractions{};
         for (int32_t d = 0; d < AxisCount; ++d)
         {
             // The faces of the axis are on the side toward + of their cells along it, and at the centers along the other axes
             const double faceOffset = d == Axis ? 1.0 : 0.5;
-            const double position = pos[d] / Space.CellSize - faceOffset;
-            // Written so that NaN is outside too
-            if (!(std::abs(position) < MaxCellDistance))
-            {
-                return Outside;
-            }
-            const double first = std::floor(position);
-            firsts[d] = static_cast<int64_t>(first);
-            fractions[d] = static_cast<float>(position - first);
+            const core::AxisBlend blend = core::GetAxisBlend(pos[d], Space.CellSize, faceOffset);
+            firsts[d] = blend.First;
+            fractions[d] = static_cast<float>(blend.Fraction);
         }
         return Blend(firsts, fractions);
     }

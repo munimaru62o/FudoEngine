@@ -25,6 +25,7 @@
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/GridAxis.h"
 
 namespace fudo::sim
 {
@@ -386,29 +387,24 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
     {
         return std::nullopt;
     }
-    // The position in columns from the center of column 0, so the four columns around it start at the floor of it
-    const double x = pos.X / Desc.Space.CellSize - 0.5;
-    const double y = pos.Y / Desc.Space.CellSize - 0.5;
-    const double firstX = std::floor(x);
-    const double firstY = std::floor(y);
-
-    std::array<water::ColumnWater, 4> waters;
-    std::array<const water::ColumnWater*, 4> columns{};
+    // The four columns whose centers are around the position
+    constexpr double CenterOffset = 0.5;
+    const core::AxisBlend x = core::GetAxisBlend(pos.X, Desc.Space.CellSize, CenterOffset);
+    const core::AxisBlend y = core::GetAxisBlend(pos.Y, Desc.Space.CellSize, CenterOffset);
+    std::array<std::optional<water::ColumnWater>, 4> columns;
     for (std::size_t i = 0; i < columns.size(); ++i)
     {
         // In the order of BlendColumns: along X first, then along Y. A column past int32_t has no chunk
-        const int64_t columnX = static_cast<int64_t>(firstX) + static_cast<int64_t>(i % 2);
-        const int64_t columnY = static_cast<int64_t>(firstY) + static_cast<int64_t>(i / 2);
+        const int64_t columnX = x.First + static_cast<int64_t>(i % 2);
+        const int64_t columnY = y.First + static_cast<int64_t>(i / 2);
         const float* groundHeight = TryGetAt(top.GroundHeights, columnX, columnY);
-        if (groundHeight == nullptr)
+        if (groundHeight != nullptr)
         {
-            continue;
+            const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
+            columns[i] = water::ColumnWater{ *groundHeight, top.Depths.Get(around), GetColumnVelocity(around) };
         }
-        const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
-        waters[i] = water::ColumnWater{ *groundHeight, top.Depths.Get(around), GetColumnVelocity(around) };
-        columns[i] = &waters[i];
     }
-    return water::BlendColumns(columns, static_cast<float>(x - firstX), static_cast<float>(y - firstY));
+    return water::BlendColumns(columns, static_cast<float>(x.Fraction), static_cast<float>(y.Fraction));
 }
 
 bool Water::IsUnderwater(const core::WorldPos& pos) const

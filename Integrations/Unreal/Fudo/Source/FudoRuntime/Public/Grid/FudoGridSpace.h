@@ -32,6 +32,8 @@ struct FUDORUNTIME_API FFudoGridSpace
     {
     }
 
+    friend bool operator==(const FFudoGridSpace&, const FFudoGridSpace&) = default;
+
     /** False if there was no grid to get it from (e.g. there is no Fudo world). */
     [[nodiscard]] bool IsSet() const { return Space.CellSize > 0.0; }
 
@@ -40,4 +42,16 @@ struct FUDORUNTIME_API FFudoGridSpace
 
   private:
     fudo::core::GridSpace Space;
+};
+
+// Makes Unreal compare the struct with its operator==. By default it compares only the UPROPERTY members, and there are none,
+// so any two spaces would count as the same. Python then passes an empty space to a function instead of the one it was given,
+// since it skips copying a value that is the same as the default, and Find of an array in a Blueprint finds a wrong space.
+template <>
+struct TStructOpsTypeTraits<FFudoGridSpace> : public TStructOpsTypeTraitsBase2<FFudoGridSpace>
+{
+    enum
+    {
+        WithIdenticalViaEquality = true,
+    };
 };

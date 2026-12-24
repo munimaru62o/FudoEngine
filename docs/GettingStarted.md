@@ -65,7 +65,7 @@ Fudo is set up in Project Settings > Plugins > Fudo.
 They are saved in `Config/DefaultFudo.ini`. The values of the sample can be used as a base: copy [the sample's file](https://github.com/munimaru62o/FudoSampleUnreal/blob/main/Config/DefaultFudo.ini), or set them by hand.
 Its `MaterialsTable` points to the sample's table, so set it to yours afterwards.
 
-1. Make a DataTable of `FFudoMaterialRow`, with the empty material (Id 0, for example air) and at least one solid material (for example stone, with `bIsSolid` on).
+1. Make a DataTable of `FFudoMaterialRow`, with the empty material (Id 0, for example air) and at least one solid material (one that holds water and blocks the wind, for example stone, with `bIsSolid` on).
    Set it as `MaterialsTable`. See [Materials](terrain/Usage.md#materials).
    The table of the sample, `DT_FudoMaterials`, can be brought over with Migrate (right-click it in the Content Browser > Asset Actions > Migrate).
 2. Set the size of the cells of the terrain, the water and the wind.
