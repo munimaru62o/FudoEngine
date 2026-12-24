@@ -8,6 +8,8 @@
 
 #include "FudoNiagaraParametersComponent.generated.h"
 
+class UTexture2D;
+
 /**
  * @class UFudoNiagaraParametersComponent
  * @brief Gives the Niagara systems of its actor the wind and the water of the Fudo world, e.g. for leaves in the wind or things on the water.
@@ -21,10 +23,17 @@
  * - FudoWaterBoundsMin (Position, with Z 0) and FudoWaterBoundsSize (Vector 2D): the area the texture covers, seen from above
  *   (cm, UFudoWater::GetSurfaceBounds). The UV of a particle is (Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize.
  * - FudoWaterFullyWetDepth (Float): the depth (cm) from which a column counts fully as wet near the shore (fudo::sim::FullyWetDepth).
+ *
+ * The surface texture only has the water on top of the ground. A system that also has the user parameter FudoWaterLowerPixels
+ * gets the water under bridges, in tunnels and in caves too, which FudoWaterChooseLowerPixel of FudoWaterColumns.ush explains how to read:
+ * - FudoWaterLowerPixels (Texture): where to find the water under the ground of each column (UFudoLowerWaterTextures::GetPixelsTexture).
+ * - FudoWaterLowerSurface (Texture): that water, with the channels of FudoWaterSurface.
+ * - FudoWaterLowerHeights (Texture): the heights that water is at.
+ *
  * The corners are positions, so Niagara keeps them right far from the origin (Large World Coordinates).
  * The formulas above take Particles.Position in world space, so the emitter has to keep Local Space off (the default),
  * or the system has to transform the position into world space before it samples.
- * The textures stay the same objects while the wind and the water are updated, so the systems keep reading the latest ones.
+ * The textures are updated with the wind and the water, so the systems keep reading the latest ones.
  *
  * @warning The data interfaces sample the textures only in GPU simulations. In a CPU simulation they give a fixed value.
  */
@@ -41,6 +50,9 @@ class FUDONIAGARA_API UFudoNiagaraParametersComponent : public UActorComponent
     static const FName WaterBoundsMinParameterName;
     static const FName WaterBoundsSizeParameterName;
     static const FName WaterFullyWetDepthParameterName;
+    static const FName WaterLowerPixelsParameterName;
+    static const FName WaterLowerSurfaceParameterName;
+    static const FName WaterLowerHeightsParameterName;
 
   public:
     UFudoNiagaraParametersComponent();
@@ -59,4 +71,16 @@ class FUDONIAGARA_API UFudoNiagaraParametersComponent : public UActorComponent
 
   protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+  private:
+    /** Gives the textures of the water under the ground again if they were replaced. Called after the steps of a frame. */
+    void UpdateLowerWater();
+
+  private:
+    /** The lower surface texture that the systems have, to see when it is replaced. Null if none of them reads it. */
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> LowerSurfaceTexture;
+
+    FDelegateHandle SteppedHandle;
 };

@@ -12,6 +12,7 @@
 
 #include "FudoWater.generated.h"
 
+class UFudoLowerWaterTextures;
 class UTexture2D;
 
 /**
@@ -177,6 +178,15 @@ class FUDORUNTIME_API UFudoWater : public UObject
      */
     void SetLowerSurfaceDrawn(bool isDrawn);
 
+    /**
+     * The water under bridges, in tunnels and in caves as textures, which GetSurfaceTexture does not have.
+     * UFudoLowerWaterSurfaceComponent draws them, and UFudoNiagaraParametersComponent gives them to Niagara.
+     *
+     * Created at the first call, and updated after each frame that advanced the Fudo world, so a game that never needs this pays nothing.
+     * Null where GetSurfaceTexture is, or if the chunks of the water are too large for it (logged).
+     */
+    UFudoLowerWaterTextures* GetLowerTextures();
+
     /** The area that the surface texture covers, seen from above (cm): from the outer edges of the columns at its corners. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     FBox2D GetSurfaceBounds() const { return SurfaceBounds; }
@@ -234,6 +244,10 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Null until GetOtherHeightsTexture is called. */
     UPROPERTY()
     TObjectPtr<UTexture2D> OtherHeightsTexture;
+
+    /** Null until GetLowerTextures is called. */
+    UPROPERTY()
+    TObjectPtr<UFudoLowerWaterTextures> LowerTextures;
 
     /** The ground revision of the water that OtherHeightsTexture was written from. */
     uint64 OtherHeightsRevision = 0;

@@ -40,8 +40,8 @@ inline void SetParameters(UMaterialInstanceDynamic& material, UTexture* surface,
     material.SetScalarParameterValue(UFudoWaterParametersComponent::FullyWetDepthParameterName, UFudoWater::GetFullyWetDepth());
 }
 
-/** A pixel of FudoWaterOtherHeights. */
-[[nodiscard]] inline FVector2f MakeOtherHeights(const fudo::sim::SurfaceHeights& heights)
+/** A range of heights for a texture (cm): X the lowest, Y the highest. */
+[[nodiscard]] inline FVector2f MakeHeights(const fudo::sim::SurfaceHeights& heights)
 {
     // A height can be infinite, e.g. where a space is open to the sky. Far beyond any height, but still a finite number for the shader
     constexpr double Highest = 1.0e30;

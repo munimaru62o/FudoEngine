@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -539,8 +540,58 @@ std::vector<bool> FindColumnsNearLower(const SurfaceArea& area, std::span<const 
     return nearColumns;
 }
 
-/** Sets the heights that other surfaces draw at in each column. The levels must be set already, also in the walls. */
-void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, const std::vector<bool>& openColumns,
+/**
+ * The heights nearer to a layer of a column than to its other layers (see LowerSurfaceColumn::OwnHeights).
+ * Without an end below the lowest layer and above the top one.
+ */
+SurfaceHeights GetNearestHeights(const WaterGrids& grids, const LowerLayers& layers, const LayerId& id)
+{
+    SurfaceHeights heights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+    bool isAbove = false;
+    ForEachLayerUpward(GetLayerRange(layers.GetChunk(id.Chunk), id.Column), [&](int32_t layer) {
+        const HeightRange own = layers.GetSpace(grids, id);
+        const HeightRange other = layers.GetSpace(grids, LayerId{ id.Chunk, id.Column, layer });
+        if (layer == id.Layer)
+        {
+            isAbove = true;
+        }
+        else if (!isAbove)
+        {
+            heights.Floor = std::midpoint(other.Ceiling, own.Floor);
+        }
+        else if (heights.Ceiling == std::numeric_limits<float>::infinity())
+        {
+            heights.Ceiling = std::midpoint(own.Ceiling, other.Floor);
+        }
+    });
+    return heights;
+}
+
+/** The heights around a level in the ground of a column, halfway to the layers over and under it. None if the level is in a layer. */
+SurfaceHeights GetHeightsInWall(const WaterGrids& grids, const LowerLayers& layers, const LayerId& top, float level)
+{
+    SurfaceHeights heights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+    bool isInLayer = false;
+    ForEachLayerUpward(GetLayerRange(layers.GetChunk(top.Chunk), top.Column), [&](int32_t layer) {
+        const HeightRange space = layers.GetSpace(grids, LayerId{ top.Chunk, top.Column, layer });
+        if (space.Ceiling < level)
+        {
+            heights.Floor = std::midpoint(space.Ceiling, level);
+        }
+        else if (space.Floor > level)
+        {
+            heights.Ceiling = std::min(heights.Ceiling, std::midpoint(level, space.Floor));
+        }
+        else
+        {
+            isInLayer = true;
+        }
+    });
+    return isInLayer ? SurfaceHeights{} : heights;
+}
+
+/** Sets the heights that other surfaces draw at in each column, and its own. The levels must be set already, also in the walls. */
+void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, const std::vector<bool>& openColumns,
     std::span<const SurfaceLayer> surface, std::span<LowerSurfaceColumn> columns)
 {
     const std::vector<bool> nearColumns = FindColumnsNearLower(area, surface);
@@ -548,11 +599,17 @@ void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const S
     {
         const SurfaceLayer& layer = surface[static_cast<std::size_t>(index)];
         const std::optional<LayerId>& top = area.GetTop(index);
-        if (layer.IsDrawn || !top.has_value())
+        if (!top.has_value())
         {
             continue;
         }
         LowerSurfaceColumn& column = columns[static_cast<std::size_t>(index)];
+        if (layer.IsDrawn)
+        {
+            // Only dry open ground has no layer here (see SetWater)
+            column.OwnHeights = GetNearestHeights(grids, layers, layer.Id.value_or(*top));
+            continue;
+        }
         // Only if this surface is open to it: a cave deep under an entrance has walls there
         const bool isOpenGround = layer.IsOpenGround && openColumns[static_cast<std::size_t>(index)];
         if (isOpenGround || !nearColumns[static_cast<std::size_t>(index)])
@@ -565,6 +622,10 @@ void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const S
         const LayerId other = layer.Id.has_value() ? *layer.Id : layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level));
         const HeightRange space = layers.GetSpace(grids, other);
         column.OtherHeights = SurfaceHeights{ space.Floor, space.Ceiling };
+        if (!layer.Id.has_value())
+        {
+            column.OwnHeights = GetHeightsInWall(grids, layers, *top, column.Level);
+        }
     }
 }
 } // namespace
@@ -590,7 +651,7 @@ void ForEachLowerSurface(const WaterGrids& grids, const LowerLayers& layers, int
             return;
         }
         FillWallLevels(area, surface, columns);
-        SetOtherHeights(grids, layers, area, finder.GetOpenColumns(), surface, columns);
+        SetHeights(grids, layers, area, finder.GetOpenColumns(), surface, columns);
         fn(columns);
     });
 }

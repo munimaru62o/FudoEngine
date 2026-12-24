@@ -11,22 +11,16 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
-#include "RenderUtils.h"
 #include "StaticMeshAttributes.h"
 
-#include <algorithm>
-#include <span>
-
-#include "FudoConversion.h"
 #include "FudoLog.h"
-#include "Rendering/FudoFloatTexture.h"
 #include "Rendering/FudoWaterMaterial.h"
 #include "Rendering/FudoWaterParametersComponent.h"
+#include "World/FudoLowerWaterTextures.h"
+#include "World/FudoWater.h"
 #include "World/FudoWorldSubsystem.h"
 
-#include "fudo/core/space/ColumnSpace.h"
 #include "fudo/sim/water/LowerWaterSurface.h"
-#include "fudo/sim/water/Water.h"
 
 namespace
 {
@@ -34,15 +28,6 @@ namespace
 constexpr int32 ColumnsPastChunk = 2;
 // The shader reads up to 2 columns away from a vertex
 static_assert(ColumnsPastChunk + 2 <= fudo::sim::LowerSurfaceBorder);
-
-/** The plates in a row of the textures, if they are not too large for that many. */
-constexpr int32 PreferredPlatesPerRow = 16;
-
-/**
- * The most plates that are drawn. About as many as can be found in real time: 1000 take almost a whole step of 1/30 s.
- * A level that needs more most likely has far more wet passages than intended.
- */
-constexpr int32 MaxPlates = 1024;
 
 /** A flat mesh with one vertex at the center of each column of a chunk and of ColumnsPastChunk around it. The middle of the chunk is at 0. */
 UStaticMesh* CreatePlateMesh(UObject* owner, int32 chunkColumns, double columnSize)
@@ -136,14 +121,18 @@ void UFudoLowerWaterSurfaceComponent::BeginPlay()
         UE_LOG(LogFudo, Warning, TEXT("%s: there is no water to draw"), *GetPathName());
         return;
     }
-    if (SetUp(*subsystem->GetFudoWorld()->GetWater()))
+    UFudoLowerWaterTextures* textures = subsystem->GetWater()->GetLowerTextures();
+    if (textures == nullptr)
     {
-        SteppedHandle = subsystem->OnStepped.AddUObject(this, &UFudoLowerWaterSurfaceComponent::UpdatePlates);
-        // There can be water already if this was added during play.
-        // Without its plates, the water at the entrances would be hidden until the next step
-        UpdatePlates();
-        subsystem->GetWater()->SetLowerSurfaceDrawn(true);
+        // Logged there
+        return;
     }
+    PlateMesh = CreatePlateMesh(this, textures->GetChunkColumns(), textures->GetColumnSize());
+    SteppedHandle = subsystem->OnStepped.AddUObject(this, &UFudoLowerWaterSurfaceComponent::UpdatePlates);
+    // There can be water already if this was added during play.
+    // Without its plates, the water at the entrances would be hidden until the next step
+    UpdatePlates();
+    subsystem->GetWater()->SetLowerSurfaceDrawn(true);
 }
 
 void UFudoLowerWaterSurfaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -164,117 +153,46 @@ void UFudoLowerWaterSurfaceComponent::EndPlay(const EEndPlayReason::Type EndPlay
         plate.Mesh->DestroyComponent();
     }
     Plates.Empty();
-    PlatesBySurface.Empty();
-    SurfacePixels.Empty();
-    OtherHeightsPixels.Empty();
-    SurfaceTexture = nullptr;
-    OtherHeightsTexture = nullptr;
     Super::EndPlay(EndPlayReason);
-}
-
-bool UFudoLowerWaterSurfaceComponent::SetUp(const fudo::sim::Water& water)
-{
-    const fudo::core::ColumnSpace space = water.GetSpace();
-    const int32 maxTextureSize = static_cast<int32>(GetMax2DTextureDimension());
-    ChunkColumns = fudo::core::GetChunkSizeInCells(space);
-    PlateColumns = fudo::sim::GetLowerSurfaceSize(space);
-    ColumnSize = FudoConversion::FromFudoLength(space.CellSize);
-    PlatesPerRow = FMath::Min(PreferredPlatesPerRow, maxTextureSize / PlateColumns);
-    if (PlatesPerRow == 0)
-    {
-        UE_LOG(LogFudo,
-            Error,
-            TEXT("%s: a chunk of the water has %d columns along a side, more than a texture can have (%d)"),
-            *GetPathName(),
-            ChunkColumns,
-            maxTextureSize);
-        return false;
-    }
-    MaxPlateRows = FMath::Min(FMath::DivideAndRoundUp(MaxPlates, PlatesPerRow), maxTextureSize / PlateColumns);
-    PlateMesh = CreatePlateMesh(this, ChunkColumns, ColumnSize);
-    return true;
 }
 
 void UFudoLowerWaterSurfaceComponent::UpdatePlates()
 {
     const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
-    const fudo::world::World* fudoWorld = subsystem != nullptr ? subsystem->GetFudoWorld() : nullptr;
-    const fudo::sim::Water* water = fudoWorld != nullptr ? fudoWorld->GetWater() : nullptr;
-    if (water == nullptr)
+    UFudoLowerWaterTextures* textures =
+        subsystem != nullptr && subsystem->GetWater() != nullptr ? subsystem->GetWater()->GetLowerTextures() : nullptr;
+    if (textures == nullptr)
     {
         return;
     }
-
-    // --- The surfaces that there are now ---
-    for (FFudoLowerWaterPlate& plate : Plates)
+    // Replaced by a larger one when there are more tiles. It covers another area then, so every plate needs its parameters again
+    const bool isTextureNew = SurfaceTexture != textures->GetSurfaceTexture();
+    SurfaceTexture = textures->GetSurfaceTexture();
+    const TArray<FFudoLowerWaterTile>& tiles = textures->GetTiles();
+    while (Plates.Num() < tiles.Num())
     {
-        plate.bIsFound = false;
-    }
-    for (int32 i = 0; i < water->GetChunkCount(); ++i)
-    {
-        const fudo::core::ColumnChunkCoord chunk = water->GetDepthView(i).GetCoord();
-        int32 number = 0;
-        water->ForEachLowerSurface(i, [&](std::span<const fudo::sim::LowerSurfaceColumn> columns) {
-            if (const int32 index = FindOrAddPlate(FIntVector(chunk.X, chunk.Y, number)); index != INDEX_NONE)
-            {
-                UpdatePlate(index, columns);
-            }
-            ++number;
-        });
-    }
-
-    // --- The ones that are gone ---
-    for (FFudoLowerWaterPlate& plate : Plates)
-    {
-        if (plate.Surface.IsSet() && !plate.bIsFound)
-        {
-            PlatesBySurface.Remove(*plate.Surface);
-            plate.Surface.Reset();
-            plate.Mesh->SetVisibility(false);
-        }
-    }
-    if (!PlatesBySurface.IsEmpty())
-    {
-        UpdateTextures();
-    }
-}
-
-int32 UFudoLowerWaterSurfaceComponent::FindOrAddPlate(const FIntVector& surface)
-{
-    if (const int32* found = PlatesBySurface.Find(surface); found != nullptr)
-    {
-        return *found;
-    }
-    int32 index = Plates.IndexOfByPredicate([](const FFudoLowerWaterPlate& plate) { return !plate.Surface.IsSet(); });
-    if (index == INDEX_NONE)
-    {
-        if (Plates.Num() >= PlatesPerRow * MaxPlateRows)
-        {
-            if (!bHasReportedFull)
-            {
-                bHasReportedFull = true;
-                // Not check(): it depends on the level and on what is dug in it, and the game can go on
-                ensureAlwaysMsgf(false,
-                    TEXT("%s: more than %d surfaces of water under the ground. The others are not drawn, and can leave holes at their entrances"),
-                    *GetPathName(),
-                    Plates.Num());
-            }
-            return INDEX_NONE;
-        }
-        index = Plates.Num();
         AddPlate();
     }
-
-    // --- Its place ---
-    FFudoLowerWaterPlate& plate = Plates[index];
-    plate.Surface = surface;
-    PlatesBySurface.Add(surface, index);
-    // UpdatePlate moves it to the height of the water
-    const FVector2D middle = (FVector2D(surface.X, surface.Y) + 0.5) * ChunkColumns * ColumnSize;
-    plate.Mesh->SetWorldLocation(FVector(middle, 0.0));
-    plate.Mesh->SetVisibility(true);
-    SetPlateParameters(index);
-    return index;
+    for (int32 i = 0; i < tiles.Num(); ++i)
+    {
+        const FFudoLowerWaterTile& tile = tiles[i];
+        FFudoLowerWaterPlate& plate = Plates[i];
+        const bool isSurfaceNew = plate.Surface != tile.Surface;
+        plate.Surface = tile.Surface;
+        if (isSurfaceNew)
+        {
+            plate.Mesh->SetVisibility(tile.Surface.IsSet());
+        }
+        if (!tile.Surface.IsSet())
+        {
+            continue;
+        }
+        if (isSurfaceNew || isTextureNew)
+        {
+            FudoWaterMaterial::SetParameters(*plate.Material, SurfaceTexture, textures->GetHeightsTexture(), textures->GetTileBounds(i));
+        }
+        PlacePlate(plate, tile, textures->GetChunkColumns() * textures->GetColumnSize(), isSurfaceNew);
+    }
 }
 
 void UFudoLowerWaterSurfaceComponent::AddPlate()
@@ -288,6 +206,7 @@ void UFudoLowerWaterSurfaceComponent::AddPlate()
     plate.Mesh->SetMaterial(0, plate.Material);
     plate.Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     plate.Mesh->SetCastShadow(false);
+    plate.Mesh->SetVisibility(false);
     plate.Mesh->bAffectDynamicIndirectLighting = false;
     plate.Mesh->bAffectDistanceFieldLighting = false;
     // Its place is that of the water, wherever the actor is
@@ -296,88 +215,17 @@ void UFudoLowerWaterSurfaceComponent::AddPlate()
     plate.Mesh->SetUsingAbsoluteScale(true);
     plate.Mesh->SetupAttachment(GetOwner()->GetRootComponent());
     plate.Mesh->RegisterComponent();
-
-    // A row of plates more in the pixels, if this one is the first in it
-    const int32 rowCount = FMath::DivideAndRoundUp(Plates.Num(), PlatesPerRow);
-    const int32 pixelCount = rowCount * PlatesPerRow * PlateColumns * PlateColumns;
-    SurfacePixels.SetNumZeroed(pixelCount);
-    OtherHeightsPixels.SetNumZeroed(pixelCount);
 }
 
-void UFudoLowerWaterSurfaceComponent::UpdatePlate(int32 index, std::span<const fudo::sim::LowerSurfaceColumn> columns)
+void UFudoLowerWaterSurfaceComponent::PlacePlate(
+    const FFudoLowerWaterPlate& plate, const FFudoLowerWaterTile& tile, double chunkSize, bool isSurfaceNew)
 {
-    // --- The pixels ---
-    const FIntPoint firstPixel = GetFirstPixel(index);
-    const int32 width = PlatesPerRow * PlateColumns;
-    float lowest = TNumericLimits<float>::Max();
-    float highest = TNumericLimits<float>::Lowest();
-    for (int32 y = 0; y < PlateColumns; ++y)
-    {
-        for (int32 x = 0; x < PlateColumns; ++x)
-        {
-            const fudo::sim::LowerSurfaceColumn& column = columns[y * PlateColumns + x];
-            const FVector velocity = FudoConversion::FromFudoWaterVelocity(column.Velocity);
-            const float level = static_cast<float>(FudoConversion::FromFudoLength(column.Level));
-            const int32 pixel = (firstPixel.Y + y) * width + firstPixel.X + x;
-            SurfacePixels[pixel] = FLinearColor(level,
-                static_cast<float>(FudoConversion::FromFudoLength(column.Depth)),
-                static_cast<float>(velocity.X),
-                static_cast<float>(velocity.Y));
-            OtherHeightsPixels[pixel] = FudoWaterMaterial::MakeOtherHeights(column.OtherHeights);
-            if (column.Depth > 0.0f)
-            {
-                lowest = std::min(lowest, level);
-                highest = std::max(highest, level);
-            }
-        }
-    }
-
-    // --- The height ---
+    const FVector2D middle = (FVector2D(tile.Surface->X, tile.Surface->Y) + 0.5) * chunkSize;
+    const double height = 0.5 * (static_cast<double>(tile.LowestLevel) + tile.HighestLevel);
     // The material puts the vertices at the level, so the height of the mesh is only for the engine, to skip and to sort what it draws.
     // It moves only when the water is far from it: at each step, the engine would take it for a moving object
-    FFudoLowerWaterPlate& plate = Plates[index];
-    plate.bIsFound = true;
-    const double middle = 0.5 * (static_cast<double>(lowest) + highest);
-    const double maxDistance = 0.5 * ChunkColumns * ColumnSize;
-    if (FVector location = plate.Mesh->GetComponentLocation(); FMath::Abs(middle - location.Z) > maxDistance)
+    if (isSurfaceNew || FMath::Abs(height - plate.Mesh->GetComponentLocation().Z) > 0.5 * chunkSize)
     {
-        location.Z = middle;
-        plate.Mesh->SetWorldLocation(location);
+        plate.Mesh->SetWorldLocation(FVector(middle, height));
     }
-}
-
-void UFudoLowerWaterSurfaceComponent::UpdateTextures()
-{
-    const int32 width = PlatesPerRow * PlateColumns;
-    const int32 height = SurfacePixels.Num() / width;
-    if (SurfaceTexture == nullptr || SurfaceTexture->GetSizeY() < height)
-    {
-        // Twice as many rows as needed, so digging a long tunnel does not make new textures again and again
-        const FIntPoint size(width, FMath::Min(2 * height, MaxPlateRows * PlateColumns));
-        SurfaceTexture = FudoFloatTexture::Create(size, PF_A32B32G32R32F, TF_Bilinear, TEXT("FudoLowerWaterSurface"));
-        OtherHeightsTexture = FudoFloatTexture::Create(size, PF_G32R32F, TF_Nearest, TEXT("FudoLowerWaterOtherHeights"));
-        for (int32 i = 0; i < Plates.Num(); ++i)
-        {
-            SetPlateParameters(i);
-        }
-    }
-    FudoFloatTexture::WriteRows(*SurfaceTexture, SurfacePixels);
-    FudoFloatTexture::WriteRows(*OtherHeightsTexture, OtherHeightsPixels);
-}
-
-void UFudoLowerWaterSurfaceComponent::SetPlateParameters(int32 index)
-{
-    const FFudoLowerWaterPlate& plate = Plates[index];
-    if (SurfaceTexture == nullptr || !plate.Surface.IsSet())
-    {
-        // Set when there is a texture and a surface
-        return;
-    }
-    // The area that the whole texture would cover if the pixels of this plate are at its columns.
-    // So the shader needs nothing else to find them, and the material can be the same as for the water on top of the ground
-    const FIntPoint firstPixel = GetFirstPixel(index);
-    const FVector2D firstColumn = FVector2D(plate.Surface->X, plate.Surface->Y) * ChunkColumns - fudo::sim::LowerSurfaceBorder;
-    const FVector2D min = (firstColumn - FVector2D(firstPixel)) * ColumnSize;
-    const FVector2D size = FVector2D(SurfaceTexture->GetSizeX(), SurfaceTexture->GetSizeY()) * ColumnSize;
-    FudoWaterMaterial::SetParameters(*plate.Material, SurfaceTexture, OtherHeightsTexture, FBox2D(min, min + size));
 }

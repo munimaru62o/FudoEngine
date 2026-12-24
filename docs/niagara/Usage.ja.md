@@ -15,6 +15,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 - [ユーザーパラメータ](#ユーザーパラメータ)
 - [水の読み取り](#水の読み取り)
 - [水上に浮かべる](#水上に浮かべる)
+- [橋の下やトンネルの中](#橋の下やトンネルの中)
 - [風の読み取り](#風の読み取り)
 - [サンプルシステム](#サンプルシステム)
 - [制限事項とトラブルシューティング](#制限事項とトラブルシューティング)
@@ -23,7 +24,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 
 - アクターが持つ Niagara システムに、水と風をテクスチャおよびそれらが覆うエリア情報として渡すコンポーネント。
 - 2D テクスチャとしての水（各カラムの水位・深さ・速度）と、ボリュームテクスチャとしての風（各セルの速度）。
-- 岸辺付近で浮かぶパーティクルを水面上に保つためのシェーダー関数。
+- 岸辺付近や橋の下、トンネルの中で、浮かぶパーティクルを水面上に保つためのシェーダー関数。
 
 Fudo はパーティクルを移動させません。システム側がテクスチャを読み取り、たとえば流れや風に乗って葉っぱを運ぶといった処理を決定します。
 
@@ -56,6 +57,15 @@ flowchart LR
 | `FudoWaterBoundsSize` | Vector 2D | X および Y 方向のエリアサイズ（cm） |
 | `FudoWaterFullyWetDepth` | Float | 岸辺付近でカラムが「完全に濡れている」とみなされる深さ（cm） |
 
+橋の下、トンネル、洞窟の中の水（必要なシステムのみ。[橋の下やトンネルの中](#橋の下やトンネルの中) を参照）。  
+`FudoWaterSurface` と `FudoWaterLowerPixels` の両方を持つシステムに設定されます。
+
+| ユーザーパラメータ | 型 | 値 |
+|---|---|---|
+| `FudoWaterLowerPixels` | Texture | 各カラムの地面の下の水が、次の 2 つのテクスチャのどこにあるか |
+| `FudoWaterLowerSurface` | Texture | 地面の下の水（チャンネルは `FudoWaterSurface` と同じ） |
+| `FudoWaterLowerHeights` | Texture | その水がある高さの範囲 |
+
 風：
 
 | ユーザーパラメータ | 型 | 値 |
@@ -65,7 +75,7 @@ flowchart LR
 | `FudoWindBoundsSize` | Vector | エリアのサイズ（cm） |
 
 角の座標は Position 型であるため、原点から遠く離れた場所（Large World Coordinates）でも Niagara 側で精度が保たれます。  
-水や風が変化してもテクスチャ自体は同じオブジェクトのまま維持されるため、システムは常に最新の状態を読み取ります。
+水や風の変化に合わせてテクスチャが更新されるため、システムは常に最新の状態を読み取ります。
 
 ## 水の読み取り
 
@@ -99,6 +109,63 @@ const FFudoWaterColumn column = FudoWaterBlendOnSurface(first, next, above, diag
 Water = float4(column.Level, column.Depth, column.Velocity);
 ```
 
+## 橋の下やトンネルの中
+
+`FudoWaterSurface` には、最も高いソリッドセルの上にある水だけが含まれます。橋の下ではそれが乾いた橋の上面になるため、浮かぶパーティクルはそこで沈んでしまいます。  
+橋の下でも流れるようにするには、3 つの `FudoWaterLower…` パラメータをシステムに追加し、パーティクルの高さに応じて水を選びます。
+
+次の Custom HLSL ノードを、[水上に浮かべる](#水上に浮かべる) のノードの代わりに使います。インクルードファイルは同じです。
+
+```hlsl
+// 入力: Surface, LowerPixels, LowerSurface, LowerHeights (Texture Sample data interface), BoundsMin, BoundsSize, Location, FullyWetDepth. 出力: Water (Vector 4)
+float2 columnCounts, lowerSize;
+Surface.GetTextureDimensions(0, columnCounts);
+LowerSurface.GetTextureDimensions(0, lowerSize);
+const float2 uv = (Location.xy - BoundsMin.xy) / BoundsSize;
+
+// パーティクルの高さにある水：地面の下か、地面の上か
+const int2 place = FudoWaterGetColumn(uv, columnCounts);
+float4 pixels;
+LowerPixels.LoadTexture2D(place.x, place.y, 0, pixels);
+const int2 pixelG = FudoWaterGetLowerPixel(pixels.g, lowerSize);
+const int2 pixelB = FudoWaterGetLowerPixel(pixels.b, lowerSize);
+const int2 pixelA = FudoWaterGetLowerPixel(pixels.a, lowerSize);
+float4 heightsG, heightsB, heightsA;
+LowerHeights.LoadTexture2D(pixelG.x, pixelG.y, 0, heightsG);
+LowerHeights.LoadTexture2D(pixelB.x, pixelB.y, 0, heightsB);
+LowerHeights.LoadTexture2D(pixelA.x, pixelA.y, 0, heightsA);
+const float pixel = FudoWaterChooseLowerPixel(pixels, heightsG, heightsB, heightsA, Location.z);
+
+// パーティクル周辺の 4 カラムを、両方から読み取る
+const FFudoWaterColumnsAround around = FudoWaterGetColumnsAround(uv, columnCounts);
+float4 first, next, above, diagonal;
+Surface.SampleTexture2D(around.FirstUV, 0, first);
+Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, next);
+Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, above);
+Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, diagonal);
+const int2 lower = FudoWaterGetFirstLowerPixel(pixel, lowerSize, uv, columnCounts);
+float4 lowerFirst, lowerNext, lowerAbove, lowerDiagonal;
+LowerSurface.LoadTexture2D(lower.x, lower.y, 0, lowerFirst);
+LowerSurface.LoadTexture2D(lower.x + 1, lower.y, 0, lowerNext);
+LowerSurface.LoadTexture2D(lower.x, lower.y + 1, 0, lowerAbove);
+LowerSurface.LoadTexture2D(lower.x + 1, lower.y + 1, 0, lowerDiagonal);
+
+const FFudoWaterColumn column = FudoWaterBlendOnSurface(
+    FudoWaterChooseColumn(pixel, first, lowerFirst),
+    FudoWaterChooseColumn(pixel, next, lowerNext),
+    FudoWaterChooseColumn(pixel, above, lowerAbove),
+    FudoWaterChooseColumn(pixel, diagonal, lowerDiagonal),
+    around.Fraction,
+    FullyWetDepth);
+Water = float4(column.Level, column.Depth, column.Velocity);
+```
+
+- 入口でも水は滑らかにつながるため、パーティクルは川からトンネルに入り、また外へ流れ出ることができます。
+- 地面の下の乾いた空間では、深さは 0、水位はどこよりもはるかに低い値になります。
+- 満水のトンネルでは水位が天井の高さになるため、浮かぶパーティクルは天井に沿って流れます。
+- トンネルの壁に少し入り込んだパーティクルもトンネルの水を読み取るため、壁に触れても水を見失いません。
+- テクスチャから分かるのは水の場所だけです。パーティクルが壁や橋にめり込まないようにするには、Niagara のコリジョンを使用してください。
+
 ## 風の読み取り
 
 Volume Texture Sample データインターフェースを使い、次の UVW で `FudoWindVelocity` をサンプリングします。
@@ -117,7 +184,7 @@ Volume Texture Sample データインターフェースを使い、次の UVW �
 
 | システム | 動作内容 |
 |---|---|
-| `NS_FudoLeaves` | `FudoWaterBlendOnSurface` を使って川を流れ落ちる葉っぱ。 |
+| `NS_FudoLeaves` | `FudoWaterBlendOnSurface` を使って川を流れ落ちる葉っぱ。橋の下も流れます。 |
 | `NS_FudoWindTracers` | 空中の風に乗って漂う白い軌跡。<br>障害物の上での流れや失速（stalls）を確認できます。 |
 
 ## 制限事項とトラブルシューティング
@@ -129,6 +196,7 @@ Volume Texture Sample データインターフェースを使い、次の UVW �
 | システムに値が渡されない | ユーザーパラメータが不足しているかスペルミスがある、またはレベルに `AFudoWaterArea` や `AFudoWindArea` がない | 上記の表の名前と型、およびログを確認してください。 |
 | プレイ開始後に追加したシステムに値が渡されない | コンポーネントはプレイ開始時にパラメータを設定する | 追加後に `UpdateNiagaraComponents()` を呼び出してください。 |
 | 浮かぶパーティクルが土手に沿って上昇する | 1 回のサンプリングで乾いたカラムの地面までブレンドされてしまう | `FudoWaterBlendOnSurface` で 4 カラムをブレンドしてください（[水上に浮かべる](#水上に浮かべる) を参照）。 |
-| 浮かぶパーティクルが橋の下やトンネルで沈む | `FudoWaterSurface` には最も高いソリッドセルの上にある水だけが含まれ、その下には水がないとみなされる | 未対応です。 |
+| 浮かぶパーティクルが橋の下やトンネルで沈む | `FudoWaterSurface` には最も高いソリッドセルの上にある水だけが含まれ、その下には水がないとみなされる | `FudoWaterLower…` のテクスチャも読み取ってください（[橋の下やトンネルの中](#橋の下やトンネルの中) を参照）。 |
+| 通路がいくつも重なる場所の一部で、浮かぶパーティクルが沈む | Niagara に渡される地面の下の水は、カラムごとに最大 3 つまで | 同じ場所に重なる通路を 3 つまでにしてください。 |
 | Custom HLSL ノードがコンパイルできない | テクスチャを読み取る関数を含む `FudoWater.ush` をインクルードしており、Niagara は CPU 向けにもノードをコンパイルするため | 代わりに `FudoWaterColumns.ush` をインクルードしてください。 |
 | ゲーム中でパーティクルがほとんど動かないが、Niagara エディタでは正しく見える | システムが `Solve Forces and Velocity` の後に `Particles.Velocity` や `Particles.Position` を設定しており、最適化ビルドではソルバの書き込みが保持されないため | ソルバの前に設定してください。Niagara エディタで最適化ビルドの挙動を確認するには、Performance モードをオンにしてください。 |

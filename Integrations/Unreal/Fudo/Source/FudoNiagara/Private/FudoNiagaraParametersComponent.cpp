@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "NiagaraComponent.h"
 #include "NiagaraTypes.h"
+#include "World/FudoLowerWaterTextures.h"
 #include "World/FudoWater.h"
 #include "World/FudoWind.h"
 #include "World/FudoWorldSubsystem.h"
@@ -21,6 +22,9 @@ const FName UFudoNiagaraParametersComponent::WaterSurfaceParameterName(TEXT("Fud
 const FName UFudoNiagaraParametersComponent::WaterBoundsMinParameterName(TEXT("FudoWaterBoundsMin"));
 const FName UFudoNiagaraParametersComponent::WaterBoundsSizeParameterName(TEXT("FudoWaterBoundsSize"));
 const FName UFudoNiagaraParametersComponent::WaterFullyWetDepthParameterName(TEXT("FudoWaterFullyWetDepth"));
+const FName UFudoNiagaraParametersComponent::WaterLowerPixelsParameterName(TEXT("FudoWaterLowerPixels"));
+const FName UFudoNiagaraParametersComponent::WaterLowerSurfaceParameterName(TEXT("FudoWaterLowerSurface"));
+const FName UFudoNiagaraParametersComponent::WaterLowerHeightsParameterName(TEXT("FudoWaterLowerHeights"));
 
 namespace
 {
@@ -78,6 +82,31 @@ bool TryGiveWater(UNiagaraComponent& niagara, UFudoWater* water)
     niagara.SetVariableFloat(UFudoNiagaraParametersComponent::WaterFullyWetDepthParameterName, UFudoWater::GetFullyWetDepth());
     return true;
 }
+
+/**
+ * Gives a Niagara component the water under the ground, if its system reads it.
+ * Without the parameter, the textures are not asked for, since they cost time in each step.
+ *
+ * @param water The water that TryGiveWater gave.
+ * @return The textures, or nullptr if they were not given.
+ */
+UFudoLowerWaterTextures* TryGiveLowerWater(UNiagaraComponent& niagara, UFudoWater& water)
+{
+    if (!HasTextureParameter(niagara, UFudoNiagaraParametersComponent::WaterLowerPixelsParameterName))
+    {
+        return nullptr;
+    }
+    UFudoLowerWaterTextures* textures = water.GetLowerTextures();
+    if (textures == nullptr)
+    {
+        // Logged there
+        return nullptr;
+    }
+    niagara.SetVariableTexture(UFudoNiagaraParametersComponent::WaterLowerPixelsParameterName, textures->GetPixelsTexture());
+    niagara.SetVariableTexture(UFudoNiagaraParametersComponent::WaterLowerSurfaceParameterName, textures->GetSurfaceTexture());
+    niagara.SetVariableTexture(UFudoNiagaraParametersComponent::WaterLowerHeightsParameterName, textures->GetHeightsTexture());
+    return textures;
+}
 } // namespace
 
 UFudoNiagaraParametersComponent::UFudoNiagaraParametersComponent()
@@ -87,10 +116,11 @@ UFudoNiagaraParametersComponent::UFudoNiagaraParametersComponent()
 
 int32 UFudoNiagaraParametersComponent::UpdateNiagaraComponents()
 {
-    const UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
+    UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
     UFudoWind* wind = subsystem != nullptr ? subsystem->GetWind() : nullptr;
     UFudoWater* water = subsystem != nullptr ? subsystem->GetWater() : nullptr;
 
+    LowerSurfaceTexture = nullptr;
     int32 updatedCount = 0;
     TInlineComponentArray<UNiagaraComponent*> niagaras(GetOwner());
     for (UNiagaraComponent* niagara : niagaras)
@@ -98,6 +128,14 @@ int32 UFudoNiagaraParametersComponent::UpdateNiagaraComponents()
         const bool isWindGiven = TryGiveWind(*niagara, wind);
         const bool isWaterGiven = TryGiveWater(*niagara, water);
         updatedCount += isWindGiven || isWaterGiven ? 1 : 0;
+        if (const UFudoLowerWaterTextures* textures = isWaterGiven ? TryGiveLowerWater(*niagara, *water) : nullptr; textures != nullptr)
+        {
+            LowerSurfaceTexture = textures->GetSurfaceTexture();
+        }
+    }
+    if (LowerSurfaceTexture != nullptr && !SteppedHandle.IsValid())
+    {
+        SteppedHandle = subsystem->OnStepped.AddUObject(this, &UFudoNiagaraParametersComponent::UpdateLowerWater);
     }
     return updatedCount;
 }
@@ -106,4 +144,36 @@ void UFudoNiagaraParametersComponent::BeginPlay()
 {
     Super::BeginPlay();
     UpdateNiagaraComponents();
+}
+
+void UFudoNiagaraParametersComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>(); subsystem != nullptr && SteppedHandle.IsValid())
+    {
+        subsystem->OnStepped.Remove(SteppedHandle);
+    }
+    SteppedHandle.Reset();
+    Super::EndPlay(EndPlayReason);
+}
+
+void UFudoNiagaraParametersComponent::UpdateLowerWater()
+{
+    UFudoWorldSubsystem* subsystem = GetWorld()->GetSubsystem<UFudoWorldSubsystem>();
+    UFudoWater* water = subsystem != nullptr ? subsystem->GetWater() : nullptr;
+    if (LowerSurfaceTexture == nullptr || water == nullptr)
+    {
+        return;
+    }
+    // It was created when it was given, and the heights texture is replaced together with it
+    UTexture2D* texture = water->GetLowerTextures()->GetSurfaceTexture();
+    if (texture == LowerSurfaceTexture)
+    {
+        return;
+    }
+    LowerSurfaceTexture = texture;
+    TInlineComponentArray<UNiagaraComponent*> niagaras(GetOwner());
+    for (UNiagaraComponent* niagara : niagaras)
+    {
+        TryGiveLowerWater(*niagara, *water);
+    }
 }
