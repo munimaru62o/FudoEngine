@@ -23,6 +23,8 @@ namespace fudo::sim::water
  * After each part of a step there, the function of the same name here does that part for the lower layers,
  * and corrects the top layer where it is joined to them.
  * So where there are no lower layers, nothing is added to the calculation of the top one.
+ * Chunks whose lower layers cannot have any flow in a step, since they and all around them are dry, are left out of it.
+ * This changes no result, and keeps the many empty spaces of a town with buildings cheap.
  *
  * How the layers are joined is described at LowerLayers.
  * The grids given to each function must be the same ones every time.
@@ -54,6 +56,13 @@ class LowerWater
     void ForEachLayer(int32_t chunk, int32_t column, float cellSize, core::FunctionRef<void(const WaterLayer&)> fn) const;
 
   private:
+    /**
+     * Updates which chunks a step has to calculate (HasActivePipes and HasActiveLayers), from the water at its start.
+     * No water leaves a dry layer, so the flow of a pipe between two of them is always 0 after LimitFlows.
+     * The flows of the pipes that are left out are set to 0 here, since the step before can have left some.
+     */
+    void UpdateActiveChunks(const WaterGrids& grids);
+
     /** How much higher the level of the water at the start of a pipe is than at its end (m). */
     [[nodiscard]] float GetPipeLevelDifference(const WaterGrids& grids, const Pipe& pipe) const;
 

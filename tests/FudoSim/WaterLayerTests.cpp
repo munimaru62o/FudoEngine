@@ -37,6 +37,7 @@ using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
 using fudo::sim::LowerWaterLayer;
 using fudo::sim::MaxGroundHeight;
+using fudo::sim::SetWaterDrainCommand;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterLayer;
@@ -351,6 +352,50 @@ TEST_CASE("The water in the layers does not depend on how the area is divided in
     CHECK(run(0, false) == expected);
     CHECK(run(1, true) == expected);
     CHECK(run(2, false) == expected);
+}
+
+TEST_CASE("Water that runs through dry layers and drains away does not depend on the chunks", "[sim][water][layers]")
+{
+    // The chunks whose layers are dry are left out of the step, and become wet and dry again as the water passes.
+    // Which layers those are depends on the size of the chunks, but it must change nothing.
+    const double friction = GENERATE(0.0, RiverFriction);
+    const bool isTowardPositive = GENERATE(true, false);
+    CAPTURE(friction, isTowardPositive);
+    // Two floors under a roof, which go down in steps to a ditch without a roof at the end
+    const Scene scene = [isTowardPositive](const ColumnCoord& column) {
+        const int32_t distance = isTowardPositive ? column.X - AreaFirst : AreaLast - column.X;
+        const float floor = static_cast<float>(AreaLast - AreaFirst - distance) * 0.5f;
+        return distance == AreaLast - AreaFirst ? Column{ -2.0f, {} }
+                                                : Column{ 20.0f, { Gap{ floor + 3.0f, floor + 5.0f }, Gap{ floor, floor + 2.0f } } };
+    };
+    const auto run = [&](int32_t chunkShift) {
+        WaterDesc desc = ValidDesc;
+        desc.Space.ChunkShift = chunkShift;
+        desc.BottomFriction = friction;
+        Water water = MakeArea(desc, scene);
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, 0.0 }, WorldPos{ 8.0, 8.0, 0.0 } }).IsSuccess());
+        std::vector<float> values;
+        for (int32_t pour = 0; pour < 2; ++pour)
+        {
+            Add(water, ColumnCoord{ isTowardPositive ? AreaFirst : AreaLast, 2 }, -100.0, 5.0f);
+            for (int32_t i = 0; i < 400; ++i)
+            {
+                water.Step();
+                fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+                    water.ForEachLayer(column,
+                        [&values](const WaterLayer& layer) { values.insert(values.end(), { layer.Depth, layer.Velocity.X, layer.Velocity.Y }); });
+                });
+            }
+        }
+        return values;
+    };
+    const std::vector<float> expected = run(3);
+    // Not CHECK(run(...) == expected), which would print every value
+    for (const int32_t chunkShift : { 0, 1, 2 })
+    {
+        CAPTURE(chunkShift);
+        CHECK(std::ranges::equal(run(chunkShift), expected));
+    }
 }
 
 TEST_CASE("Water in many joined layers stays calm up to the longest step that is allowed", "[sim][water][layers]")

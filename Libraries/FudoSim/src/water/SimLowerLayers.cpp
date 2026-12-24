@@ -165,6 +165,7 @@ void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
         {
             FindJoinedColumns(grids, *index);
             SumFlows(*index, false);
+            GetChunk(*index).HasActivePipes = true;
         }
     };
     updateEnds(chunk);
@@ -175,7 +176,9 @@ void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
 void LowerLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
 {
     ChunkLayers& layers = GetChunk(chunk);
-    layers.Befores = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)).Befores;
+    const core::ChunkNeighbors neighbors = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
+    layers.Befores = neighbors.Befores;
+    layers.Nexts = neighbors.Nexts;
 
     std::vector<int32_t>& columns = layers.JoinedColumns;
     columns.clear();
