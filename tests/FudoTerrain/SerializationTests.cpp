@@ -50,6 +50,7 @@ using fudo::terrain::Terrain;
 using fudo::terrain::TerrainCell;
 using fudo::terrain::TerrainChunkChange;
 using fudo::terrain::TerrainDesc;
+using fudo::terrain::TerrainGround;
 
 namespace
 {
@@ -270,12 +271,12 @@ TEST_CASE("A deserialized terrain works like one made with edits", "[terrain][se
         CHECK(changeCount == terrain->GetChunkCount());
     }
 
-    SECTION("It knows the height of the ground")
+    SECTION("It knows the ground")
     {
         const ColumnCoord column{ 1, 1 };
-        const std::optional<double> height = terrain->FindGroundHeight(column, materials);
-        REQUIRE(height.has_value());
-        CHECK(height == original.FindGroundHeight(column, materials));
+        const std::optional<TerrainGround> ground = terrain->FindGround(column, materials);
+        REQUIRE(ground.has_value());
+        CHECK(ground == original.FindGround(column, materials));
     }
 
     SECTION("It can be edited")

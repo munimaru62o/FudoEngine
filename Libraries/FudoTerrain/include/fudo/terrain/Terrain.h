@@ -73,6 +73,21 @@ struct TerrainChunkChange
 };
 
 /**
+ * @struct TerrainGround
+ * @brief The ground in a column of cells, from Terrain::FindGround.
+ */
+struct TerrainGround
+{
+    friend bool operator==(const TerrainGround&, const TerrainGround&) = default;
+
+    /** The top of the filled part of the highest solid cell (m). */
+    double Height;
+
+    /** The material of that cell. */
+    core::MaterialId Material;
+};
+
+/**
  * @struct TerrainGap
  * @brief An open space above the ground, given by Terrain::ForEachGap: from the solid ground up to the solid cells over it.
  */
@@ -189,16 +204,17 @@ class Terrain
     [[nodiscard]] core::MaterialId GetMaterial(const core::CellCoord& cell) const { return GetCell(cell).Material; }
 
     /**
-     * The height of the ground in a column of cells (m):
-     * the top of the filled part of its highest solid cell (MaterialDef::IsSolid, TerrainCell::Fill).
+     * The ground in a column of cells: the top of the filled part of its highest solid cell (MaterialDef::IsSolid, TerrainCell::Fill),
+     * and what it is made of, e.g. to place something on it or to make a mesh of the surface.
      * std::nullopt if the column has no solid cell.
      *
-     * The ground is the highest surface, so a tunnel or a cave under it makes no difference.
+     * The ground is the highest solid surface, so a tunnel or a cave under it makes no difference, and a material on it that is not solid is ignored.
      *
      * @param column    The X and Y of the cells, in the terrain's own cell coordinates.
      * @param materials Tells which materials are solid. Every material in the column must be registered in it.
      */
-    [[nodiscard]] std::optional<double> FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const;
+    [[nodiscard]] FUDO_TERRAIN_API std::optional<TerrainGround> FindGround(
+        const core::ColumnCoord& column, const core::MaterialRegistry& materials) const;
 
     /**
      * Gives fn every gap between the solid cells (MaterialDef::IsSolid) of some columns, seen as one wide column, from the highest to the lowest,
@@ -210,13 +226,13 @@ class Terrain
      *   The open part of a partly filled cell right under a solid one is not a gap.
      * - The space under the lowest solid cell is not a gap, since it has no floor. So there are no gaps if the columns have no solid cell.
      *
-     * If there are any gaps, the first one is open to the sky, and its floor is the highest FindGroundHeight of the columns.
+     * If there are any gaps, the first one is open to the sky, and its floor is the highest ground of the columns (see FindGround).
      *
      * @param columns   The X and Y of the cells, in the terrain's own cell coordinates. Must not be empty (asserts, and gives no gaps).
      * @param materials Tells which materials are solid. Every material in the columns must be registered in it.
      * @param fn        Called as fn(const TerrainGap&).
      * @warning fn must not call ApplyCommands on this terrain.
-     * @note Unlike FindGroundHeight, it goes through every cell of the columns that is in a chunk, down to the lowest chunk.
+     * @note Unlike FindGround, it goes through every cell of the columns that is in a chunk, down to the lowest chunk.
      */
     void ForEachGap(const core::ColumnBox& columns, const core::MaterialRegistry& materials, core::FunctionRef<void(const TerrainGap&)> fn) const;
 

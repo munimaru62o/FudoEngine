@@ -90,7 +90,7 @@ void Terrain::ApplyCommands()
     ChangedChunkSet.clear();
 }
 
-std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const
+std::optional<TerrainGround> Terrain::FindGround(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const
 {
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord chunk = core::CellToChunk(space, core::CellCoord{ column.X, column.Y, 0 });
@@ -111,7 +111,8 @@ std::optional<double> Terrain::FindGroundHeight(const core::ColumnCoord& column,
             if (materials.Get(cell.Material).IsSolid)
             {
                 // In double, since the top of the highest cell does not fit in int32_t
-                return (static_cast<double>(core::ChunkToCell(space, coord).Z) + z + GetFillRatio(cell.Fill)) * space.CellSize;
+                const double height = (static_cast<double>(core::ChunkToCell(space, coord).Z) + z + GetFillRatio(cell.Fill)) * space.CellSize;
+                return TerrainGround{ height, cell.Material };
             }
         }
     }

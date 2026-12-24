@@ -132,6 +132,7 @@ if (terrain != nullptr && terrain->Trace(start, end, hitCell, cellBefore))
 | `EnqueueSetMaterial(Cell, MaterialId, Fill)` | Sets the material of a cell at the next step. The empty material digs it. |
 | `EnqueueFillBox(Min, Max, MaterialId, Fill)` | Sets the material of every cell in a box (both ends included) at the next step. |
 | `GetMaterialId(Cell)` | The material of a cell. |
+| `FindGround(Location, OutHeight, OutMaterialId)` | The height (cm) and the material of the ground at a location, seen from above: the top of the highest solid cell there. False if there is none. |
 | `Trace(Start, End, OutHitCell, OutCellBefore)` | The first filled cell on a segment (cm), for example the cell the player looks at, and the cell before it (where to place something on its surface). |
 | `GetSpace()` | The space of the cells, for the conversions of `UFudoGridLibrary`. |
 
@@ -141,6 +142,24 @@ All of them are also Blueprint nodes (category Fudo | Terrain).
   A gentle slope is made by filling the top cell of each column a little higher than the one before it.
 - The edits are queued and applied together at the next step, so the water and the wind see the new terrain in the same step.
 - `UFudoGridLibrary` converts between locations (cm) and cells: `LocationToCell`, `CellToLocation` (the center of a cell), and `BoxToCells` (the cells whose centers are inside a box, for `EnqueueFillBox`).
+- `FindGround` gives one flat height for each column of cells. It does not blend neighboring columns, and does not see the floor of a tunnel or what is under a bridge.
+
+To read the ground of many columns from C++, for example to make a mesh of the surface, ask the terrain of the core for each column instead.
+It takes about 0.1 ms for 5,000 columns, more where many empty cells are over the ground:
+
+```cpp
+const fudo::world::World* world = GetWorld()->GetSubsystem<UFudoWorldSubsystem>()->GetFudoWorld();
+if (world != nullptr)
+{
+    const fudo::terrain::Terrain& terrain = *world->GetTerrain();
+    fudo::core::ForEachColumnInBox(columns, [&](const fudo::core::ColumnCoord& column) {   // A fudo::core::ColumnBox of cells
+        if (const auto ground = terrain.FindGround(column, world->GetMaterials()))
+        {
+            // ground->Height (m) and ground->Material
+        }
+    });
+}
+```
 
 ## Sample maps
 

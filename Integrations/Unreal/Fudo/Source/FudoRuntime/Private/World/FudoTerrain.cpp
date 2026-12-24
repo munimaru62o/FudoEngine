@@ -10,7 +10,9 @@
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
+#include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Terrain.h"
 
 bool UFudoTerrain::EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId, float Fill)
@@ -62,6 +64,33 @@ bool UFudoTerrain::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, 
 int32 UFudoTerrain::GetMaterialId(const FIntVector& Cell) const
 {
     return FudoWorld != nullptr ? FudoWorld->GetTerrain()->GetMaterial(FudoConversion::ToFudoCell(Cell)) : EmptyMaterialId;
+}
+
+bool UFudoTerrain::FindGround(const FVector& Location, double& OutHeight, int32& OutMaterialId) const
+{
+    OutHeight = 0.0;
+    OutMaterialId = EmptyMaterialId;
+    if (FudoWorld == nullptr)
+    {
+        return false;
+    }
+    const fudo::terrain::Terrain& terrain = *FudoWorld->GetTerrain();
+    // At height 0, so any height of the location is fine
+    const fudo::core::WorldPos pos = FudoConversion::ToFudo(FVector(Location.X, Location.Y, 0.0));
+    const fudo::core::Result<fudo::core::CellCoord> cell = fudo::core::TryWorldToCell(terrain.GetSpace(), pos);
+    if (cell.HasError())
+    {
+        return false;
+    }
+    const std::optional<fudo::terrain::TerrainGround> ground =
+        terrain.FindGround(fudo::core::ColumnCoord{ cell->X, cell->Y }, FudoWorld->GetMaterials());
+    if (!ground.has_value())
+    {
+        return false;
+    }
+    OutHeight = FudoConversion::FromFudoLength(ground->Height);
+    OutMaterialId = ground->Material;
+    return true;
 }
 
 FFudoGridSpace UFudoTerrain::GetSpace() const
