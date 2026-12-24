@@ -53,6 +53,14 @@ void CheckRejected(const GridSpace& space)
 }
 } // namespace
 
+TEST_CASE("Two spaces are equal only if all of their values are", "[core][grid-space]")
+{
+    CHECK(TerrainSpace == GridSpace{ TerrainSpace.CellSize, TerrainSpace.ChunkShift });
+    CHECK_FALSE(TerrainSpace == GridSpace{ TerrainSpace.CellSize * 2.0, TerrainSpace.ChunkShift });
+    CHECK_FALSE(TerrainSpace == GridSpace{ TerrainSpace.CellSize, TerrainSpace.ChunkShift + 1 });
+    CHECK_FALSE(TerrainSpace == GridSpace{});
+}
+
 TEST_CASE("Validate accepts powers of two as CellSize without a fixed range", "[core][grid-space]")
 {
     CHECK(Validate(TerrainSpace).IsSuccess());
