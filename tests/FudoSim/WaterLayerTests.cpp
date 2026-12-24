@@ -664,22 +664,57 @@ TEST_CASE("The surface goes on smoothly from a river to under a bridge", "[sim][
     }
 }
 
-TEST_CASE("The walls of a tunnel do not change the surface next to them", "[sim][water][layers]")
+TEST_CASE("The walls of a tunnel count as dry columns, whatever water is over them", "[sim][water][layers]")
 {
     Water water =
         MakeArea(ValidDesc, [](const ColumnCoord& column) { return column.Y == 0 ? Column{ 10.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 10.0f, {} }; });
     for (int32_t x = AreaFirst; x <= AreaLast; ++x)
     {
         Add(water, ColumnCoord{ x, 0 }, 0.0, 1.0f);
+        for (int32_t y = AreaFirst; y <= AreaLast; ++y)
+        {
+            Add(water, ColumnCoord{ x, y }, 10.0, 2.0f); // A lake on the hill
+        }
     }
     water.Step();
-    for (const double y : { 0.01, 0.5, 0.99 })
+    for (const double y : { 0.0, 0.25, 0.5, 0.75 })
     {
         CAPTURE(y);
         const std::optional<WaterSurface> surface = water.FindSurface(WorldPos{ 0.5, y, 0.5 });
         REQUIRE(surface.has_value());
         CHECK(surface->Level == Approx(1.0f));
-        CHECK(surface->Depth == Approx(1.0f));
+        CHECK(surface->Depth == Approx(1.0 - std::abs(y - 0.5)));
+    }
+}
+
+TEST_CASE("The surface does not jump at the entrance of a tunnel into a hill", "[sim][water][layers]")
+{
+    // A river along X that enters a tunnel at X 1. The banks and the hill are higher than the ceiling
+    Water water = MakeArea(ValidDesc, [](const ColumnCoord& column) {
+        if (column.Y != 0)
+        {
+            return Column{ 10.0f, {} };
+        }
+        return column.X < 1 ? Column{} : Column{ 10.0f, { Gap{ 0.0f, 3.0f } } };
+    });
+    for (int32_t x = AreaFirst; x <= AreaLast; ++x)
+    {
+        Add(water, ColumnCoord{ x, 0 }, 0.0, x < 1 ? 2.0f : 1.0f);
+    }
+    RunSteps(water, 5);
+
+    constexpr double Distance = 1e-6;
+    for (const double y : { 0.01, 0.25, 0.5, 0.75, 0.99 })
+    {
+        CAPTURE(y);
+        const std::optional<WaterSurface> outside = water.FindSurface(WorldPos{ 1.0 - Distance, y, 0.5 });
+        const std::optional<WaterSurface> inside = water.FindSurface(WorldPos{ 1.0 + Distance, y, 0.5 });
+        REQUIRE(outside.has_value());
+        REQUIRE(inside.has_value());
+        CHECK(inside->Level == Approx(outside->Level).margin(1e-4));
+        CHECK(inside->Depth == Approx(outside->Depth).margin(1e-4));
+        CHECK(inside->Velocity.X > 0.1f);
+        CHECK(inside->Velocity.X == Approx(outside->Velocity.X).margin(1e-4));
     }
 }
 

@@ -460,12 +460,18 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
         {
             continue;
         }
-        // Only the layers that the water of this one can go on in, so the water on a bridge does not mix with the water under it
+        // Only the water that is open to the layer of the position, so the water on a bridge does not mix with the water under it
         const int32_t index = core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, around));
         if (const std::optional<water::LayerId> open = GetLower().GetLayers().FindLayerOpenTo(top, *id, *chunk, index, pos.Z); open.has_value())
         {
             const WaterLayer layer = GetLayer(*open);
             columns[i] = water::ColumnWater{ layer.Floor, layer.Depth, layer.Velocity };
+        }
+        else
+        {
+            // A wall, which counts as a dry column like a cliff next to open water.
+            // Left out instead, the depth would jump at the entrance of a tunnel, where the wall is a cliff for the open column
+            columns[i] = water::ColumnWater{ GetLayer(GetLower().GetLayers().FindLayer(*chunk, index, pos.Z)).Floor, 0.0f, WaterVelocity{} };
         }
     }
     return water::BlendColumns(columns, static_cast<float>(x.Fraction), static_cast<float>(y.Fraction));

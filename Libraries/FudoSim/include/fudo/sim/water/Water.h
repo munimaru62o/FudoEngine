@@ -292,9 +292,13 @@ class Water
      * so it changes smoothly as the position moves from column to column (e.g. for things that float on the water).
      * Near the shore, the level is the level of the wet columns most of the way to the center of a dry column next to them,
      * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
-     * Only the layers that are open to the layer of the position are blended,
-     * so the water goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
+     * Only the water in layers that are open to the layer of the position is blended,
+     * so it goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
+     * A column without such a layer (e.g. the wall of a tunnel) counts as dry.
      * std::nullopt outside the chunks of the water, for any position (including NaN).
+     *
+     * @note It can still jump between two columns if a third one has water that is open to only one of them
+     *       (e.g. water on the hill right next to the entrance of a tunnel), or near a ceiling that changes its height there.
      */
     [[nodiscard]] FUDO_SIM_API std::optional<WaterSurface> FindSurface(const core::WorldPos& pos) const;
 
