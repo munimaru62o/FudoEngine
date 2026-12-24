@@ -1322,6 +1322,16 @@ Column Tunnel(const ColumnCoord& column)
     }
     return column.Y == 1 ? Column{ 5.0f, { Gap{ 0.0f, 2.0f } } } : Column{ 5.0f, {} };
 }
+
+/** Two tunnels along X through a hill, one right over the other. */
+Column TwoTunnels(const ColumnCoord& column)
+{
+    if (column.X < -2 || column.X > 5)
+    {
+        return Column{};
+    }
+    return column.Y == 1 ? Column{ 10.0f, { Gap{ 6.0f, 8.0f }, Gap{ 0.0f, 2.0f } } } : Column{ 10.0f, {} };
+}
 } // namespace
 
 TEST_CASE("The surface under a bridge goes on in the open water next to it", "[sim][water][layers][surface]")
@@ -1565,6 +1575,62 @@ TEST_CASE("The places in the walls of a tunnel get the water of the tunnel, but 
         CHECK_FALSE(IsOwnHeight(wall, 4.9f)); // The hill is 5 m high
     }
     CHECK_FALSE(IsOwnHeight(surfaces[0].Get(ColumnCoord{ 1, 4 }), 1.0f));
+}
+
+TEST_CASE("No place belongs to two surfaces, also in the walls between them", "[sim][water][layers][surface]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(0, 2, 3);
+    CAPTURE(desc.Space.ChunkShift);
+    const Scene scene = GENERATE(Scene(RandomLayers), Scene(TwoTunnels), Scene(BridgeOverCave), Scene(BridgeOverShaft));
+    Water water = MakeArea(desc, scene);
+    Add(water, ColumnCoord{ -7, -7 }, 10.0, 200.0f);
+    Add(water, ColumnCoord{ 3, 2 }, -100.0, 50.0f);
+    RunSteps(water, 100);
+
+    int32_t sharedCount = 0;
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        CAPTURE(column);
+        const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, column);
+        std::vector<float> heights;
+        for (const LowerSurface& surface : surfaces)
+        {
+            const SurfaceHeights& own = surface.Get(column).OwnHeights;
+            if (own.Floor <= own.Ceiling)
+            {
+                // Around both ends, but not right at them, where two surfaces are divided
+                heights.insert(
+                    heights.end(), { own.Floor - 0.01f, own.Floor + 0.01f, own.Ceiling - 0.01f, own.Ceiling + 0.01f, surface.Get(column).Level });
+                ++sharedCount;
+            }
+        }
+        for (const float height : heights)
+        {
+            CAPTURE(height);
+            CHECK(std::ranges::count_if(surfaces, [&](const LowerSurface& surface) { return IsOwnHeight(surface.Get(column), height); }) <= 1);
+        }
+    });
+    CHECK(sharedCount > 0);
+}
+
+TEST_CASE("The places in the walls of two tunnels over each other get the water of the nearer one", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, TwoTunnels);
+    Add(water, ColumnCoord{ 1, 1 }, 0.5, 1.0f);
+    Add(water, ColumnCoord{ 1, 1 }, 6.5, 1.0f);
+    water.Step();
+
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 1 });
+    REQUIRE(surfaces.size() == 2);
+    const bool isFirstLower = surfaces[0].Get(ColumnCoord{ 1, 1 }).Level < surfaces[1].Get(ColumnCoord{ 1, 1 }).Level;
+    const LowerSurfaceColumn& lower = surfaces[isFirstLower ? 0 : 1].Get(ColumnCoord{ 1, 2 });
+    const LowerSurfaceColumn& upper = surfaces[isFirstLower ? 1 : 0].Get(ColumnCoord{ 1, 2 });
+    CHECK(IsOwnHeight(lower, lower.Level));
+    CHECK(IsOwnHeight(lower, 2.0f));
+    CHECK_FALSE(IsOwnHeight(lower, 5.0f));
+    CHECK(IsOwnHeight(upper, upper.Level));
+    CHECK(IsOwnHeight(upper, 5.0f));
+    CHECK_FALSE(IsOwnHeight(upper, 2.0f));
 }
 
 TEST_CASE("The surfaces have the same values as the top layer where they meet it", "[sim][water][layers][surface]")

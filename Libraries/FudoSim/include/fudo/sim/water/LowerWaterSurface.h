@@ -68,7 +68,8 @@ struct LowerSurfaceColumn
      * The heights of the places in the column that get their water from this surface, e.g. particles that float on it.
      * They are those of the layer, and go on halfway into the ground to the layers over and under it,
      * so a place a little above the ceiling or below the floor still belongs to it.
-     * In a wall, they are those around the level, halfway to the layers over and under it.
+     * In a wall, they are those around the level, halfway to the layers over and under it, and to the levels of other surfaces in the same wall.
+     * No place in the ground or in a layer belongs to two surfaces, except right at the height where they are divided.
      * There are none where the surface only has the values for the columns next to it, and another surface or the top layer has the places.
      */
     SurfaceHeights OwnHeights;

@@ -541,56 +541,9 @@ std::vector<bool> FindColumnsNearLower(const SurfaceArea& area, std::span<const 
 }
 
 /**
- * The heights nearer to a layer of a column than to its other layers (see LowerSurfaceColumn::OwnHeights).
- * Without an end below the lowest layer and above the top one.
+ * Sets the heights that other surfaces draw at in each column. The levels must be set already, also in the walls.
+ * OwnHeights are only those of the layer, and in a wall only the level. DivideOwnHeights adds the ground around them.
  */
-SurfaceHeights GetNearestHeights(const WaterGrids& grids, const LowerLayers& layers, const LayerId& id)
-{
-    SurfaceHeights heights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
-    bool isAbove = false;
-    ForEachLayerUpward(GetLayerRange(layers.GetChunk(id.Chunk), id.Column), [&](int32_t layer) {
-        const HeightRange own = layers.GetSpace(grids, id);
-        const HeightRange other = layers.GetSpace(grids, LayerId{ id.Chunk, id.Column, layer });
-        if (layer == id.Layer)
-        {
-            isAbove = true;
-        }
-        else if (!isAbove)
-        {
-            heights.Floor = std::midpoint(other.Ceiling, own.Floor);
-        }
-        else if (heights.Ceiling == std::numeric_limits<float>::infinity())
-        {
-            heights.Ceiling = std::midpoint(own.Ceiling, other.Floor);
-        }
-    });
-    return heights;
-}
-
-/** The heights around a level in the ground of a column, halfway to the layers over and under it. None if the level is in a layer. */
-SurfaceHeights GetHeightsInWall(const WaterGrids& grids, const LowerLayers& layers, const LayerId& top, float level)
-{
-    SurfaceHeights heights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
-    bool isInLayer = false;
-    ForEachLayerUpward(GetLayerRange(layers.GetChunk(top.Chunk), top.Column), [&](int32_t layer) {
-        const HeightRange space = layers.GetSpace(grids, LayerId{ top.Chunk, top.Column, layer });
-        if (space.Ceiling < level)
-        {
-            heights.Floor = std::midpoint(space.Ceiling, level);
-        }
-        else if (space.Floor > level)
-        {
-            heights.Ceiling = std::min(heights.Ceiling, std::midpoint(level, space.Floor));
-        }
-        else
-        {
-            isInLayer = true;
-        }
-    });
-    return isInLayer ? SurfaceHeights{} : heights;
-}
-
-/** Sets the heights that other surfaces draw at in each column, and its own. The levels must be set already, also in the walls. */
 void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, const std::vector<bool>& openColumns,
     std::span<const SurfaceLayer> surface, std::span<LowerSurfaceColumn> columns)
 {
@@ -607,7 +560,8 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const Surfac
         if (layer.IsDrawn)
         {
             // Only dry open ground has no layer here (see SetWater)
-            column.OwnHeights = GetNearestHeights(grids, layers, layer.Id.value_or(*top));
+            const HeightRange own = layers.GetSpace(grids, layer.Id.value_or(*top));
+            column.OwnHeights = SurfaceHeights{ own.Floor, own.Ceiling };
             continue;
         }
         // Only if this surface is open to it: a cave deep under an entrance has walls there
@@ -624,7 +578,85 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const Surfac
         column.OtherHeights = SurfaceHeights{ space.Floor, space.Ceiling };
         if (!layer.Id.has_value())
         {
-            column.OwnHeights = GetHeightsInWall(grids, layers, *top, column.Level);
+            column.OwnHeights = SurfaceHeights{ column.Level, column.Level };
+        }
+    }
+}
+/**
+ * The heights nearer to own than to anything else in the column. Without an end where nothing else is over or under it.
+ * None for a level in a wall that is in a layer, and if another surface before this one has the same heights,
+ * e.g. the walls of two tunnels next to each other with the same level.
+ *
+ * @param layers   The heights of all layers of the column.
+ * @param surfaces The heights of all surfaces in the column: of a layer, or a level in a wall (Floor and Ceiling are the same).
+ * @param before   Those of surfaces that come before own.
+ */
+SurfaceHeights GetNearestHeights(const SurfaceHeights& own, std::span<const SurfaceHeights> layers, std::span<const SurfaceHeights> surfaces,
+    std::span<const SurfaceHeights> before)
+{
+    const auto isSame = [&own](const SurfaceHeights& other) { return other.Floor == own.Floor && other.Ceiling == own.Ceiling; };
+    const auto isAround = [&own](const SurfaceHeights& other) { return other.Floor <= own.Floor && own.Ceiling <= other.Ceiling; };
+    const bool isWall = own.Floor == own.Ceiling;
+    if (std::ranges::any_of(before, isSame) || (isWall && std::ranges::any_of(layers, isAround)))
+    {
+        return SurfaceHeights{};
+    }
+    SurfaceHeights nearest{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+    for (const std::span<const SurfaceHeights> others : { layers, surfaces })
+    {
+        for (const SurfaceHeights& other : others)
+        {
+            if (other.Ceiling < own.Floor)
+            {
+                nearest.Floor = std::max(nearest.Floor, std::midpoint(other.Ceiling, own.Floor));
+            }
+            else if (other.Floor > own.Ceiling)
+            {
+                nearest.Ceiling = std::min(nearest.Ceiling, std::midpoint(own.Ceiling, other.Floor));
+            }
+        }
+    }
+    return nearest;
+}
+
+/**
+ * Divides the ground in each column between the surfaces: a place belongs to the nearest layer or level in a wall (see LowerSurfaceColumn::OwnHeights).
+ * It needs all surfaces of the area at once, since the walls of one can be next to those of another, e.g. of two tunnels over each other.
+ */
+void DivideOwnHeights(
+    const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, std::span<std::vector<LowerSurfaceColumn>> surfaces)
+{
+    std::vector<SurfaceHeights> layerHeights;
+    std::vector<SurfaceHeights*> ownHeights;
+    // Before they are changed
+    std::vector<SurfaceHeights> undivided;
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        ownHeights.clear();
+        undivided.clear();
+        for (std::vector<LowerSurfaceColumn>& columns : surfaces)
+        {
+            SurfaceHeights& own = columns[static_cast<std::size_t>(index)].OwnHeights;
+            if (own.Floor <= own.Ceiling)
+            {
+                ownHeights.push_back(&own);
+                undivided.push_back(own);
+            }
+        }
+        if (ownHeights.empty())
+        {
+            continue;
+        }
+        const LayerId& top = *area.GetTop(index);
+        layerHeights.clear();
+        ForEachLayerUpward(GetLayerRange(layers.GetChunk(top.Chunk), top.Column), [&](int32_t layer) {
+            const HeightRange space = layers.GetSpace(grids, LayerId{ top.Chunk, top.Column, layer });
+            layerHeights.push_back(SurfaceHeights{ space.Floor, space.Ceiling });
+        });
+        for (std::size_t i = 0; i < ownHeights.size(); ++i)
+        {
+            const std::span<const SurfaceHeights> before = std::span(undivided).first(i);
+            *ownHeights[i] = GetNearestHeights(undivided[i], layerHeights, undivided, before);
         }
     }
 }
@@ -642,9 +674,10 @@ void ForEachLowerSurface(const WaterGrids& grids, const LowerLayers& layers, int
     {
         return;
     }
-    std::vector<LowerSurfaceColumn> columns;
+    std::vector<std::vector<LowerSurfaceColumn>> surfaces;
     SurfaceFinder finder(grids, layers, area);
     finder.ForEachSurface([&](std::span<SurfaceLayer> surface) {
+        std::vector<LowerSurfaceColumn> columns;
         SetWater(surface, columns, getLayer);
         if (!HasWaterToDraw(area, surface, columns))
         {
@@ -652,8 +685,13 @@ void ForEachLowerSurface(const WaterGrids& grids, const LowerLayers& layers, int
         }
         FillWallLevels(area, surface, columns);
         SetHeights(grids, layers, area, finder.GetOpenColumns(), surface, columns);
-        fn(columns);
+        surfaces.push_back(std::move(columns));
     });
+    DivideOwnHeights(grids, layers, area, surfaces);
+    for (const std::vector<LowerSurfaceColumn>& columns : surfaces)
+    {
+        fn(columns);
+    }
 }
 
 bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerLayers& layers, int32_t chunk, std::span<SurfaceHeights> heights)

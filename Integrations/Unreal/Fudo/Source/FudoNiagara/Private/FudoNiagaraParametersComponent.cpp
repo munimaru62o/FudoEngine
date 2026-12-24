@@ -86,13 +86,15 @@ bool TryGiveWater(UNiagaraComponent& niagara, UFudoWater* water)
 /**
  * Gives a Niagara component the water under the ground, if its system reads it.
  * Without the parameter, the textures are not asked for, since they cost time in each step.
+ * Also not without the parameter of TryGiveWater: the shader reads both.
  *
  * @param water The water that TryGiveWater gave.
  * @return The textures, or nullptr if they were not given.
  */
 UFudoLowerWaterTextures* TryGiveLowerWater(UNiagaraComponent& niagara, UFudoWater& water)
 {
-    if (!HasTextureParameter(niagara, UFudoNiagaraParametersComponent::WaterLowerPixelsParameterName))
+    if (!HasTextureParameter(niagara, UFudoNiagaraParametersComponent::WaterSurfaceParameterName)
+        || !HasTextureParameter(niagara, UFudoNiagaraParametersComponent::WaterLowerPixelsParameterName))
     {
         return nullptr;
     }

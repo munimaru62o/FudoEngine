@@ -129,7 +129,9 @@ int2 FudoWaterGetFirstLowerPixel(float pixel, float2 textureSize, float2 uv, flo
 {
     // The place can be in any of the four columns
     const int2 first = int2(floor(uv * columnCounts - 0.5));
-    return FudoWaterGetLowerPixel(pixel, textureSize) + first - FudoWaterGetColumn(uv, columnCounts);
+    // Clamped for a place outside the area, which gets the column at the edge like in the surface texture
+    const int2 offset = clamp(first - FudoWaterGetColumn(uv, columnCounts), int2(-1, -1), int2(0, 0));
+    return FudoWaterGetLowerPixel(pixel, textureSize) + offset;
 }
 
 /**
