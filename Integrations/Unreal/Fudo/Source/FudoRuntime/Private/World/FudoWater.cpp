@@ -3,7 +3,6 @@
 
 #include "World/FudoWater.h"
 
-#include <algorithm>
 #include <optional>
 #include <span>
 
@@ -11,6 +10,8 @@
 #include "FudoConversion.h"
 #include "FudoLog.h"
 #include "RenderUtils.h"
+#include "Rendering/FudoFloatTexture.h"
+#include "Rendering/FudoWaterMaterial.h"
 
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/ChunkView.h"
@@ -137,18 +138,33 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
         return nullptr;
     }
 
-    SurfaceTexture = UTexture2D::CreateTransient(
-        static_cast<int32>(ColumnCounts.X), static_cast<int32>(ColumnCounts.Y), PF_A32B32G32R32F, TEXT("FudoWaterSurface"));
-    SurfaceTexture->SRGB = false;
-    // Values, not colors: a material samples it as linear colors without any decoding
-    SurfaceTexture->CompressionSettings = TC_HDR;
-    SurfaceTexture->Filter = TF_Bilinear;
-    SurfaceTexture->AddressX = TA_Clamp;
-    SurfaceTexture->AddressY = TA_Clamp;
-    SurfaceTexture->NeverStream = true;
-    SurfaceTexture->UpdateResource();
+    SurfaceTexture = FudoFloatTexture::Create(
+        FIntPoint(static_cast<int32>(ColumnCounts.X), static_cast<int32>(ColumnCounts.Y)), PF_A32B32G32R32F, TF_Bilinear, TEXT("FudoWaterSurface"));
     UpdateSurfaceTexture();
     return SurfaceTexture;
+}
+
+UTexture2D* UFudoWater::GetOtherHeightsTexture()
+{
+    // The same columns as the surface texture, which checks that they fit in a texture
+    const UTexture2D* surface = OtherHeightsTexture == nullptr ? GetSurfaceTexture() : nullptr;
+    if (surface == nullptr || FudoWorld == nullptr)
+    {
+        return OtherHeightsTexture;
+    }
+    OtherHeightsTexture =
+        FudoFloatTexture::Create(FIntPoint(surface->GetSizeX(), surface->GetSizeY()), PF_G32R32F, TF_Nearest, TEXT("FudoWaterOtherHeights"));
+    WriteOtherHeightsTexture();
+    return OtherHeightsTexture;
+}
+
+void UFudoWater::SetLowerSurfaceDrawn(bool isDrawn)
+{
+    if (IsLowerSurfaceDrawn != isDrawn)
+    {
+        IsLowerSurfaceDrawn = isDrawn;
+        WriteOtherHeightsTexture();
+    }
 }
 
 float UFudoWater::GetFullyWetDepth()
@@ -195,6 +211,11 @@ void UFudoWater::Update()
 {
     RemoveGonePlacements();
     UpdateSurfaceTexture();
+    // They change only with the ground
+    if (OtherHeightsTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWater()->GetGroundRevision() != OtherHeightsRevision)
+    {
+        WriteOtherHeightsTexture();
+    }
 }
 
 void UFudoWater::RemoveGonePlacements()
@@ -220,10 +241,9 @@ void UFudoWater::UpdateSurfaceTexture()
     const int32 width = static_cast<int32>(ColumnCounts.X);
     const int32 height = static_cast<int32>(ColumnCounts.Y);
 
-    // Freed by the render thread after it copied them. Columns without a chunk stay 0 (the area is a box around the chunks)
-    const int32 pixelCount = width * height;
-    FLinearColor* pixels = new FLinearColor[pixelCount];
-    std::fill_n(pixels, pixelCount, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+    // Columns without a chunk stay 0 (the area is a box around the chunks)
+    TArray<FLinearColor> pixels;
+    pixels.Init(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), width * height);
 
     TArray<fudo::sim::WaterVelocity> velocities;
     velocities.SetNum(columnsPerChunk);
@@ -248,12 +268,37 @@ void UFudoWater::UpdateSurfaceTexture()
         }
     }
 
-    // Kept until the render thread has copied the pixels, like the pixels
-    FUpdateTextureRegion2D* region = new FUpdateTextureRegion2D(0, 0, 0, 0, width, height);
-    constexpr uint32 BytesPerPixel = sizeof(FLinearColor);
-    SurfaceTexture->UpdateTextureRegions(
-        0, 1, region, width * BytesPerPixel, BytesPerPixel, reinterpret_cast<uint8*>(pixels), [](uint8* data, const FUpdateTextureRegion2D* regions) {
-        delete[] reinterpret_cast<FLinearColor*>(data);
-        delete regions;
-    });
+    FudoFloatTexture::WriteRows(*SurfaceTexture, MoveTemp(pixels));
+}
+
+void UFudoWater::WriteOtherHeightsTexture()
+{
+    if (OtherHeightsTexture == nullptr || FudoWorld == nullptr)
+    {
+        return;
+    }
+    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::core::ColumnSpace space = water.GetSpace();
+    const int32 width = OtherHeightsTexture->GetSizeX();
+    TArray<FVector2f> pixels;
+    pixels.Init(FudoWaterMaterial::MakeOtherHeights(fudo::sim::SurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
+    TArray<fudo::sim::SurfaceHeights> heights;
+    heights.SetNum(fudo::core::GetCellsPerChunk(space));
+    // Without anything that draws the lower surfaces, the one on top of the ground goes on up to the entrances
+    const int32 chunkCount = IsLowerSurfaceDrawn ? water.GetChunkCount() : 0;
+    for (int32 i = 0; i < chunkCount; ++i)
+    {
+        if (!water.GetLowerSurfaceHeights(i, std::span<fudo::sim::SurfaceHeights>(heights.GetData(), static_cast<std::size_t>(heights.Num()))))
+        {
+            continue;
+        }
+        const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, water.GetDepthView(i).GetCoord());
+        for (int32 index = 0; index < heights.Num(); ++index)
+        {
+            const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, index);
+            pixels[(column.Y - FirstColumn.Y) * width + (column.X - FirstColumn.X)] = FudoWaterMaterial::MakeOtherHeights(heights[index]);
+        }
+    }
+    OtherHeightsRevision = water.GetGroundRevision();
+    FudoFloatTexture::WriteRows(*OtherHeightsTexture, MoveTemp(pixels));
 }

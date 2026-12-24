@@ -12,6 +12,11 @@
 // - FudoWaterFullyWetDepth: the depth (a Scalar parameter, cm) from which a column counts fully as wet near the shore,
 //   for the functions that take a fullyWetDepth. With it, the shore counts a column as wet from the same depth as UFudoWater::FindSurface.
 //   Only this depth is shared: the level near the shore is found differently, so the drawn surface and FindSurface can differ there.
+// - FudoWaterOtherHeights: the heights in each column of FudoWaterSurface that another surface draws the water at
+//   (a Texture Object parameter). R is the lowest and G the highest (cm). Only for FudoWaterIsDrawnByOther.
+//
+// AFudoLowerWaterSurface gives the same parameters to the material that it draws the water under bridges and in tunnels with.
+// Each of its meshes reads a part of the texture, and FudoWaterBounds is set so that its locations are at its own part.
 //
 // Usage: add /Plugin/Fudo/FudoWater.ush to the Include File Paths of a Custom node, give it the parameters as inputs
 // (a Texture Object input named Surface also gives SurfaceSampler), and call the functions in its code:
@@ -146,4 +151,27 @@ FFudoWaterVertex FudoWaterGetVertex(Texture2D surface, SamplerState surfaceSampl
     const float previousY = FudoWaterGetLevelToDraw(surface, surfaceSampler, uv - float2(0, texel.y), texel, fullyWetDepth, neighborVisibility);
     vertex.Slope = float2(nextX - previousX, nextY - previousY) / (2.0 * columnSize);
     return vertex;
+}
+
+/**
+ * Whether another surface draws the water at a location, so this one has to be hidden there (e.g. with an opacity of 0).
+ * The surface of the open water and the one in a tunnel both reach over the entrance. With this, one ends where the other begins:
+ * in the open water a little in front of the entrance, where both have the same values.
+ *
+ * @param otherHeights FudoWaterOtherHeights.
+ * @param location     The pixel (cm), with the offsets that the material gives the mesh.
+ */
+bool FudoWaterIsDrawnByOther(Texture2D otherHeights, float3 location, float4 bounds)
+{
+    float width;
+    float height;
+    otherHeights.GetDimensions(width, height);
+    const float2 uv = FudoWaterGetUV(location.xy, bounds);
+    if (any(uv < 0.0) || any(uv >= 1.0))
+    {
+        return false;
+    }
+    // The column itself, not blended with those around it
+    const float2 heights = otherHeights.Load(int3(int2(uv * float2(width, height)), 0)).rg;
+    return location.z >= heights.x && location.z <= heights.y;
 }
