@@ -15,8 +15,6 @@ namespace fudo::sim
  * @brief Adds water once to the column that contains a position, e.g. for a splash or a bucket of water.
  *
  * For water that keeps coming (e.g. a spring), see SetWaterSourceCommand.
- *
- * @note The height of the position is not used: a column has only one body of water, on top of its ground.
  */
 struct AddWaterCommand
 {

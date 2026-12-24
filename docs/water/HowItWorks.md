@@ -9,6 +9,7 @@ The details of each function are in the comments of the headers. This page gives
 
 - [Overview](#overview)
 - [Columns](#columns)
+- [Water under the ground](#water-under-the-ground)
 - [One step](#one-step)
 - [Virtual pipes](#virtual-pipes)
 - [The area and its edges](#the-area-and-its-edges)
@@ -33,7 +34,7 @@ flowchart TB
         World["World (FudoWorld)<br/>builds the modules, orders the step"]
         Terrain["Terrain (FudoTerrain)<br/>cells of materials"]
         Water["Water (FudoSim)<br/>columns of water"]
-        Updater["WaterGroundUpdater<br/>terrain to ground heights"]
+        Updater["WaterGroundUpdater<br/>terrain to ground and open spaces"]
     end
     Subsystem --> World
     WaterObject --> Water
@@ -43,12 +44,12 @@ flowchart TB
     World --> Water
     World --> Updater
     Updater -- reads --> Terrain
-    Updater -- sets ground heights --> Water
+    Updater -- sets the ground and the spaces under it --> Water
 ```
 
 - The core does not know Unreal Engine. The plugin converts between centimeters and meters, and the axes are the same (Z up).
-- The water does not read the terrain. The world has a coupling rule (`WaterGroundUpdater`) that asks the terrain for the height of the ground
-  and gives it to the water. The water only knows the ground height of each column.
+- The water does not read the terrain. The world has a coupling rule (`WaterGroundUpdater`) that asks the terrain for the open spaces of each column
+  and gives them to the water. The water only knows the ground height of each column and the spaces under it.
 
 ## Columns
 
@@ -70,8 +71,35 @@ The water is a 2D grid seen from above. Each cell of it is a **column**, from th
   It is 0 in columns shallower than 1 mm, where dividing by the depth would give huge speeds.
 - Columns are grouped into square chunks (for example 16 × 16 columns). The size of a column and of a chunk are settings.
 
-**One ground per column.** The water in a column reaches from its ground up to its level without a gap.
-This keeps the calculation 2D and fast, but water cannot flow under a bridge or into a tunnel below the ground.
+## Water under the ground
+
+A column can have more than one open space, for example on a bridge and under it. Each space holds its own **layer** of water:
+
+- The **top layer** stands on the ground, the highest solid cell of the column, and is open to the sky. Every column has one.
+- Each open space under the ground is a **lower layer** with a floor and a ceiling, for example under a bridge, in a tunnel or in a cave.
+
+Inside a layer, the water reaches from its floor up to its level without a gap. This keeps the calculation 2D and fast.
+
+**Between columns.** Water flows between two layers of neighboring columns if they are open to each other at some height.
+So the river on the open ground flows into the layer under a bridge, and out again on the other side.
+A layer that is open to several layers on one side shares the width of that side equally between them.
+
+**Under pressure.** Water in a full tunnel presses against its ceiling. A layer keeps this pressure as extra depth, more than its height:
+floor + depth is the level that the water would rise to if the ceiling were not there.
+So water rises on the other side of a tunnel that goes down and up again.
+The price is that a full tunnel holds more water than would really fit in it. If its ceiling is dug away, the surface rises there for a moment and then spreads.
+
+**When the terrain changes,** no water is lost:
+
+| Change | What happens to the water |
+|---|---|
+| A bridge is placed in the water | The space under it is filled first, and the rest stays on top. |
+| A bridge is removed | The water on it and under it add up. |
+| A tunnel is filled in | Its water is pushed out into the spaces it was joined to. |
+
+Water that falls through the air (a waterfall) is not calculated, and neither is air that is trapped under a ceiling.
+
+Dry lower layers cost almost nothing, since they are left out of the step in whole chunks until water comes near.
 
 ## One step
 
@@ -79,7 +107,7 @@ The world advances in fixed steps (for example 30 per second). In each step:
 
 ```mermaid
 flowchart LR
-    A["Terrain edits<br/>are applied"] --> B["Ground heights<br/>of the water are updated"] --> C["Water is added<br/>(queued commands)"] --> S["Sources add water,<br/>drains empty columns"] --> D["Water flows"]
+    A["Terrain edits<br/>are applied"] --> B["The ground and the spaces<br/>under it are updated"] --> C["Water is added<br/>(queued commands)"] --> S["Sources add water,<br/>drains empty columns"] --> D["Water flows"]
 ```
 
 The water flows in five stages. Each stage reads only what the stages before it wrote, so the result does not depend on the order in which the chunks are visited.
@@ -175,29 +203,36 @@ flowchart LR
 ## Ground from the terrain
 
 The terrain is a 3D grid of cells, each with a material and how much of it is filled from its bottom.
-The ground of a water column is the top of the highest **solid** cell under it.
+The ground of a water column is the top of the highest **solid** cell under it,
+and the open spaces between the solid cells below that are its lower layers.
 
 ```mermaid
 flowchart LR
     Edit["A terrain edit<br/>changes some chunks"] --> Changed["The world finds the<br/>changed terrain chunks"]
     Changed --> Over["The water chunks<br/>over them"]
-    Over --> Heights["Ground height of each column:<br/>the highest solid top in it,<br/>or the floor of the area"]
+    Over --> Heights["Ground height of each column:<br/>the highest solid top in it,<br/>or the floor of the area.<br/>And the open spaces under it"]
     Heights --> Set["Given to the water"]
 ```
 
-- The terrain answers the height of the ground. The coupling rule only decides which columns need it again and gives them the result.
-- A column may be larger than the terrain cells. Then it covers several of them, and the **highest** counts.
-  So water never leaks through a wall thinner than a column, but a ditch narrower than a column may carry no water.
+- The terrain finds the open spaces. The coupling rule only decides which columns need them again and gives them the result.
+- A space needs at least one cell of height that is completely open. Its ceiling is always at the boundary of a cell.
+- The space under the lowest solid cell is not a layer, since it has no floor in the terrain. Otherwise a hole dug through the ground would let the water spread under all of it.
+  So a river under a bridge needs some terrain as its bed: without any, the bridge is a wall down to the floor of the area.
+- Nothing below the floor of the area has water, also not a cave or a tunnel.
+- A column may be larger than the terrain cells. Then it covers several of them, and a height is open only if it is open in **all** of them.
+  So water never leaks through a wall thinner than a column, but a ditch or a tunnel narrower than a column may carry no water.
   The same size for both is best.
 - Only the water chunks over terrain chunks that changed are calculated again (the terrain keeps a revision number for each change).
-- When the ground of a column changes, its **depth stays the same**: the water rises or falls with the ground.
+- When the ground of a column without lower layers changes, its **depth stays the same**: the water rises or falls with the ground.
   This keeps the total amount of water, so terrain placed in a lake lifts the water around it.
+  For columns with lower layers, see [Water under the ground](#water-under-the-ground).
 
 ## The water at a position
 
 Things that float, or effects on the water, need the water at any position, not only at the centers of the columns.
 If they took the value of the column they are in, it would jump when they cross from one column to the next.
 So the water at a position is blended from the four columns whose centers are around it.
+Only the top layer is read for now, so this is the water on a bridge and not the water under it.
 
 <img src="images/surface-blend.svg" alt="Blending the four columns around a position" width="468">
 
@@ -213,7 +248,7 @@ So the water at a position is blended from the four columns whose centers are ar
 
 ## Drawing the water
 
-The water is given to materials as a texture with one pixel for each column of the area:
+The water is given to materials as a texture with one pixel for each column of the area. It holds the top layer only for now:
 
 | Channel | Value |
 |---|---|

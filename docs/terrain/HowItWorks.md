@@ -111,7 +111,8 @@ Others do not go through the cells to find what they need. The terrain knows how
 
 | Question | Function | Asked by |
 |---|---|---|
-| How high is the ground in this column? | `FindGroundHeight` | The water |
+| Where are the open spaces between the solid cells of this column? | `ForEachGap` | The water, for its ground and the spaces under it |
+| How high is the ground in this column? | `FindGroundHeight` | Users of the core, e.g. to place something on it |
 | How much of this box is solid? | `GetSolidShare` | The wind, for its cells |
 | How much of this box is blocked, seen through along an axis? | `GetBlockedShare` | The wind, for the faces of its cells |
 | Which filled cell does this line hit first? | `Trace` | The game, to pick a cell |
@@ -124,6 +125,10 @@ height = (Z of the cell + Fill / 255) × CellSize
 
 For example, with cells of 0.5 m, a highest solid cell at Z = 3 with a fill of 102 has its top at (3 + 0.4) × 0.5 = 1.7 m.
 Only the highest one counts, so a tunnel below it makes no difference, and the deck of a bridge is the ground of the column.
+
+**The open spaces** of a column are given from the highest to the lowest, each with its floor and its ceiling. The highest one stands on the ground and is open to the sky.
+The space under the lowest solid cell is not one of them, since it has no floor.
+How the water uses them is in [Water under the ground](../water/HowItWorks.md#water-under-the-ground).
 
 **The two shares** differ in what they are for. A thin wall fills little of a box, but blocks every line through it.
 Seen from the side, a partly filled cell blocks only as high as it is filled. Seen from above or below, it blocks completely, because its bottom is covered.

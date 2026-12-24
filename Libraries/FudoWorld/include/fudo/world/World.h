@@ -49,6 +49,7 @@ struct WaterAreaDesc
     /**
      * The lowest height of the ground (m), within sim::MaxGroundHeight.
      * It is the ground where the terrain has nothing solid above this height, e.g. where nothing was placed or everything was dug away.
+     * There is no water below it, also not in a cave or a tunnel of the terrain.
      */
     float FloorHeight = 0.0f;
 };
@@ -109,7 +110,8 @@ struct WorldDesc
     /**
      * The water on the surface, or nullptr for a world without water.
      * With a terrain too, the terrain is the ground of the water, and Space.CellSize must not be smaller than the terrain's.
-     * The same size is best: with larger columns, a ditch narrower than a column may carry no water.
+     * The water also flows through the open spaces in the terrain, e.g. under a bridge or in a tunnel.
+     * The same size is best: with larger columns, a ditch or a tunnel narrower than a column may carry no water.
      *
      * @note When the terrain changes, the ground under each whole water chunk that it touches is calculated again.
      *       So with larger columns, the cost of an edit grows with the square of the size ratio.

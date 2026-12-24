@@ -24,6 +24,7 @@
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/water/WaterLayer.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Serialization.h"
 #include "fudo/terrain/Terrain.h"
@@ -45,6 +46,7 @@ using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
+using fudo::sim::WaterLayer;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
@@ -108,6 +110,17 @@ void AddWaterOnLeft(World& world, float volume)
     ForEachColumnInBox(Left, [&](const ColumnCoord& column) { AddWater(world, column, columnVolume); });
 }
 
+/** An open space in a column, from its floor up to its ceiling (m). */
+using Space = std::pair<float, float>;
+
+/** The spaces for water in a column, from the highest to the lowest. */
+std::vector<Space> GetSpaces(const World& world, const ColumnCoord& column)
+{
+    std::vector<Space> spaces;
+    world.GetWater()->ForEachLayer(column, [&spaces](const WaterLayer& layer) { spaces.emplace_back(layer.Floor, layer.Ceiling); });
+    return spaces;
+}
+
 float GetGround(const World& world, const ColumnCoord& column)
 {
     const float* height = world.GetWater()->TryGetGroundHeight(column);
@@ -115,12 +128,14 @@ float GetGround(const World& world, const ColumnCoord& column)
     return *height;
 }
 
-/** The amount of water in the columns whose X is from firstX to lastX (m^3). */
+/** The amount of water in all layers of the columns whose X is from firstX to lastX (m^3). */
 double GetVolume(const World& world, int32_t firstX, int32_t lastX)
 {
     double depths = 0.0;
     const ColumnBox columns{ ColumnCoord{ firstX, FirstColumn }, ColumnCoord{ lastX, LastColumn } };
-    ForEachColumnInBox(columns, [&](const ColumnCoord& column) { depths += static_cast<double>(world.GetWater()->GetDepth(column)); });
+    ForEachColumnInBox(columns, [&](const ColumnCoord& column) {
+        world.GetWater()->ForEachLayer(column, [&depths](const WaterLayer& layer) { depths += static_cast<double>(layer.Depth); });
+    });
     return depths * CellSize * CellSize;
 }
 } // namespace
@@ -257,7 +272,7 @@ TEST_CASE("The ground of the water is the top of the highest solid cell", "[worl
     setCell(100, Stone);
     CHECK(GetGround(world, column) == 101.0f * CellHeight);
 
-    // A change under the highest cell (digging a tunnel) changes nothing
+    // A change under the highest cell (digging a tunnel) does not change the ground
     setCell(0, EmptyMaterialId);
     CHECK(GetGround(world, column) == 101.0f * CellHeight);
     setCell(0, Stone);
@@ -277,15 +292,70 @@ TEST_CASE("The ground of the water is the top of the highest solid cell", "[worl
     CHECK(GetGround(world, column) == FloorHeight + CellHeight);
 }
 
+TEST_CASE("The water has a layer for each open space of the terrain", "[world][water][layers]")
+{
+    constexpr float Open = std::numeric_limits<float>::infinity();
+    World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
+    const ColumnCoord column{ -3, 2 };
+    const auto fill = [&](int32_t minZ, int32_t maxZ, MaterialId material) {
+        Fill(world, CellCoord{ column.X, column.Y, minZ }, CellCoord{ column.X, column.Y, maxZ }, material);
+        world.Step();
+    };
+
+    // A bridge over the ground
+    fill(FloorCell, -1, Stone);
+    fill(4, 4, Stone);
+    CHECK(GetSpaces(world, column) == std::vector<Space>{ { 2.5f, Open }, { 0.0f, 2.0f } });
+    CHECK(GetSpaces(world, ColumnCoord{ column.X + 1, column.Y }) == std::vector<Space>{ { FloorHeight, Open } });
+
+    // A second floor, which leaves only one cell open under it
+    fill(1, 1, Stone);
+    CHECK(GetSpaces(world, column) == std::vector<Space>{ { 2.5f, Open }, { 1.0f, 2.0f }, { 0.0f, 0.5f } });
+
+    // A material that is not a wall for fluids leaves the space open
+    fill(0, 0, Leaves);
+    CHECK(GetSpaces(world, column).size() == 3);
+
+    // Filled in, and the bridge removed
+    fill(0, 0, Stone);
+    fill(4, 4, EmptyMaterialId);
+    CHECK(GetSpaces(world, column) == std::vector<Space>{ { 1.0f, Open } });
+}
+
+TEST_CASE("Open spaces of the terrain below the floor of the area have no water", "[world][water][layers]")
+{
+    constexpr float Open = std::numeric_limits<float>::infinity();
+    World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
+    // Ground far below the floor, and two bridges over it. The upper one is above the floor
+    Fill(world, CellCoord{ 0, 0, FloorCell - 10 }, CellCoord{ 0, 0, FloorCell - 10 }, Stone);
+    Fill(world, CellCoord{ 0, 0, FloorCell - 5 }, CellCoord{ 0, 0, FloorCell - 5 }, Stone);
+    world.Step();
+    CHECK(GetSpaces(world, ColumnCoord{ 0, 0 }) == std::vector<Space>{ { FloorHeight, Open } });
+
+    Fill(world, CellCoord{ 0, 0, 0 }, CellCoord{ 0, 0, 0 }, Stone);
+    world.Step();
+    CHECK(GetSpaces(world, ColumnCoord{ 0, 0 }) == std::vector<Space>{ { CellHeight, Open }, { FloorHeight, 0.0f } });
+}
+
 TEST_CASE("Terrain above the limit of the water is ground at the limit", "[world][water]")
 {
     World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
-    REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, std::numeric_limits<int32_t>::max() }, Stone }).IsSuccess());
+    constexpr int32_t LastCell = std::numeric_limits<int32_t>::max();
+    REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, LastCell }, Stone }).IsSuccess());
     world.Step();
     CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == fudo::sim::MaxGroundHeight);
+    CHECK(GetSpaces(world, ColumnCoord{ 0, 0 }).size() == 1);
+
+    // The spaces under it are cut at the limit too: one reaches over it, and one is completely above it
+    REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, LastCell - 2 }, Stone }).IsSuccess());
+    REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, 0 }, Stone }).IsSuccess());
+    world.Step();
+    const std::vector<Space> spaces = GetSpaces(world, ColumnCoord{ 0, 0 });
+    REQUIRE(spaces.size() == 2);
+    CHECK(spaces[1] == Space{ CellHeight, fudo::sim::MaxGroundHeight });
 }
 
-TEST_CASE("The ground heights match the terrain for any sizes of the cells and chunks", "[world][water]")
+TEST_CASE("The ground and the layers match the terrain for any sizes of the cells and chunks", "[world][water]")
 {
     const int32_t terrainChunkShift = GENERATE(0, 2, 4);
     const int32_t waterChunkShift = GENERATE(0, 2, 4);
@@ -304,24 +374,52 @@ TEST_CASE("The ground heights match the terrain for any sizes of the cells and c
     const int32_t columnsPerChunk = 1 << waterChunkShift;
     const ColumnCoord firstColumn{ area.MinChunk.X * columnsPerChunk, area.MinChunk.Y * columnsPerChunk };
     const ColumnCoord lastColumn{ (area.MaxChunk.X + 1) * columnsPerChunk - 1, (area.MaxChunk.Y + 1) * columnsPerChunk - 1 };
+    constexpr int32_t BottomCell = FloorCell - 3;
     constexpr int32_t TopCell = 12;
 
     const auto checkAll = [&] {
         int32_t wrongCount = 0;
         ForEachColumnInBox(ColumnBox{ firstColumn, lastColumn }, [&](const ColumnCoord& column) {
             // The slow and simple way: look at every cell of the column
+            // Also below the floor, where the solid cells under a space can be
             const CellBox cells{
-                CellCoord{ column.X * cellsPerColumn, column.Y * cellsPerColumn, FloorCell },
+                CellCoord{ column.X * cellsPerColumn, column.Y * cellsPerColumn, BottomCell },
                 CellCoord{ (column.X + 1) * cellsPerColumn - 1, (column.Y + 1) * cellsPerColumn - 1, TopCell },
             };
-            float expected = FloorHeight;
+            std::vector<bool> isSolid(static_cast<std::size_t>(TopCell - BottomCell + 1), false);
             ForEachCellInBox(cells, [&](const CellCoord& cell) {
                 if (world.GetTerrain()->GetMaterial(cell) == Stone)
                 {
-                    expected = std::max(expected, static_cast<float>(cell.Z + 1) * CellHeight);
+                    isSolid[static_cast<std::size_t>(cell.Z - BottomCell)] = true;
                 }
             });
-            wrongCount += GetGround(world, column) != expected ? 1 : 0;
+            // From the lowest to the highest space
+            std::vector<Space> expected;
+            for (int32_t z = BottomCell; z <= TopCell; ++z)
+            {
+                const std::size_t i = static_cast<std::size_t>(z - BottomCell);
+                if (!isSolid[i] || (z < TopCell && isSolid[i + 1]))
+                {
+                    continue;
+                }
+                int32_t ceilingCell = z + 1;
+                while (ceilingCell <= TopCell && !isSolid[static_cast<std::size_t>(ceilingCell - BottomCell)])
+                {
+                    ++ceilingCell;
+                }
+                const float floor = std::max(FloorHeight, static_cast<float>(z + 1) * CellHeight);
+                const float ceiling = ceilingCell > TopCell ? std::numeric_limits<float>::infinity() : static_cast<float>(ceilingCell) * CellHeight;
+                if (floor < ceiling)
+                {
+                    expected.emplace_back(floor, ceiling);
+                }
+            }
+            if (expected.empty())
+            {
+                expected.emplace_back(FloorHeight, std::numeric_limits<float>::infinity());
+            }
+            std::ranges::reverse(expected);
+            wrongCount += GetSpaces(world, column) != expected ? 1 : 0;
         });
         CHECK(wrongCount == 0);
     };
@@ -339,7 +437,7 @@ TEST_CASE("The ground heights match the terrain for any sizes of the cells and c
             const CellCoord min{
                 pick(firstColumn.X * cellsPerColumn - 3, lastColumn.X * cellsPerColumn),
                 pick(firstColumn.Y * cellsPerColumn - 3, lastColumn.Y * cellsPerColumn),
-                pick(FloorCell - 3, TopCell - 3),
+                pick(BottomCell, TopCell - 3),
             };
             const CellCoord max = min + CellCoord{ pick(0, 5), pick(0, 5), pick(0, 3) };
             Fill(world, min, max, i % 3 == 2 ? EmptyMaterialId : Stone);
@@ -367,6 +465,58 @@ TEST_CASE("Digging through a wall lets the water flow in", "[world][water]")
     CHECK(GetVolume(world, FirstColumn, LastColumn) == Catch::Approx(Volume));
     // The water levels become the same, so the sides share the water by their size (8 and 7 of the columns along X)
     CHECK(GetVolume(world, 1, LastColumn) == Catch::Approx(Volume * 7.0 / 15.0).epsilon(0.02));
+}
+
+TEST_CASE("Digging a tunnel through a hill lets the water flow in", "[world][water][layers]")
+{
+    World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
+    // Flat ground at 0 m, and a hill of 6 cells across the area, far higher than the water
+    constexpr int32_t FirstHill = -3;
+    constexpr int32_t LastHill = 2;
+    Fill(world, CellCoord{ FirstColumn, FirstColumn, FloorCell }, CellCoord{ LastColumn, LastColumn, -1 }, Stone);
+    Fill(world, CellCoord{ FirstHill, FirstColumn, 0 }, CellCoord{ LastHill, LastColumn, 9 }, Stone);
+    constexpr float Volume = 16.0f;
+    ForEachColumnInBox(ColumnBox{ Columns.Min, ColumnCoord{ FirstHill - 1, LastColumn } },
+        [&](const ColumnCoord& column) { AddWater(world, column, Volume / static_cast<float>((FirstHill - FirstColumn) * 16)); });
+    RunSteps(world, 100);
+    CHECK(GetVolume(world, FirstColumn, FirstHill - 1) == Catch::Approx(Volume));
+
+    // Dug from the dry side. Closed at the end toward the water at first
+    Dig(world, CellCoord{ FirstHill + 1, 0, 0 }, CellCoord{ LastHill, 1, 2 });
+    RunSteps(world, 100);
+    CHECK(GetVolume(world, FirstHill, LastColumn) == 0.0);
+
+    Dig(world, CellCoord{ FirstHill, 0, 0 }, CellCoord{ FirstHill, 1, 2 });
+    RunSteps(world, 4000);
+    CHECK(GetVolume(world, FirstColumn, LastColumn) == Catch::Approx(Volume));
+    // The hill stays dry, and both sides have the same water level (they have 5 columns along X each)
+    CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == 5.0f);
+    CHECK(world.GetWater()->GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
+    const double left = GetVolume(world, FirstColumn, FirstHill - 1);
+    CHECK(left > 0.4 * Volume);
+    CHECK(GetVolume(world, LastHill + 1, LastColumn) == Catch::Approx(left).epsilon(0.02));
+}
+
+TEST_CASE("A bridge built over water leaves the water under it, and water can be added under it", "[world][water][layers]")
+{
+    World world = MakeWorld(MakeDesc(&TerrainSettings, &WaterSettings));
+    Fill(world, CellCoord{ FirstColumn, FirstColumn, FloorCell }, CellCoord{ LastColumn, LastColumn, -1 }, Stone);
+    constexpr float Volume = 16.0f;
+    AddWaterOnLeft(world, Volume);
+    RunSteps(world, 2000);
+
+    // The water is 0.25 m deep, and the bridge is 1 m above the ground
+    Fill(world, CellCoord{ -1, FirstColumn, 2 }, CellCoord{ 0, LastColumn, 2 }, Stone);
+    RunSteps(world, 100);
+    CHECK(GetVolume(world, FirstColumn, LastColumn) == Catch::Approx(Volume));
+    CHECK(world.GetWater()->GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
+    CHECK(GetVolume(world, -1, 0) == Catch::Approx(Volume * 2.0 / 16.0).epsilon(0.02));
+
+    // At the height of the ground, so under the bridge
+    AddWater(world, ColumnCoord{ 0, 0 }, 1.0f);
+    world.Step();
+    CHECK(world.GetWater()->GetDepth(ColumnCoord{ 0, 0 }) == 0.0f);
+    CHECK(GetVolume(world, FirstColumn, LastColumn) == Catch::Approx(Volume + 1.0));
 }
 
 TEST_CASE("Water collects in a hole that is dug next to it", "[world][water]")
