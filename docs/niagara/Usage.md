@@ -129,5 +129,6 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | A system gets nothing | Its user parameters are missing or misspelled, or the level has no water area or wind area | Check the names and types in the tables above, and the log. |
 | A system added after play began gets nothing | The component sets the parameters when play begins | Call `UpdateNiagaraComponents()` after adding it. |
 | Floating particles rise along a bank | One sample blends in the ground of the dry columns | Blend four columns with `FudoWaterBlendOnSurface` (see [Floating on the water](#floating-on-the-water)). |
+| Floating particles sink under a bridge or in a tunnel | `FudoWaterSurface` only holds the water on top of the highest solid cell, so there is none under it | Not supported yet. |
 | The Custom HLSL node does not compile | It includes `FudoWater.ush`, whose functions read textures, and Niagara also compiles the node for the CPU | Include `FudoWaterColumns.ush` instead. |
 | The particles hardly move in the game, but look right in the Niagara editor | The system sets `Particles.Velocity` or `Particles.Position` after `Solve Forces and Velocity`, and the optimized build does not keep what the solver wrote | Set them before the solver. To see the optimized build in the Niagara editor, turn on its Performance mode. |

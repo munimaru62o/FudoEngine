@@ -255,7 +255,7 @@ So the water goes on smoothly from a river to under a bridge, and does not mix w
 
 ## Drawing the water
 
-The water is given to materials as a texture with one pixel for each column of the area. It holds the top layer only for now:
+The water is given to materials as a texture with one pixel for each column of the area. It holds the top layer:
 
 | Channel | Value |
 |---|---|
@@ -266,6 +266,18 @@ The water is given to materials as a texture with one pixel for each column of t
 The shader file `FudoWater.ush` has functions for materials that read it, for example to lift a mesh to the water level and hide it where it is dry.
 It counts a column as wet from the same `FullyWetDepth` as the blending above, so the shore that is drawn and the shore that things float on agree.
 The way it finds the level near the shore is different (it looks at the column of the vertex and the eight around it), so the two can differ a little there.
+
+**The lower layers** are drawn chunk by chunk. In each chunk, the layers that water can pass between are put together into one surface, and each surface gets a flat mesh and a part of a second texture:
+
+- A surface has one layer for each column. Where a passage goes over itself, like a spiral, it is divided into several, and a line can be seen where they meet.
+- The part of the texture has some columns around the chunk too, so the surfaces of neighboring chunks meet at the same level.
+- In a wall, the surface goes on flat, so it ends inside the wall.
+- In a full tunnel, the surface is drawn at the ceiling.
+- Chunks without water in or next to their lower layers get no mesh.
+- At most 1024 surfaces are drawn.
+
+The surface of the top layer and that of the lower layers meet in the open water, 3 columns in front of an entrance, and not at the entrance itself.
+Under a bridge, the top layer is the dry deck, so a surface drawn from it would fade out toward the entrance. A little in front of it, both have the same values.
 
 ## Floating objects
 

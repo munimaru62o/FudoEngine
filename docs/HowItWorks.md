@@ -74,7 +74,7 @@ flowchart TB
 
 | Module | What it does |
 |---|---|
-| FudoRuntime | The subsystem that runs the world, the settings, capturing the level, the water and wind objects for C++ and Blueprint, the water texture for materials, floating bodies |
+| FudoRuntime | The subsystem that runs the world, the settings, capturing the level, the water and wind objects for C++ and Blueprint, the water texture for materials, drawing the water under bridges and in tunnels, floating bodies |
 | FudoNiagara | The water and the wind for Niagara systems |
 | FudoShaders | The shader functions for materials (`FudoWater.ush`) |
 | FudoDebug | The debug views. Left out of shipping builds |

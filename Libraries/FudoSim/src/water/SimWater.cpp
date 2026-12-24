@@ -17,6 +17,7 @@
 #include <variant>
 
 #include "LowerLayers.h"
+#include "LowerSurfaces.h"
 #include "LowerWater.h"
 #include "TopWater.h"
 #include "WaterFlow.h"
@@ -125,6 +126,7 @@ core::ValidationResult Water::CreateChunk(
 
     Top->CreateChunk(chunk, groundHeights);
     Lower->CreateChunk(Top->GetGrids(), lowerLayers);
+    ++GroundRevision;
     return core::MakeSuccess();
 }
 
@@ -145,6 +147,7 @@ core::ValidationResult Water::SetGroundHeights(
         return valid;
     }
     Lower->SetGround(*Top, *index, groundHeights, lowerLayers);
+    ++GroundRevision;
     return core::MakeSuccess();
 }
 
@@ -404,6 +407,18 @@ void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::
     GetLower().ForEachLayerInChunk(index, static_cast<float>(Desc.Space.CellSize), [&](int32_t column, const WaterLayer& layer) {
         fn(firstColumn + core::IndexToLocal(Desc.Space, column), layer);
     });
+}
+
+void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerSurfaceColumn>)> fn) const
+{
+    water::ForEachLowerSurface(GetTopGrids(), GetLower().GetLayers(), index, [this](const water::LayerId& id) { return GetLayer(id); }, fn);
+}
+
+bool Water::GetLowerSurfaceHeights(int32_t index, std::span<SurfaceHeights> heights) const
+{
+    const bool hasRightSize = heights.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
+    FUDO_ASSERT_MSG(hasRightSize, "heights must have one element for each column of a chunk");
+    return hasRightSize && water::GetLowerSurfaceHeights(GetTopGrids(), GetLower().GetLayers(), index, heights);
 }
 
 int32_t Water::GetChunkCount() const

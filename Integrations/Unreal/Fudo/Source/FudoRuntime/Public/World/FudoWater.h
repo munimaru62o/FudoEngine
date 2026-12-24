@@ -49,7 +49,8 @@ struct FUDORUNTIME_API FFudoWaterSurface
  * Water also flows under bridges and through tunnels of the terrain. Where there are such open spaces under the ground,
  * the height of a location chooses the water: that of the lowest space whose ceiling is above the location.
  * So a location on a bridge is about the water there, and one under it about the water under it.
- * Sources and drains choose it with the heights of their boxes. The surface texture is only about the water on top of the highest ground.
+ * Sources and drains choose it with the heights of their boxes. The surface texture is only about the water on top of the highest ground,
+ * and AFudoLowerWaterSurface draws the rest.
  *
  * Usage:
  * @code
@@ -157,6 +158,22 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
     UTexture2D* GetSurfaceTexture();
 
+    /**
+     * The heights in each column of the surface texture where the surface of the water on top of the ground must not be drawn,
+     * since an AFudoLowerWaterSurface draws the water there: in the open spaces under the ground, and right in front of their entrances.
+     * R is the lowest and G the highest (cm), as 32-bit floats. R is above G where there are no such heights,
+     * which is everywhere in a level without an AFudoLowerWaterSurface.
+     * It is for FudoWaterIsDrawnByOther of FudoWater.ush.
+     *
+     * Created at the first call, and updated after a frame in which the ground changed.
+     * Null where GetSurfaceTexture is.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    UTexture2D* GetOtherHeightsTexture();
+
+    /** Tells whether something draws the water under the top of the ground, for GetOtherHeightsTexture. AFudoLowerWaterSurface calls it. */
+    void SetLowerSurfaceDrawn(bool isDrawn);
+
     /** The area that the surface texture covers, seen from above (cm): from the outer edges of the columns at its corners. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     FBox2D GetSurfaceBounds() const { return SurfaceBounds; }
@@ -185,6 +202,9 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Writes the water into the surface texture, if it was created. */
     void UpdateSurfaceTexture();
 
+    /** Writes the heights that the lower surfaces are drawn at into their texture, if it was created. */
+    void WriteOtherHeightsTexture();
+
     /** Removes the sources and the drains whose owners are gone. */
     void RemoveGonePlacements();
 
@@ -207,6 +227,16 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Null until GetSurfaceTexture is called. Kept after the game world ends, with the last water. */
     UPROPERTY()
     TObjectPtr<UTexture2D> SurfaceTexture;
+
+    /** Null until GetOtherHeightsTexture is called. */
+    UPROPERTY()
+    TObjectPtr<UTexture2D> OtherHeightsTexture;
+
+    /** The ground revision of the water that OtherHeightsTexture was written from. */
+    uint64 OtherHeightsRevision = 0;
+
+    /** Set by SetLowerSurfaceDrawn. */
+    bool IsLowerSurfaceDrawn = false;
 
     FFudoPlacements Sources;
 

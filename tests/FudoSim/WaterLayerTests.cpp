@@ -14,6 +14,7 @@
 #include <optional>
 #include <random>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/sim/water/LowerWaterSurface.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
 #include "fudo/sim/water/WaterLayer.h"
@@ -37,11 +39,15 @@ using fudo::core::ErrorCode;
 using fudo::core::Result;
 using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
+using fudo::sim::GetLowerSurfaceSize;
+using fudo::sim::LowerSurfaceBorder;
+using fudo::sim::LowerSurfaceColumn;
 using fudo::sim::LowerWaterLayer;
 using fudo::sim::MaxGroundHeight;
 using fudo::sim::RemoveWaterDrainCommand;
 using fudo::sim::SetWaterDrainCommand;
 using fudo::sim::SetWaterSourceCommand;
+using fudo::sim::SurfaceHeights;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterLayer;
@@ -1217,4 +1223,400 @@ TEST_CASE("Layers at the ends of the range of chunk coordinates have no neighbor
     Add(water, ColumnCoord{ end, end }, -2.0, 1.0f);
     RunSteps(water, 10);
     CHECK(GetLayers(water, ColumnCoord{ end, end })[1].Depth == 1.0f);
+}
+
+namespace
+{
+/**
+ * @struct LowerSurface
+ * @brief A copy of a surface from Water::ForEachLowerSurface.
+ */
+struct LowerSurface
+{
+    [[nodiscard]] const LowerSurfaceColumn& Get(const ColumnCoord& column) const
+    {
+        const ColumnCoord offset = column - First;
+        return Columns[static_cast<std::size_t>(offset.Y * Size + offset.X)];
+    }
+
+    /** The first column with the border. */
+    ColumnCoord First;
+    int32_t Size;
+    std::vector<LowerSurfaceColumn> Columns;
+};
+
+/** The surfaces of the chunk that a column is in. */
+std::vector<LowerSurface> GetLowerSurfaces(const Water& water, const ColumnCoord& column)
+{
+    const ColumnSpace& space = water.GetSpace();
+    const ColumnChunkCoord chunk = CellToChunk(space, column);
+    std::vector<LowerSurface> surfaces;
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        if (water.GetDepthView(i).GetCoord() != chunk)
+        {
+            continue;
+        }
+        const ColumnCoord first = ChunkToCell(space, chunk) - ColumnCoord{ LowerSurfaceBorder, LowerSurfaceBorder };
+        water.ForEachLowerSurface(i, [&](std::span<const LowerSurfaceColumn> columns) {
+            const int32_t size = GetLowerSurfaceSize(space);
+            REQUIRE(columns.size() == static_cast<std::size_t>(size * size));
+            surfaces.push_back(LowerSurface{ first, size, { columns.begin(), columns.end() } });
+        });
+    }
+    return surfaces;
+}
+
+/** Whether another surface draws the water at a height in a column of a surface. */
+bool IsDrawnByOther(const LowerSurfaceColumn& column, float height)
+{
+    return column.OtherHeights.Floor <= height && height <= column.OtherHeights.Ceiling;
+}
+
+/** The same bridge, over a river with a closed cave deep under it. */
+Column BridgeOverCave(const ColumnCoord& column)
+{
+    Column result = Bridge(column);
+    result.LowerGaps.push_back(Gap{ -10.0f, -8.0f });
+    return result;
+}
+
+/** The same bridge and cave, with a shaft between them under the bridge. */
+Column BridgeOverShaft(const ColumnCoord& column)
+{
+    const bool isBridge = column.X == 0 || column.X == 1;
+    return isBridge ? Column{ 4.0f, { Gap{ -10.0f, 3.0f } } } : BridgeOverCave(column);
+}
+
+/** Whether the lower surfaces draw the water at a height in a column, so the surface of the top layer must not. */
+bool IsTopDrawnByOther(const Water& water, const ColumnCoord& column, float height)
+{
+    const ColumnSpace& space = water.GetSpace();
+    std::vector<SurfaceHeights> heights(static_cast<std::size_t>(GetCellsPerChunk(space)));
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        if (water.GetDepthView(i).GetCoord() == CellToChunk(space, column))
+        {
+            const bool hasHeights = water.GetLowerSurfaceHeights(i, heights);
+            const SurfaceHeights& found = heights[static_cast<std::size_t>(LocalToIndex(space, CellToLocal(space, column)))];
+            const bool isDrawn = found.Floor <= height && height <= found.Ceiling;
+            CHECK((hasHeights || !isDrawn));
+            return isDrawn;
+        }
+    }
+    return false;
+}
+
+/** A tunnel along X through a hill of 5 m, 1 column wide. */
+Column Tunnel(const ColumnCoord& column)
+{
+    if (column.X < -2 || column.X > 5)
+    {
+        return Column{};
+    }
+    return column.Y == 1 ? Column{ 5.0f, { Gap{ 0.0f, 2.0f } } } : Column{ 5.0f, {} };
+}
+} // namespace
+
+TEST_CASE("The surface under a bridge goes on in the open water next to it", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, Bridge);
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 256.0f);
+    RunSteps(water, 3000);
+
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 0 });
+    REQUIRE(surfaces.size() == 1);
+    // Under the bridge, in the open water before and after it, and under the bridge in the next chunk
+    for (const ColumnCoord& column : { ColumnCoord{ 0, 1 }, ColumnCoord{ -2, 1 }, ColumnCoord{ 3, 1 }, ColumnCoord{ 1, 5 } })
+    {
+        CAPTURE(column);
+        CHECK(surfaces[0].Get(column).Level == Approx(1.0f).margin(0.001));
+        CHECK(surfaces[0].Get(column).Depth == Approx(1.0f).margin(0.001));
+    }
+    // Each column is drawn by one surface: the first open ones in the chunk by this one too, and the next chunks by their own
+    CHECK_FALSE(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ 0, 1 }), 1.0f));
+    CHECK_FALSE(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ 1, 3 }), 1.0f));
+    CHECK(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ -1, 1 }), 1.0f));
+    CHECK_FALSE(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ 2, 1 }), 1.0f));
+    CHECK(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ 0, 4 }), 1.0f));
+    // The chunk beside the bridge has no lower layers, but the last column of the open water in front of it (X 2 to 4)
+    const std::vector<LowerSurface> besideBridge = GetLowerSurfaces(water, ColumnCoord{ 4, 0 });
+    REQUIRE(besideBridge.size() == 1);
+    CHECK_FALSE(IsDrawnByOther(besideBridge[0].Get(ColumnCoord{ 4, 1 }), 1.0f));
+    CHECK(IsDrawnByOther(besideBridge[0].Get(ColumnCoord{ 5, 1 }), 1.0f));
+    CHECK(GetLowerSurfaces(water, ColumnCoord{ -8, 0 }).empty());
+}
+
+TEST_CASE("There is no surface without water under the top layer", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, Bridge);
+    CHECK(GetLowerSurfaces(water, ColumnCoord{ 0, 0 }).empty());
+
+    // On the deck, held there
+    const Scene pool = [](const ColumnCoord& column) {
+        return column == ColumnCoord{ 1, 1 } ? Column{ 4.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 9.0f, {} };
+    };
+    Water waterOnTop = MakeArea(ValidDesc, pool);
+    Add(waterOnTop, ColumnCoord{ 1, 1 }, 5.0, 1.0f);
+    RunSteps(waterOnTop, 2);
+    CHECK(GetLowerSurfaces(waterOnTop, ColumnCoord{ 0, 0 }).empty());
+}
+
+TEST_CASE("The surface in a tunnel goes on flat into its walls", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, Tunnel);
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 200.0f);
+    RunSteps(water, 4000);
+
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 1 });
+    REQUIRE(surfaces.size() == 1);
+    const float level = surfaces[0].Get(ColumnCoord{ 1, 1 }).Level;
+    CHECK(level > 0.5f);
+    for (const int32_t y : { -1, 0, 2, 3 })
+    {
+        CAPTURE(y);
+        const LowerSurfaceColumn& wall = surfaces[0].Get(ColumnCoord{ 1, y });
+        CHECK(wall.Level == Approx(level).margin(0.001));
+        CHECK(wall.Depth == 0.0f);
+        CHECK_FALSE(IsDrawnByOther(wall, wall.Level));
+    }
+}
+
+TEST_CASE("A surface does not go into the space behind a thin wall", "[sim][water][layers][surface]")
+{
+    // Two tunnels at the same height with one column between them, and water in one
+    const Scene scene = [](const ColumnCoord& column) {
+        return column.Y == 0 || column.Y == 2 ? Column{ 5.0f, { Gap{ 0.0f, 2.0f } } } : Column{ 5.0f, {} };
+    };
+    Water water = MakeArea(ValidDesc, scene);
+    Add(water, ColumnCoord{ 0, 0 }, 1.0, 16.0f);
+    RunSteps(water, 4000);
+
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 0 });
+    REQUIRE(surfaces.size() == 1);
+    CHECK(surfaces[0].Get(ColumnCoord{ 1, 0 }).Depth == Approx(1.0f).margin(0.01));
+    CHECK(surfaces[0].Get(ColumnCoord{ 1, 2 }).Depth == 0.0f);
+    CHECK_FALSE(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ 1, 1 }), 1.0f));
+    CHECK(IsDrawnByOther(surfaces[0].Get(ColumnCoord{ 1, 2 }), 1.0f));
+}
+
+TEST_CASE("The surface of water under pressure is at the ceiling", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, Siphon);
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 600.0f);
+    RunSteps(water, 6000);
+
+    REQUIRE(GetLevel(GetLayers(water, ColumnCoord{ 0, 0 })[1]) > 1.0f);
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 0 });
+    REQUIRE(surfaces.size() == 1);
+    CHECK(surfaces[0].Get(ColumnCoord{ 0, 0 }).Level == -2.0f);
+    CHECK(surfaces[0].Get(ColumnCoord{ 0, 0 }).Depth == 1.0f);
+}
+
+TEST_CASE("A passage that goes over itself has a surface for each turn", "[sim][water][layers][surface]")
+{
+    // Down in a ring around (1, 1), 1 m in each column, so the ninth step is under the first
+    const std::vector<ColumnCoord> ring{ { 0, 0 }, { 1, 0 }, { 2, 0 }, { 2, 1 }, { 2, 2 }, { 1, 2 }, { 0, 2 }, { 0, 1 } };
+    const Scene scene = [&ring](const ColumnCoord& column) {
+        Column result{ 50.0f, {} };
+        const auto found = std::ranges::find(ring, column);
+        if (found != ring.end())
+        {
+            const float step = static_cast<float>(found - ring.begin());
+            for (const float turn : { 0.0f, 1.0f })
+            {
+                const float floor = 40.0f - step - turn * static_cast<float>(ring.size());
+                result.LowerGaps.push_back(Gap{ floor, floor + 2.0f });
+            }
+        }
+        return result;
+    };
+    Water water = MakeArea(ValidDesc, scene);
+    Add(water, ring.front(), 41.0, 1.0f);
+    Add(water, ring.front(), 33.0, 1.0f);
+
+    water.Step();
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 0 });
+    REQUIRE(surfaces.size() == 2);
+    // Each has another turn in the same column
+    CHECK(surfaces[0].Get(ring.front()).Level != Approx(surfaces[1].Get(ring.front()).Level).margin(1.0));
+}
+
+TEST_CASE("All water is drawn by exactly one surface", "[sim][water][layers][surface]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(0, 1, 2, 3);
+    CAPTURE(desc.Space.ChunkShift);
+    const Scene scene = GENERATE(Scene(RandomLayers), Scene(Bridge), Scene(Tunnel), Scene(Siphon), Scene(BridgeOverCave), Scene(BridgeOverShaft));
+    Water water = MakeArea(desc, scene);
+    Add(water, ColumnCoord{ -7, -7 }, 10.0, 200.0f);
+    Add(water, ColumnCoord{ 3, 2 }, -100.0, 50.0f);
+    RunSteps(water, 100);
+
+    int32_t lowerCount = 0;
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        CAPTURE(column);
+        std::vector<float> expected;
+        const std::vector<WaterLayer> layers = GetLayers(water, column);
+        for (std::size_t i = 0; i < layers.size(); ++i)
+        {
+            if (layers[i].Depth > 0.0f)
+            {
+                expected.push_back(layers[i].Floor + GetFilledHeight(layers[i]));
+                lowerCount += i > 0 ? 1 : 0;
+            }
+        }
+        std::vector<float> drawn;
+        if (layers[0].Depth > 0.0f && !IsTopDrawnByOther(water, column, GetLevel(layers[0])))
+        {
+            drawn.push_back(GetLevel(layers[0]));
+        }
+        for (const LowerSurface& surface : GetLowerSurfaces(water, column))
+        {
+            const LowerSurfaceColumn& value = surface.Get(column);
+            if (value.Depth > 0.0f && !IsDrawnByOther(value, value.Level))
+            {
+                drawn.push_back(value.Level);
+            }
+        }
+        std::ranges::sort(expected);
+        std::ranges::sort(drawn);
+        CHECK(drawn == expected);
+    });
+    CHECK(lowerCount > 0);
+}
+
+TEST_CASE("The surfaces have the same values as the top layer where they meet it", "[sim][water][layers][surface]")
+{
+    // A cave under the river makes no difference
+    Water water = MakeArea(ValidDesc, GENERATE(Scene(Bridge), Scene(BridgeOverCave)));
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 256.0f);
+    RunSteps(water, 60); // Still flowing
+
+    // The bridge is at X 0 and 1. The surfaces meet between X -4 and -3, and between X 4 and 5
+    for (const int32_t meeting : { -4, 4 })
+    {
+        CHECK(IsTopDrawnByOther(water, ColumnCoord{ meeting, 1 }, 1.0f) != IsTopDrawnByOther(water, ColumnCoord{ meeting + 1, 1 }, 1.0f));
+        const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ meeting == 4 ? 4 : -3, 1 });
+        REQUIRE(surfaces.size() == 1);
+        // Also the columns next to those, for the slope
+        for (int32_t x = meeting - 1; x <= meeting + 2; ++x)
+        {
+            const ColumnCoord column{ x, 1 };
+            CAPTURE(column);
+            const WaterLayer top = GetLayers(water, column).front();
+            CHECK(top.Depth > 0.0f);
+            CHECK(surfaces[0].Get(column).Level == GetLevel(top));
+            CHECK(surfaces[0].Get(column).Depth == top.Depth);
+            CHECK(surfaces[0].Get(column).Velocity == top.Velocity);
+        }
+    }
+}
+
+TEST_CASE("The dry columns next to the water are drawn by exactly one surface", "[sim][water][layers][surface]")
+{
+    // Rocks in the river at different distances from the bridge at X 0 and 1. The water goes on flat into them, so they are drawn too
+    const int32_t rockX = GENERATE(-6, -5, -4, -3, -2, 3, 4, 5, 6);
+    const auto isRock = [rockX](const ColumnCoord& column) { return column.X == rockX && (column.Y == 0 || column.Y == 1); };
+    Water water = MakeArea(ValidDesc, [&](const ColumnCoord& column) { return isRock(column) ? Column{ 5.0f, {} } : Bridge(column); });
+    Add(water, ColumnCoord{ -7, 0 }, 0.0, 256.0f);
+    RunSteps(water, 3000);
+
+    const int32_t chunkSize = GetChunkSizeInCells(water.GetSpace());
+    for (const int32_t y : { 0, 1 })
+    {
+        const ColumnCoord rock{ rockX, y };
+        CAPTURE(rock);
+        int32_t drawnCount = IsTopDrawnByOther(water, rock, 1.0f) ? 0 : 1;
+        // Also the surfaces of the chunks beside it, whose meshes go up to 2 columns past them
+        for (const int32_t chunkOffset : { -1, 0, 1 })
+        {
+            const ColumnCoord inChunk{ rockX + chunkOffset * chunkSize, y };
+            const int32_t first = CellToChunk(water.GetSpace(), inChunk).X * chunkSize;
+            if (rockX < first - 2 || rockX >= first + chunkSize + 2)
+            {
+                continue;
+            }
+            for (const LowerSurface& surface : GetLowerSurfaces(water, inChunk))
+            {
+                const LowerSurfaceColumn& value = surface.Get(rock);
+                CHECK(value.Depth == 0.0f);
+                drawnCount += IsDrawnByOther(value, 1.0f) ? 0 : 1;
+            }
+        }
+        CHECK(drawnCount == 1);
+    }
+}
+
+TEST_CASE("The surface in a cave under an entrance goes on into its walls", "[sim][water][layers][surface]")
+{
+    // A closed cave of one column, deep under the open water in front of the bridge
+    const ColumnCoord cave{ -1, 1 };
+    Water water = MakeArea(ValidDesc, [&](const ColumnCoord& column) {
+        Column result = Bridge(column);
+        if (column == cave)
+        {
+            result.LowerGaps.push_back(Gap{ -10.0f, -8.0f });
+        }
+        return result;
+    });
+    Add(water, cave, -9.0, 1.0f);
+    RunSteps(water, 10);
+
+    const float level = GetLevel(GetLayers(water, cave).back());
+    CHECK(level > -10.0f);
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, cave);
+    const auto surface = std::ranges::find_if(surfaces, [&](const LowerSurface& found) { return found.Get(cave).Level == level; });
+    REQUIRE(surface != surfaces.end());
+    for (const ColumnCoord& wall : { ColumnCoord{ -1, 0 }, ColumnCoord{ -1, 2 }, ColumnCoord{ -2, 1 }, ColumnCoord{ 0, 1 } })
+    {
+        CAPTURE(wall);
+        CHECK(surface->Get(wall).Level == level);
+        CHECK_FALSE(IsDrawnByOther(surface->Get(wall), level));
+    }
+}
+
+TEST_CASE("The ground revision goes up when the ground is set", "[sim][water][surface]")
+{
+    Water water = MakeArea(ValidDesc, Bridge);
+    const uint64_t created = water.GetGroundRevision();
+    CHECK(created == static_cast<uint64_t>(water.GetChunkCount()));
+    water.Step();
+    CHECK(water.GetGroundRevision() == created);
+    ChangeGround(water, Tunnel);
+    CHECK(water.GetGroundRevision() > created);
+}
+
+TEST_CASE("Surfaces of chunks next to each other have the same values where they meet", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, Tunnel);
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 100.0f);
+    RunSteps(water, 60); // Still flowing in
+
+    const std::vector<LowerSurface> before = GetLowerSurfaces(water, ColumnCoord{ -1, 1 });
+    const std::vector<LowerSurface> next = GetLowerSurfaces(water, ColumnCoord{ 0, 1 });
+    REQUIRE(before.size() == 1);
+    REQUIRE(next.size() == 1);
+    for (int32_t x = -2; x <= 2; ++x)
+    {
+        const ColumnCoord column{ x, 1 };
+        CAPTURE(column);
+        CHECK(before[0].Get(column).Level == next[0].Get(column).Level);
+        CHECK(before[0].Get(column).Depth == next[0].Get(column).Depth);
+        CHECK(before[0].Get(column).Velocity == next[0].Get(column).Velocity);
+        // By the one whose chunk the column is in
+        CHECK(IsDrawnByOther(before[0].Get(column), before[0].Get(column).Level) == (x >= 0));
+        CHECK(IsDrawnByOther(next[0].Get(column), next[0].Get(column).Level) == (x < 0));
+    }
+}
+
+TEST_CASE("A surface goes away when the ground over it is removed", "[sim][water][layers][surface]")
+{
+    Water water = MakeArea(ValidDesc, Bridge);
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 256.0f);
+    RunSteps(water, 3000);
+    REQUIRE(GetLowerSurfaces(water, ColumnCoord{ 0, 0 }).size() == 1);
+
+    ChangeGround(water, [](const ColumnCoord&) { return Column{}; });
+    CHECK(GetLowerSurfaces(water, ColumnCoord{ 0, 0 }).empty());
 }

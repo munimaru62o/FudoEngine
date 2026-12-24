@@ -9,10 +9,12 @@
 #include "FudoLog.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Rendering/FudoWaterMaterial.h"
 #include "World/FudoWater.h"
 #include "World/FudoWorldSubsystem.h"
 
 const FName UFudoWaterParametersComponent::SurfaceParameterName(TEXT("FudoWaterSurface"));
+const FName UFudoWaterParametersComponent::OtherHeightsParameterName(TEXT("FudoWaterOtherHeights"));
 const FName UFudoWaterParametersComponent::BoundsParameterName(TEXT("FudoWaterBounds"));
 const FName UFudoWaterParametersComponent::FullyWetDepthParameterName(TEXT("FudoWaterFullyWetDepth"));
 
@@ -32,8 +34,6 @@ int32 UFudoWaterParametersComponent::UpdateMaterials()
         return 0;
     }
     const FBox2D bounds = water->GetSurfaceBounds();
-    const FLinearColor boundsValue(bounds.Min.X, bounds.Min.Y, bounds.GetSize().X, bounds.GetSize().Y);
-    const float fullyWetDepth = UFudoWater::GetFullyWetDepth();
 
     int32 updatedCount = 0;
     TInlineComponentArray<UMeshComponent*> meshes(GetOwner());
@@ -43,15 +43,14 @@ int32 UFudoWaterParametersComponent::UpdateMaterials()
         {
             // Only the materials that read the water, so the others are not made dynamic for nothing
             const UMaterialInterface* material = mesh->GetMaterial(index);
-            UTexture* currentTexture = nullptr;
-            if (material == nullptr || !material->GetTextureParameterValue(FHashedMaterialParameterInfo(SurfaceParameterName), currentTexture))
+            if (material == nullptr || !FudoWaterMaterial::HasTextureParameter(*material, SurfaceParameterName))
             {
                 continue;
             }
-            UMaterialInstanceDynamic* materialInstance = mesh->CreateDynamicMaterialInstance(index);
-            materialInstance->SetTextureParameterValue(SurfaceParameterName, texture);
-            materialInstance->SetVectorParameterValue(BoundsParameterName, boundsValue);
-            materialInstance->SetScalarParameterValue(FullyWetDepthParameterName, fullyWetDepth);
+            // Made only if a material reads it
+            UTexture2D* otherHeights =
+                FudoWaterMaterial::HasTextureParameter(*material, OtherHeightsParameterName) ? water->GetOtherHeightsTexture() : nullptr;
+            FudoWaterMaterial::SetParameters(*mesh->CreateDynamicMaterialInstance(index), texture, otherHeights, bounds);
             ++updatedCount;
         }
     }
