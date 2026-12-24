@@ -18,6 +18,7 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/water/WaterLayer.h"
 
 namespace
 {
@@ -92,9 +93,8 @@ double UFudoWater::GetDepth(const FVector& Location) const
     {
         return 0.0;
     }
-    const fudo::sim::Water& water = *FudoWorld->GetWater();
-    const fudo::core::Result<fudo::core::ColumnCoord> column = fudo::core::TryWorldToCell(water.GetSpace(), FudoConversion::ToFudo(Location));
-    return column.HasValue() ? FudoConversion::FromFudoLength(water.GetDepth(*column)) : 0.0;
+    const std::optional<fudo::sim::WaterLayer> layer = FudoWorld->GetWater()->FindLayer(FudoConversion::ToFudo(Location));
+    return layer.has_value() ? FudoConversion::FromFudoLength(layer->Depth) : 0.0;
 }
 
 bool UFudoWater::IsUnderwater(const FVector& Location) const

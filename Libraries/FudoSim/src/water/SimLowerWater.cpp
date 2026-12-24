@@ -161,19 +161,9 @@ void LowerWater::MoveWater(WaterGrids& grids, const FlowSettings& settings)
     }
 }
 
-float* LowerWater::FindDepth(int32_t chunk, int32_t column, double height)
+WaterLayer LowerWater::GetLayer(const LayerId& id, float cellSize) const
 {
-    ChunkLayers& layers = Layers.GetChunk(chunk);
-    const LayerRange range = GetLayerRange(layers, column);
-    // The lowest layer whose ceiling is above the height, so a height in the ground under a layer belongs to that layer
-    for (int32_t layer = range.End - 1; layer >= range.First; --layer)
-    {
-        if (height < static_cast<double>(layers.Layers[static_cast<std::size_t>(layer)].Ceiling))
-        {
-            return &layers.Depths[static_cast<std::size_t>(layer)];
-        }
-    }
-    return nullptr;
+    return GetWaterLayer(Layers.GetChunk(id.Chunk), static_cast<std::size_t>(id.Layer), cellSize);
 }
 
 void LowerWater::ForEachLayer(int32_t chunk, int32_t column, float cellSize, core::FunctionRef<void(const WaterLayer&)> fn) const

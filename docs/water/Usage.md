@@ -103,15 +103,19 @@ if (water != nullptr && water->IsInArea(location))
 
 | Function of `UFudoWater` | Use |
 |---|---|
-| `EnqueueAdd(Location, CubicMeters)` | Adds water at a location at the next step. It goes on top of the ground there, or where there are open spaces under the ground (e.g. under a bridge), into the lowest one whose ceiling is above the location. |
+| `EnqueueAdd(Location, CubicMeters)` | Adds water at a location at the next step. It goes on top of the ground, or into the open space under it that the height of the location chooses. |
 | `AddSource(Owner, Box, CubicMetersPerSecond)`, `RemoveSource(SourceId)` | Places a source that adds water at every step, spread over the columns in a box (e.g. a spring), and removes it. |
 | `AddDrain(Owner, Box)`, `RemoveDrain(DrainId)` | Places a drain that removes all the water on the columns in a box at every step (e.g. the foot of a river), and removes it. |
 | `IsInArea(Location)` | Whether water can be at a location (inside the area, seen from above). |
-| `GetDepth(Location)` | The depth at a location (cm). |
-| `IsUnderwater(Location)` | Whether a location is between the ground and the water level. |
+| `GetDepth(Location)` | The depth at a location (cm). More than the height of the space in a tunnel that is full of water under pressure. |
+| `IsUnderwater(Location)` | Whether a location is between the floor and the water level. |
 | `FindSurface(Location, OutSurface)` | The level, depth and velocity at a location, blended smoothly from the columns around it. False outside the area. |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | The water as a texture, and the area it covers (see [Drawing the water](#drawing-the-water)). |
 | `GetFullyWetDepth()` | The depth (cm) from which a column counts fully as wet near the shore, for the functions of `FudoWater.ush`. |
+
+Where there are open spaces under the ground, for example under a bridge or in a tunnel, the height of the location chooses the water:
+it is that of the lowest space whose ceiling is above the location. So a location on a bridge is about the water there, and one under it about the water under it.
+Elsewhere the height changes nothing, except for `IsUnderwater`. Sources and drains do not use it yet.
 
 All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (see [Reading and changing the terrain](../terrain/Usage.md#reading-and-changing-the-terrain)): digging into it or building it up changes where the water flows.
 
@@ -241,7 +245,8 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
-| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture, `GetDepth`, `IsUnderwater`, `FindSurface`, floating objects, sources and drains only use the water on top of the highest solid cell | Not supported yet. The debug views show it (console: `Fudo.Debug.ShowWater 1`). |
+| Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Not supported yet. The debug views show it (console: `Fudo.Debug.ShowWater 1`). |
+| A source or a drain does nothing to the water under a bridge or in a tunnel | They only change the water on top of the highest solid cell | Not supported yet. `EnqueueAdd` can add water there. |
 | Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
 | Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |
 | Floating bodies fall through the floor | The floor exists only as Fudo terrain | Give the level real collision. Fudo terrain is not a physics collider. |
