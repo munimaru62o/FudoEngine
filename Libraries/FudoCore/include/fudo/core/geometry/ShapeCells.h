@@ -76,8 +76,22 @@ enum class ShapeCoverage : uint8_t
      *
      * @note Near slanted edges and round parts, it can include columns that the shape only comes close to,
      *       and their top can be up to about one cell too high (see ForEachCellColumnInShape).
+     * @note A thin wall that leans can still have openings, since a column whose center is in it only gets the part at its center.
      */
     TouchedCells,
+
+    /**
+     * Like CellCenters for a shape at least one cell thick, and like TouchedCells for a thinner one.
+     * So a thick shape keeps its size, and a wall still has no way through from one cell to the next across a face
+     * (except a thin one that leans, see TouchedCells).
+     *
+     * The thickness is measured horizontally, not seen from above: a thin wall that leans is thin, and a thin floor is not.
+     * A shape is thick if a horizontal disc as wide as a cell fits into it, with its center at the middle of the shape
+     * (the average of the vertices of a ConvexShape). An uneven shape can count as thin even if the disc fits in elsewhere.
+     *
+     * @note A thick shape can still have holes where it gets thinner than a cell, e.g. at the tip of a wedge.
+     */
+    ByThickness,
 };
 
 /** The largest absolute value of a coordinate or radius of a shape (m), so nothing overflows in the calculation. */
@@ -92,7 +106,7 @@ inline constexpr double NoGroundHeight = std::numeric_limits<double>::lowest();
  *
  * The coverage decides the columns (seen from above). Along a column, the cells are the ones the shape reaches into at its center,
  * by more than 1/1024 of a cell: so a cell at the top or the bottom of the shape may be covered only partly.
- * A column that the shape only reaches into with TouchedCells (its center is outside the shape)
+ * A column that the shape only reaches into from the side (its center is outside the shape, e.g. with TouchedCells)
  * takes the shape grown by the coverage instead, which can be higher there (e.g. on the edge of a slope).
  *
  * Fails and does not call fn if the shape cannot be used:
@@ -102,7 +116,7 @@ inline constexpr double NoGroundHeight = std::numeric_limits<double>::lowest();
  * Usage:
  * @code
  * const auto fill = [&](const CellBox& column, double top) { ... };
- * if (ForEachCellColumnInShape(space, shape, ShapeCoverage::TouchedCells, area, fill).HasError()) { ... }
+ * if (ForEachCellColumnInShape(space, shape, ShapeCoverage::ByThickness, area, fill).HasError()) { ... }
  * @endcode
  *
  * @param space Must have passed Validate().

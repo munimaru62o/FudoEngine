@@ -93,7 +93,7 @@ When play begins, each `AFudoCaptureArea` turns the collision inside its box int
 | What | How it is captured |
 |---|---|
 | Landscapes | Filled from their surface down to the bottom of the box. Their holes are left open. |
-| Static meshes (also instanced ones and foliage) | Their simple collision (boxes, convex shapes, spheres, capsules). Every cell that a shape reaches into is filled, so thin walls have no holes. |
+| Static meshes (also instanced ones and foliage) | Their simple collision (boxes, convex shapes, spheres, capsules). Shapes at least one cell thick keep their size to about half a cell on each side. Thinner ones fill every column that they touch, so upright thin walls have no holes, but can become up to one cell thicker on each side. |
 
 - Only things that are not movable and whose collision blocks WorldDynamic are captured.
 - The highest cell of each column is filled only as high as the surface at the center of the column, so slopes are not steps of whole cells.

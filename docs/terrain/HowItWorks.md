@@ -147,7 +147,10 @@ the highest of them up to that height, and the others completely. Cells below a 
 
 - **Landscapes** (left) give their height at the center of each column, and are filled from there down to the bottom of the capture area.
 - **Static meshes** (the wall and the slab) are turned into cells shape by shape, from their simple collision.
-  Every column that a shape touches counts, so a thin wall has no holes, but can become up to one cell thicker on each side.
+  A shape at least one cell thick takes the columns whose centers are in it, so it keeps its size to about half a cell on each side.
+  A thinner one takes every column that it touches. So a thin wall has no holes, but can become up to one cell thicker on each side.
+  The thickness is measured horizontally: the slab counts as thick, and a thin wall that leans as thin.
+- **Openings** can remain in a thin wall that leans, and where a thick shape gets thinner than a cell, such as at the tip of a wedge.
 - **Undersides** are at the boundary of a cell, since the fill starts at the bottom: the cells of the slab in the picture are filled from their bottom, a little below the slab.
   The empty cells under it stay empty.
 

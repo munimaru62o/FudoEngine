@@ -386,6 +386,95 @@ TEST_CASE("A wall thinner than a cell is only covered without holes by TouchedCe
     }
 }
 
+TEST_CASE("ByThickness keeps the size of a thick shape and covers a thin one without holes", "[core][shape-cells]")
+{
+    const auto checkSameAs = [](const auto& shape, ShapeCoverage expected) {
+        const std::vector<CellCoord> cells = CellsInShape(shape, ShapeCoverage::ByThickness);
+        REQUIRE(!cells.empty());
+        CHECK(cells == CellsInShape(shape, expected));
+        // Otherwise the shape does not tell the two apart
+        CHECK(CellsInShape(shape, ShapeCoverage::CellCenters) != CellsInShape(shape, ShapeCoverage::TouchedCells));
+    };
+    const auto checkBox = [&](const WorldPos& halfSize, double angleZ, double angleX, ShapeCoverage expected) {
+        const std::vector<WorldPos> corners = MakeCorners(WorldPos{ 0.03, 0.07, 0.1 }, halfSize, angleZ, angleX);
+        checkSameAs(ConvexShape{ corners, BoxTriangles }, expected);
+    };
+    constexpr double Half = Space.CellSize / 2.0;
+
+    SECTION("Upright walls")
+    {
+        const double angle = GENERATE(0.0, 0.3, std::numbers::pi / 4.0);
+        checkBox(WorldPos{ 2.1, Half * 1.1, 1.0 }, angle, 0.0, ShapeCoverage::CellCenters);
+        checkBox(WorldPos{ 2.1, Half * 0.9, 1.0 }, angle, 0.0, ShapeCoverage::TouchedCells);
+    }
+
+    SECTION("A thin wall that leans is thin, even if it is wide seen from above")
+    {
+        checkBox(WorldPos{ 2.1, 0.05, 2.0 }, 0.0, 0.5, ShapeCoverage::TouchedCells);
+    }
+
+    SECTION("A thin floor is thick, also with a slight slope")
+    {
+        const double angle = GENERATE(0.0, 0.05);
+        checkBox(WorldPos{ 2.1, 1.6, 0.05 }, 0.0, angle, ShapeCoverage::CellCenters);
+    }
+
+    SECTION("Spheres and capsules")
+    {
+        const WorldPos center{ 0.03, 0.07, 0.1 };
+        const WorldPos end = GENERATE(WorldPos{ 0.03, 0.07, 0.1 }, WorldPos{ 1.4, 1.1, 0.9 });
+        checkSameAs(CapsuleShape{ center, end, Half * 1.4 }, ShapeCoverage::CellCenters);
+        checkSameAs(CapsuleShape{ center, end, Half * 0.9 }, ShapeCoverage::TouchedCells);
+    }
+}
+
+TEST_CASE("There is no way through a wall captured by its thickness", "[core][shape-cells]")
+{
+    // Around one cell, where the coverage changes, and far from it. Also exactly one cell, with a center on each face
+    const double relativeThickness = GENERATE(0.1, 0.99, 0.998, 1.0, 1.001, 1.5);
+    const double thickness = Space.CellSize * relativeThickness;
+    const double angleZ = GENERATE(0.0, 0.2, std::numbers::pi / 4.0, 1.3);
+    const double angleX = GENERATE(0.0, 0.3);
+    const double offset = GENERATE(0.0, 0.11, 0.25, 0.25 + 1.0e-9);
+    CAPTURE(relativeThickness, angleZ, angleX, offset);
+    if (relativeThickness < 0.5 && angleX != 0.0)
+    {
+        // A thin wall that leans can have openings (see ShapeCoverage::TouchedCells)
+        return;
+    }
+
+    // The wall goes through the whole area, turned around Z last, so it splits the area into two sides
+    const WorldPos halfSize{ 20.0, thickness / 2.0, 20.0 };
+    std::vector<WorldPos> corners = MakeCorners(WorldPos{}, halfSize, 0.0, angleX);
+    for (WorldPos& corner : corners)
+    {
+        corner = WorldPos{
+            corner.X * std::cos(angleZ) - corner.Y * std::sin(angleZ),
+            corner.X * std::sin(angleZ) + corner.Y * std::cos(angleZ) + offset,
+            corner.Z,
+        };
+    }
+    std::vector<CellCoord> cells = CellsInShape(ConvexShape{ corners, BoxTriangles }, ShapeCoverage::ByThickness);
+    const auto isLess = [](const CellCoord& a, const CellCoord& b) { return std::tie(a.Z, a.Y, a.X) < std::tie(b.Z, b.Y, b.X); };
+    const auto isFilled = [&](const CellCoord& cell) { return std::binary_search(cells.begin(), cells.end(), cell, isLess); };
+
+    // Which side of the middle of the wall a cell is on. The distance is measured horizontally, across the wall
+    const auto isBehind = [&](const CellCoord& cell) {
+        const WorldPos center = CellToWorldCenter(Space, cell);
+        return -center.X * std::sin(angleZ) + (center.Y - offset) * std::cos(angleZ) + center.Z * std::tan(angleX) > 0.0;
+    };
+    int32_t openCount = 0;
+    ForEachCellInBox(Area, [&](const CellCoord& cell) {
+        // The water and the wind go through the faces between cells
+        for (const CellCoord& next : { CellCoord{ cell.X + 1, cell.Y, cell.Z }, CellCoord{ cell.X, cell.Y + 1, cell.Z } })
+        {
+            const bool isInArea = next.X <= Area.Max.X && next.Y <= Area.Max.Y;
+            openCount += isInArea && isBehind(cell) != isBehind(next) && !isFilled(cell) && !isFilled(next) ? 1 : 0;
+        }
+    });
+    CHECK(openCount == 0);
+}
+
 TEST_CASE(
     "A sphere and a capsule cover the columns whose centers are within their radius, and the cells they reach into there", "[core][shape-cells]")
 {
