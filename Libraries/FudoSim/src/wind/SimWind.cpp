@@ -20,7 +20,7 @@
 #include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/space/BoxChunks.h"
 #include "fudo/core/space/CellBox.h"
-#include "fudo/core/space/GridAxis.h"
+#include "fudo/core/space/GridBlend.h"
 
 namespace fudo::sim
 {
@@ -213,7 +213,7 @@ class FaceSampler
         std::array<float, 8> corners{};
         if (TryReadCornersInOneChunk(firsts, corners))
         {
-            return wind::BlendCorners(corners, fractions[0], fractions[1], fractions[2]);
+            return core::BlendCorners(corners, fractions[0], fractions[1], fractions[2]);
         }
         for (std::size_t i = 0; i < corners.size(); ++i)
         {
@@ -223,7 +223,7 @@ class FaceSampler
             const int64_t z = firsts[2] + static_cast<int64_t>((i >> 2) & 1);
             corners[i] = Read(std::array<int64_t, AxisCount>{ x, y, z });
         }
-        return wind::BlendCorners(corners, fractions[0], fractions[1], fractions[2]);
+        return core::BlendCorners(corners, fractions[0], fractions[1], fractions[2]);
     }
 
     /**

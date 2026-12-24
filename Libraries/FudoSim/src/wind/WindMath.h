@@ -7,24 +7,8 @@
 
 namespace fudo::sim::wind
 {
-// The calculations of the wind for one cell or one position.
+// The calculations of the wind for one cell or one face.
 // They only use their arguments. Wind applies them to every cell.
-
-/**
- * Blends the values at the eight corners of a cell of a grid, by how near the position is to each.
- *
- * @param values The corners in the order (0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), ..., (1, 1, 1): along X first, then Y, then Z.
- * @param fractionX How far the position is from the corners at 0 toward the ones at 1 along X (0 to 1). The same for Y and Z.
- */
-[[nodiscard]] inline float BlendCorners(const std::array<float, 8>& values, float fractionX, float fractionY, float fractionZ)
-{
-    const auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
-    const float y0z0 = lerp(values[0], values[1], fractionX);
-    const float y1z0 = lerp(values[2], values[3], fractionX);
-    const float y0z1 = lerp(values[4], values[5], fractionX);
-    const float y1z1 = lerp(values[6], values[7], fractionX);
-    return lerp(lerp(y0z0, y1z0, fractionY), lerp(y0z1, y1z1, fractionY), fractionZ);
-}
 
 /**
  * How open the face of a cell toward - along an axis is, at the edge of the wind where no cell before it holds the face:

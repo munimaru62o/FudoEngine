@@ -24,7 +24,7 @@
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/space/ColumnSpace.h"
-#include "fudo/core/space/GridAxis.h"
+#include "fudo/core/space/GridBlend.h"
 
 namespace fudo::sim
 {
