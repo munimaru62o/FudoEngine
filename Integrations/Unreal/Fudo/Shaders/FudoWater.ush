@@ -15,7 +15,7 @@
 // - FudoWaterOtherHeights: the heights in each column of FudoWaterSurface that another surface draws the water at
 //   (a Texture Object parameter). R is the lowest and G the highest (cm). Only for FudoWaterIsDrawnByOther.
 //
-// AFudoLowerWaterSurface gives the same parameters to the material that it draws the water under bridges and in tunnels with.
+// UFudoLowerWaterSurfaceComponent gives the same parameters to the material that it draws the water under bridges and in tunnels with.
 // Each of its meshes reads a part of the texture, and FudoWaterBounds is set so that its locations are at its own part.
 //
 // Usage: add /Plugin/Fudo/FudoWater.ush to the Include File Paths of a Custom node, give it the parameters as inputs

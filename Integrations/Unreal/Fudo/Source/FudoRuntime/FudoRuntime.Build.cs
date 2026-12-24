@@ -17,7 +17,7 @@ public class FudoRuntime : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] { "Chaos", "Landscape", "PhysicsCore" });
 
-		// Only to make the mesh that the water under bridges is drawn with (FudoLowerWaterSurface.cpp)
+		// Only to make the mesh that the water under bridges is drawn with (FudoLowerWaterSurfaceComponent.cpp)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription" });
 
 		// Only for the textures of the water and the wind (FudoWater.cpp, FudoWind.cpp): their largest sizes, and writing a volume texture

@@ -50,7 +50,7 @@ struct FUDORUNTIME_API FFudoWaterSurface
  * the height of a location chooses the water: that of the lowest space whose ceiling is above the location.
  * So a location on a bridge is about the water there, and one under it about the water under it.
  * Sources and drains choose it with the heights of their boxes. The surface texture is only about the water on top of the highest ground,
- * and AFudoLowerWaterSurface draws the rest.
+ * and UFudoLowerWaterSurfaceComponent draws the rest.
  *
  * Usage:
  * @code
@@ -160,9 +160,9 @@ class FUDORUNTIME_API UFudoWater : public UObject
 
     /**
      * The heights in each column of the surface texture where the surface of the water on top of the ground must not be drawn,
-     * since an AFudoLowerWaterSurface draws the water there: in the open spaces under the ground, and right in front of their entrances.
+     * since a UFudoLowerWaterSurfaceComponent draws the water there: in the open spaces under the ground, and right in front of their entrances.
      * R is the lowest and G the highest (cm), as 32-bit floats. R is above G where there are no such heights,
-     * which is everywhere in a level without an AFudoLowerWaterSurface.
+     * which is everywhere in a level without a UFudoLowerWaterSurfaceComponent.
      * It is for FudoWaterIsDrawnByOther of FudoWater.ush.
      *
      * Created at the first call, and updated after a frame in which the ground changed.
@@ -171,7 +171,10 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
     UTexture2D* GetOtherHeightsTexture();
 
-    /** Tells whether something draws the water under the top of the ground, for GetOtherHeightsTexture. AFudoLowerWaterSurface calls it. */
+    /**
+     * Tells whether something draws the water under the top of the ground, for GetOtherHeightsTexture.
+     * UFudoLowerWaterSurfaceComponent calls it.
+     */
     void SetLowerSurfaceDrawn(bool isDrawn);
 
     /** The area that the surface texture covers, seen from above (cm): from the outer edges of the columns at its corners. */

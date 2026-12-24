@@ -3,12 +3,12 @@
 
 #pragma once
 
+#include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
 
 #include <span>
 
-#include "FudoLowerWaterSurface.generated.h"
+#include "FudoLowerWaterSurfaceComponent.generated.h"
 
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -24,7 +24,7 @@ struct LowerSurfaceColumn;
 
 /**
  * @struct FFudoLowerWaterPlate
- * @brief The mesh that AFudoLowerWaterSurface draws one surface of a chunk with.
+ * @brief The mesh that UFudoLowerWaterSurfaceComponent draws one surface of a chunk with.
  */
 USTRUCT()
 struct FFudoLowerWaterPlate
@@ -45,24 +45,32 @@ struct FFudoLowerWaterPlate
 };
 
 /**
- * @class AFudoLowerWaterSurface
+ * @class UFudoLowerWaterSurfaceComponent
  * @brief Draws the water under bridges, in tunnels and in caves, with the same material as the water on top of the ground.
  *
- * Place one in a level with an AFudoWaterArea, and give it the material. Where it is placed does not matter.
+ * Add it to the actor that draws the water on top of the ground (see UFudoWaterParametersComponent), and give it the same material.
+ * So a level with that actor always has both, and hiding the actor hides both.
  * It puts a flat mesh on each chunk of the water with such a surface, and moves and removes them as the water and the terrain change.
- * It only draws the water under the top of the ground. The game draws the water on top of it, as described at UFudoWaterParametersComponent.
+ * The meshes are at the place of the water, wherever the actor is.
  *
  * The material gets the parameters of UFudoWaterParametersComponent. It has to:
  * - lift the vertices to the level of FudoWaterGetVertex, from whatever height they are at
  * - hide the surface where FudoWaterIsDrawnByOther is true, so it does not cover the surface of the open water at an entrance
  */
-UCLASS()
-class FUDORUNTIME_API AFudoLowerWaterSurface : public AActor
+UCLASS(ClassGroup = (Fudo), meta = (BlueprintSpawnableComponent))
+class FUDORUNTIME_API UFudoLowerWaterSurfaceComponent : public UActorComponent
 {
     GENERATED_BODY()
 
   public:
-    AFudoLowerWaterSurface();
+    UFudoLowerWaterSurfaceComponent();
+
+  public:
+    /**
+     * Whether a component is one of the meshes that a UFudoLowerWaterSurfaceComponent added to its actor.
+     * Their materials get the water from it, so nothing else should set it.
+     */
+    [[nodiscard]] static bool IsLowerSurfaceMesh(const UActorComponent& component);
 
   protected:
     virtual void BeginPlay() override;

@@ -9,6 +9,7 @@
 #include "FudoLog.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Rendering/FudoLowerWaterSurfaceComponent.h"
 #include "Rendering/FudoWaterMaterial.h"
 #include "World/FudoWater.h"
 #include "World/FudoWorldSubsystem.h"
@@ -39,6 +40,10 @@ int32 UFudoWaterParametersComponent::UpdateMaterials()
     TInlineComponentArray<UMeshComponent*> meshes(GetOwner());
     for (UMeshComponent* mesh : meshes)
     {
+        if (UFudoLowerWaterSurfaceComponent::IsLowerSurfaceMesh(*mesh))
+        {
+            continue;
+        }
         for (int32 index = 0; index < mesh->GetNumMaterials(); ++index)
         {
             // Only the materials that read the water, so the others are not made dynamic for nothing
