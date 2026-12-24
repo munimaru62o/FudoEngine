@@ -36,9 +36,10 @@ class TopWater
     /** Changes the ground of the i-th chunk. There must be one height for each column. */
     void SetGroundHeights(int32_t index, std::span<const float> groundHeights);
 
-    // The parts of a step, in order. Each visits every column,
+    // The parts of a step, in order. Each visits every column of the chunks that can have flows (see ChunkActivity),
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
 
+    /** Also finds which chunks the step has to calculate, from the water at its start. */
     void UpdateFlows(const FlowSettings& settings);
     /** Only needed if settings.Friction is not 0. */
     void ApplyFriction(const FlowSettings& settings);
@@ -48,6 +49,10 @@ class TopWater
 
     [[nodiscard]] WaterGrids& GetGrids() { return Grids; }
     [[nodiscard]] const WaterGrids& GetGrids() const { return Grids; }
+
+  private:
+    /** Updates WaterGrids::Activities, and sets the flows to 0 where they ended. */
+    void UpdateActiveChunks();
 
   private:
     WaterGrids Grids;

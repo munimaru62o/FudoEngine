@@ -456,6 +456,37 @@ TEST_CASE("Water that comes back to a dry tunnel exit has no velocity left from 
     CHECK(exit.Velocity.Y == expected.Velocity.Y);
 }
 
+TEST_CASE("Water in a tunnel that was dug open and drained has no velocity left from the water that ran in it", "[sim][water][layers]")
+{
+    // Small chunks, so the top layer over the tunnel is left out of the step until it is dug open
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    const Scene tunnel = [](const ColumnCoord& column) { return column.Y == 1 ? Column{ 20.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 20.0f, {} }; };
+    const Scene ditch = [](const ColumnCoord& column) { return Column{ column.Y == 1 ? 0.0f : 20.0f, {} }; };
+    const auto run = [&](bool hasTunnelWater) {
+        Water water = MakeArea(desc, tunnel);
+        if (hasTunnelWater)
+        {
+            Add(water, ColumnCoord{ AreaFirst, 1 }, 0.0, 20.0f);
+        }
+        RunSteps(water, 30); // Still flowing
+        ChangeGround(water, ditch);
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, 0.0 }, WorldPos{ 8.0, 8.0, 0.0 } }).IsSuccess());
+        water.Step();
+        REQUIRE(GetTotalDepth(water) == 0.0);
+
+        REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 0 }).IsSuccess());
+        Add(water, ColumnCoord{ 0, 1 }, 0.0, 10.0f);
+        water.Step();
+        return GetLayers(water, ColumnCoord{ 0, 1 })[0];
+    };
+    const WaterLayer expected = run(false);
+    const WaterLayer layer = run(true);
+    CHECK(layer.Depth == expected.Depth);
+    CHECK(layer.Velocity.X == expected.Velocity.X);
+    CHECK(layer.Velocity.Y == expected.Velocity.Y);
+}
+
 TEST_CASE("Water in many joined layers stays calm up to the longest step that is allowed", "[sim][water][layers]")
 {
     // Every other column is open, and the ones between have floors at every 2 m, so each open layer has 4 pipes on each side.

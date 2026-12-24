@@ -117,6 +117,7 @@ core::ValidationResult LowerLayers::Validate(std::span<const float> groundHeight
 void LowerLayers::AddChunk(const WaterGrids& grids, ChunkLayers layers)
 {
     Chunks.push_back(std::move(layers));
+    Activities.push_back(ChunkActivity{});
     FUDO_ASSERT_MSG(GetChunkCount() == grids.Depths.GetChunkCount(), "the chunks must be the same ones as in the grids");
 }
 
@@ -204,8 +205,7 @@ void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
         {
             FindJoinedColumns(grids, *index);
             SumFlows(*index, false);
-            GetChunk(*index).HasActivePipes = true;
-            GetChunk(*index).HasActiveLayers = true;
+            Activities[static_cast<std::size_t>(*index)] = ChunkActivity{};
         }
     };
     updateEnds(chunk);
@@ -216,9 +216,7 @@ void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
 void LowerLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
 {
     ChunkLayers& layers = GetChunk(chunk);
-    const core::ChunkNeighbors neighbors = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
-    layers.Befores = neighbors.Befores;
-    layers.Nexts = neighbors.Nexts;
+    layers.Neighbors = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
 
     std::vector<int32_t>& columns = layers.JoinedColumns;
     columns.clear();

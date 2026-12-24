@@ -99,7 +99,7 @@ The price is that a full tunnel holds more water than would really fit in it. If
 
 Water that falls through the air (a waterfall) is not calculated, and neither is air that is trapped under a ceiling.
 
-Dry lower layers cost almost nothing, since they are left out of the step in whole chunks until water comes near.
+Dry lower layers cost almost nothing, since they are left out of the step in whole chunks until water comes near, like dry ground.
 
 ## One step
 
@@ -185,7 +185,8 @@ depth = ∛(BottomFriction × q² ÷ (gravity × slope))      (with little FlowD
 ## The area and its edges
 
 The water exists only in an **area**: a rectangle of chunks, all created with the world.
-Every column of the area is calculated at each step, whether it has water or not, so the area should be only as large as needed.
+Dry chunks cost almost nothing in a step, since they are left out of it until water comes near.
+But every column takes up memory, and the surface texture for drawing the water is written for the whole area at each step, so the area should be only as large as needed.
 
 ```mermaid
 flowchart LR

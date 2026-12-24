@@ -361,6 +361,56 @@ TEST_CASE("The result does not depend on how the area is divided into chunks", "
     CHECK(run(2, false) == expected);
 }
 
+TEST_CASE("Water that runs over dry ground and drains away does not depend on the chunks", "[sim][water]")
+{
+    // The dry chunks are left out of the step, and become wet and dry again as the water passes.
+    // Which ones those are depends on the size of the chunks, but it must change nothing.
+    const double friction = GENERATE(0.0, RiverFriction);
+    const bool isTowardPositive = GENERATE(true, false);
+    CAPTURE(friction, isTowardPositive);
+    const auto slope = [isTowardPositive](const ColumnCoord& column) {
+        const int32_t distance = isTowardPositive ? column.X - AreaFirst : AreaLast - column.X;
+        return static_cast<float>(-distance) * 0.5f;
+    };
+    const auto run = [&](int32_t chunkShift) {
+        WaterDesc desc = ValidDesc;
+        desc.Space.ChunkShift = chunkShift;
+        desc.BottomFriction = friction;
+        Water water = MakeArea(desc, slope);
+        const double end = isTowardPositive ? AreaLast : AreaFirst;
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ end + 0.25, -8.0, 0.0 }, WorldPos{ end + 0.75, 8.0, 0.0 } }).IsSuccess());
+        // Enough for all the water to run out where nothing slows it. With friction, a thin film stays
+        constexpr int32_t StepsPerPour = 200;
+        std::vector<float> values;
+        for (int32_t pour = 0; pour < 2; ++pour)
+        {
+            Add(water, ColumnCoord{ isTowardPositive ? AreaFirst : AreaLast, 2 }, 5.0f);
+            for (int32_t i = 0; i < StepsPerPour; ++i)
+            {
+                water.Step();
+                const std::vector<float> depths = GetDepths(water);
+                values.insert(values.end(), depths.begin(), depths.end());
+                for (const WaterVelocity& velocity : GetVelocities(water))
+                {
+                    values.insert(values.end(), { velocity.X, velocity.Y });
+                }
+            }
+            if (friction == 0.0)
+            {
+                REQUIRE(GetTotalDepth(water) == 0.0);
+            }
+        }
+        return values;
+    };
+    const std::vector<float> expected = run(3);
+    // Not CHECK(run(...) == expected), which would print every value
+    for (const int32_t chunkShift : { 0, 1, 2 })
+    {
+        CAPTURE(chunkShift);
+        CHECK(std::ranges::equal(run(chunkShift), expected));
+    }
+}
+
 TEST_CASE("Friction gives a river on a slope the depth of its flow, whatever the pipes are", "[sim][water]")
 {
     // 0.5 m^3/s for each meter of width, down a slope of 1 % into a drain

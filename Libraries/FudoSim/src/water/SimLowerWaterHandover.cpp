@@ -107,6 +107,8 @@ void GiveFlows(WaterGrids& grids, LowerLayers& lowerLayers, std::span<const Open
         else if (isOpenAt(flow.Opening, flow.FromTop, flow.ToTop))
         {
             GetGridFlow(grids, flow.Axis, flow.FromTop.Chunk, flow.FromTop.Column) += flow.Flow;
+            // It can be a chunk that had no flows in the grids
+            grids.Activities[static_cast<std::size_t>(flow.FromTop.Chunk)] = ChunkActivity{};
         }
     }
 }

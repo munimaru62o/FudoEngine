@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
+#include "ChunkActivity.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
 #include "fudo/core/space/ColumnSpace.h"
@@ -23,6 +25,7 @@ void TopWater::CreateChunk(const core::ColumnChunkCoord& chunk, std::span<const 
     Grids.FlowsX.CreateChunk(chunk, 0.0f);
     Grids.FlowsY.CreateChunk(chunk, 0.0f);
     Grids.OutflowScales.CreateChunk(chunk, 0.0f);
+    Grids.Activities.push_back(ChunkActivity{});
 }
 
 void TopWater::SetGroundHeights(int32_t index, std::span<const float> groundHeights)
@@ -32,8 +35,13 @@ void TopWater::SetGroundHeights(int32_t index, std::span<const float> groundHeig
 
 void TopWater::UpdateFlows(const FlowSettings& settings)
 {
+    UpdateActiveChunks();
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
+        if (!Grids.GetActivity(i).HasFlows)
+        {
+            continue;
+        }
         const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
         const ChunkReader groundHeights(Grids.GroundHeights, chunk);
         const ChunkReader depths(Grids.Depths, chunk);
@@ -61,6 +69,10 @@ void TopWater::ApplyFriction(const FlowSettings& settings)
 {
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
+        if (!Grids.GetActivity(i).HasFlows)
+        {
+            continue;
+        }
         const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
         const ChunkReader groundHeights(Grids.GroundHeights, chunk);
         const ChunkReader depths(Grids.Depths, chunk);
@@ -88,6 +100,10 @@ void TopWater::UpdateOutflowScales(const FlowSettings& settings)
 {
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
+        if (!Grids.GetActivity(i).HasFlowsAround)
+        {
+            continue;
+        }
         const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
         const ChunkReader flowsX(Grids.FlowsX, chunk);
         const ChunkReader flowsY(Grids.FlowsY, chunk);
@@ -104,6 +120,10 @@ void TopWater::LimitFlows()
 {
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
+        if (!Grids.GetActivity(i).HasFlows)
+        {
+            continue;
+        }
         const ChunkReader scales(Grids.OutflowScales, Grids.Depths.GetChunkCoord(i));
         const std::span<float> flowsX = Grids.FlowsX.GetChunkData(i);
         const std::span<float> flowsY = Grids.FlowsY.GetChunkData(i);
@@ -125,6 +145,10 @@ void TopWater::MoveWater(const FlowSettings& settings)
 {
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
+        if (!Grids.GetActivity(i).HasFlowsAround)
+        {
+            continue;
+        }
         const core::ColumnChunkCoord chunk = Grids.Depths.GetChunkCoord(i);
         const ChunkReader flowsX(Grids.FlowsX, chunk);
         const ChunkReader flowsY(Grids.FlowsY, chunk);
@@ -132,6 +156,22 @@ void TopWater::MoveWater(const FlowSettings& settings)
         core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
             depths[index] = MoveDepth(depths[index], GetColumnFlows(flowsX, flowsY, local), settings);
         });
+    }
+}
+
+void TopWater::UpdateActiveChunks()
+{
+    const auto isWet = [this](int32_t chunk) {
+        return std::ranges::any_of(std::as_const(Grids.Depths).GetChunkData(chunk), [](float depth) { return depth > 0.0f; });
+    };
+    UpdateActivities(Grids.Activities, isWet, [this](int32_t chunk) { return Grids.Depths.FindNeighbors(Grids.Depths.GetChunkCoord(chunk)); });
+    for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
+    {
+        if (const ChunkActivity& activity = Grids.GetActivity(i); activity.HadFlows && !activity.HasFlows)
+        {
+            std::ranges::fill(Grids.FlowsX.GetChunkData(i), 0.0f);
+            std::ranges::fill(Grids.FlowsY.GetChunkData(i), 0.0f);
+        }
     }
 }
 } // namespace fudo::sim::water
