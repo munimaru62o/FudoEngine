@@ -1548,6 +1548,34 @@ TEST_CASE("The dry columns next to the water are drawn by exactly one surface", 
     }
 }
 
+TEST_CASE("The surface in a cave under an entrance goes on into its walls", "[sim][water][layers][surface]")
+{
+    // A closed cave of one column, deep under the open water in front of the bridge
+    const ColumnCoord cave{ -1, 1 };
+    Water water = MakeArea(ValidDesc, [&](const ColumnCoord& column) {
+        Column result = Bridge(column);
+        if (column == cave)
+        {
+            result.LowerGaps.push_back(Gap{ -10.0f, -8.0f });
+        }
+        return result;
+    });
+    Add(water, cave, -9.0, 1.0f);
+    RunSteps(water, 10);
+
+    const float level = GetLevel(GetLayers(water, cave).back());
+    CHECK(level > -10.0f);
+    const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, cave);
+    const auto surface = std::ranges::find_if(surfaces, [&](const LowerSurface& found) { return found.Get(cave).Level == level; });
+    REQUIRE(surface != surfaces.end());
+    for (const ColumnCoord& wall : { ColumnCoord{ -1, 0 }, ColumnCoord{ -1, 2 }, ColumnCoord{ -2, 1 }, ColumnCoord{ 0, 1 } })
+    {
+        CAPTURE(wall);
+        CHECK(surface->Get(wall).Level == level);
+        CHECK_FALSE(IsDrawnByOther(surface->Get(wall), level));
+    }
+}
+
 TEST_CASE("The ground revision goes up when the ground is set", "[sim][water][surface]")
 {
     Water water = MakeArea(ValidDesc, Bridge);

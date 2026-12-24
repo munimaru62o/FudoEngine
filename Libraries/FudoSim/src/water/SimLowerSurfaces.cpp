@@ -35,6 +35,9 @@ struct SurfaceLayer
 
     /** Whether this surface draws the water of the layer. If not, it only needs the values, and another surface draws it. */
     bool IsDrawn = false;
+
+    /** Whether the water of the surface goes on in the top layer here. Also where that is dry, so Id is reset (see SetWater). */
+    bool IsOpenGround = false;
 };
 
 /**
@@ -364,7 +367,7 @@ class SurfaceFinder
 
     void Add(int32_t index, const LayerId& id, bool isDrawn)
     {
-        Surface[static_cast<std::size_t>(index)] = SurfaceLayer{ id, isDrawn };
+        Surface[static_cast<std::size_t>(index)] = SurfaceLayer{ id, isDrawn, id.Layer == TopLayer };
         FoundColumns.push_back(index);
     }
 
@@ -550,7 +553,9 @@ void SetOtherHeights(const WaterGrids& grids, const LowerLayers& layers, const S
             continue;
         }
         LowerSurfaceColumn& column = columns[static_cast<std::size_t>(index)];
-        if (openColumns[static_cast<std::size_t>(index)] || !nearColumns[static_cast<std::size_t>(index)])
+        // Only if this surface is open to it: a cave deep under an entrance has walls there
+        const bool isOpenGround = layer.IsOpenGround && openColumns[static_cast<std::size_t>(index)];
+        if (isOpenGround || !nearColumns[static_cast<std::size_t>(index)])
         {
             // Not a wall of the passage, but the open ground. Another surface goes on flat into it, also where it is dry (e.g. a rock in a river)
             column.OtherHeights = SurfaceHeights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
