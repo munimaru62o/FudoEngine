@@ -37,6 +37,7 @@ using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
 using fudo::sim::LowerWaterLayer;
 using fudo::sim::MaxGroundHeight;
+using fudo::sim::RemoveWaterDrainCommand;
 using fudo::sim::SetWaterDrainCommand;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
@@ -396,6 +397,46 @@ TEST_CASE("Water that runs through dry layers and drains away does not depend on
         CAPTURE(chunkShift);
         CHECK(std::ranges::equal(run(chunkShift), expected));
     }
+}
+
+TEST_CASE("Water that comes back to a dry tunnel exit has no velocity left from the water that ran out of it", "[sim][water][layers]")
+{
+    // A tunnel at X = -1 that ends over lower ground without a roof
+    const Scene scene = [](const ColumnCoord& column) {
+        if (column.X >= 0)
+        {
+            return Column{ -2.0f, {} };
+        }
+        return column.X == -1 ? Column{ 20.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 20.0f, {} };
+    };
+    const auto run = [&scene](bool hasTunnelWater) {
+        Water water = MakeArea(ValidDesc, scene);
+        REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ 0.0, -8.0, 0.0 }, WorldPos{ 8.0, 8.0, 0.0 } }).IsSuccess());
+        if (hasTunnelWater)
+        {
+            for (int32_t y = AreaFirst; y <= AreaLast; ++y)
+            {
+                Add(water, ColumnCoord{ -1, y }, 0.0, 2.0f);
+            }
+        }
+        RunSteps(water, 1000);
+        REQUIRE(GetTotalDepth(water) == 0.0);
+
+        // Next to the exit, so the water reaches it during the step, over the ground
+        REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 0 }).IsSuccess());
+        for (int32_t y = AreaFirst; y <= AreaLast; ++y)
+        {
+            Add(water, ColumnCoord{ 1, y }, 0.0, 10.0f);
+        }
+        water.Step();
+        return GetLayers(water, ColumnCoord{ 0, 0 })[0];
+    };
+    const WaterLayer expected = run(false);
+    REQUIRE(expected.Velocity.X < 0.0f);
+    const WaterLayer exit = run(true);
+    CHECK(exit.Depth == expected.Depth);
+    CHECK(exit.Velocity.X == expected.Velocity.X);
+    CHECK(exit.Velocity.Y == expected.Velocity.Y);
 }
 
 TEST_CASE("Water in many joined layers stays calm up to the longest step that is allowed", "[sim][water][layers]")

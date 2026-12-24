@@ -204,7 +204,13 @@ void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
-        layers.HasActiveLayers = layers.HasActivePipes || std::ranges::any_of(layers.Befores, hasActivePipesAt);
+        const bool hadActiveLayers =
+            std::exchange(layers.HasActiveLayers, layers.HasActivePipes || std::ranges::any_of(layers.Befores, hasActivePipesAt));
+        if (hadActiveLayers && !layers.HasActiveLayers)
+        {
+            std::ranges::fill(layers.Flows, ColumnFlows{});
+            std::ranges::fill(layers.TopFlows, ColumnFlows{});
+        }
     }
 }
 

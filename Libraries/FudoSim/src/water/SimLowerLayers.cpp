@@ -166,6 +166,7 @@ void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
             FindJoinedColumns(grids, *index);
             SumFlows(*index, false);
             GetChunk(*index).HasActivePipes = true;
+            GetChunk(*index).HasActiveLayers = true;
         }
     };
     updateEnds(chunk);

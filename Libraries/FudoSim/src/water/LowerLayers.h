@@ -141,8 +141,9 @@ struct ChunkLayers
     bool HasActivePipes = true;
 
     /**
-     * Whether the pipes of this chunk or of one before it are active.
-     * If not, Flows and TopFlows can be left from an earlier step. Their layers are dry, so GetVelocity gives 0 for them either way.
+     * Whether the pipes of this chunk or of one before it are active. If not, Flows and TopFlows are all 0.
+     * TopFlows is read even then: water can come over the ground into a joined top layer during the step.
+     * True after the pipes changed, like HasActivePipes.
      */
     bool HasActiveLayers = true;
 };
@@ -256,7 +257,7 @@ class LowerLayers
     /** Makes the pipes on all sides of the columns of a chunk again, without flow. */
     void UpdatePipes(const WaterGrids& grids, int32_t chunk);
 
-    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. The pipes become active. */
+    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. They become active. */
     void UpdatePipeEnds(const WaterGrids& grids, int32_t chunk);
 
     /**

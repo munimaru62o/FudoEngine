@@ -59,7 +59,7 @@ class LowerWater
     /**
      * Updates which chunks a step has to calculate (HasActivePipes and HasActiveLayers), from the water at its start.
      * No water leaves a dry layer, so the flow of a pipe between two of them is always 0 after LimitFlows.
-     * The flows of the pipes that are left out are set to 0 here, since the step before can have left some.
+     * The flows of what is left out are set to 0 here, since the step before can have left some.
      */
     void UpdateActiveChunks(const WaterGrids& grids);
 
