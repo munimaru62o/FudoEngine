@@ -51,12 +51,13 @@ struct ColumnWater
  *   which it reaches when none is wet. Every weight changes smoothly, so the level does not jump.
  * - A column that does not exist (the edge of the water) has no weight, and the others are blended without it.
  *
- * @param columns The four columns, at (x, y), (x + 1, y), (x, y + 1) and (x + 1, y + 1). nullptr where a column does not exist.
+ * @param columns The four columns, at (x, y), (x + 1, y), (x, y + 1) and (x + 1, y + 1). std::nullopt where a column does not exist.
  * @param fractionX Where the position is between the centers of the columns along X, from 0 (at x) to 1 (at x + 1).
  * @param fractionY The same along Y.
  * @return std::nullopt if no column with weight exists. The column the position is in always has weight.
  */
-[[nodiscard]] inline std::optional<WaterSurface> BlendColumns(const std::array<const ColumnWater*, 4>& columns, float fractionX, float fractionY)
+[[nodiscard]] inline std::optional<WaterSurface> BlendColumns(
+    const std::array<std::optional<ColumnWater>, 4>& columns, float fractionX, float fractionY)
 {
     const std::array<float, 4> nearnesses = {
         (1.0f - fractionX) * (1.0f - fractionY),
@@ -73,7 +74,7 @@ struct ColumnWater
     float wetLevels = 0.0f;
     for (std::size_t i = 0; i < columns.size(); ++i)
     {
-        if (columns[i] == nullptr)
+        if (!columns[i].has_value())
         {
             continue;
         }

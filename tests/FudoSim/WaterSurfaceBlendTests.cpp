@@ -21,7 +21,7 @@ using fudo::sim::water::ColumnWater;
 
 namespace
 {
-using Columns = std::array<const ColumnWater*, 4>;
+using Columns = std::array<std::optional<ColumnWater>, 4>;
 
 WaterSurface Blend(const Columns& columns, float fractionX, float fractionY)
 {
@@ -37,7 +37,7 @@ TEST_CASE("The water between wet columns is blended by how near their centers ar
     const ColumnWater b{ 0.0f, 2.0f, WaterVelocity{ 2.0f, 0.0f } };
     const ColumnWater c{ 1.0f, 3.0f, WaterVelocity{ 0.0f, 3.0f } };
     const ColumnWater d{ 1.0f, 4.0f, WaterVelocity{ 0.0f, 4.0f } };
-    const Columns columns{ &a, &b, &c, &d };
+    const Columns columns{ a, b, c, d };
 
     SECTION("At the center of a column, its own water")
     {
@@ -62,7 +62,7 @@ TEST_CASE("The level stays flat toward a dry column, while the depth falls", "[s
     // Water 1 m deep next to a dry cliff 5 m high
     const ColumnWater water{ 0.0f, 1.0f, WaterVelocity{} };
     const ColumnWater cliff{ 5.0f, 0.0f, WaterVelocity{} };
-    const Columns columns{ &water, &cliff, &water, &cliff };
+    const Columns columns{ water, cliff, water, cliff };
 
     const WaterSurface middle = Blend(columns, 0.5f, 0.5f);
     CHECK(middle.Level == Approx(1.0f));
@@ -78,7 +78,7 @@ TEST_CASE("Without wet columns the level is the blend of the ground", "[sim][wat
 {
     const ColumnWater low{ 0.0f, 0.0f, WaterVelocity{} };
     const ColumnWater high{ 2.0f, 0.0f, WaterVelocity{} };
-    const WaterSurface middle = Blend(Columns{ &low, &high, &low, &high }, 0.5f, 0.5f);
+    const WaterSurface middle = Blend(Columns{ low, high, low, high }, 0.5f, 0.5f);
     CHECK(middle.Level == Approx(1.0f));
     CHECK(middle.Depth == 0.0f);
 }
@@ -87,14 +87,14 @@ TEST_CASE("The level does not jump as the last wet column dries", "[sim][water-s
 {
     const ColumnWater high{ 2.0f, 0.0f, WaterVelocity{} };
     const ColumnWater wet{ 0.0f, FullyWetDepth, WaterVelocity{} };
-    float lastLevel = Blend(Columns{ &wet, &high, &high, &high }, 0.5f, 0.5f).Level;
+    float lastLevel = Blend(Columns{ wet, high, high, high }, 0.5f, 0.5f).Level;
     constexpr int32_t StepCount = 1000;
     for (int32_t i = 0; i <= StepCount; ++i)
     {
         // From fully wet to dry, in small steps
         const float depth = FullyWetDepth * static_cast<float>(StepCount - i) / StepCount;
         const ColumnWater drying{ 0.0f, depth, WaterVelocity{} };
-        const float level = Blend(Columns{ &drying, &high, &high, &high }, 0.5f, 0.5f).Level;
+        const float level = Blend(Columns{ drying, high, high, high }, 0.5f, 0.5f).Level;
         CAPTURE(depth);
         // Much less than the difference of the grounds (2 m) in each step
         CHECK(std::abs(level - lastLevel) < 0.01f);
@@ -110,10 +110,10 @@ TEST_CASE("A missing column is left out of the blend", "[sim][water-surface]")
     const ColumnWater b{ 0.0f, 3.0f, WaterVelocity{ 3.0f, 0.0f } };
 
     // Only the columns along X exist, so the position along Y does not matter
-    const WaterSurface surface = Blend(Columns{ &a, &b, nullptr, nullptr }, 0.5f, 0.8f);
+    const WaterSurface surface = Blend(Columns{ a, b, std::nullopt, std::nullopt }, 0.5f, 0.8f);
     CHECK(surface.Depth == Approx(2.0f));
     CHECK(surface.Level == Approx(2.0f));
     CHECK(surface.Velocity.X == Approx(2.0f));
 
-    CHECK_FALSE(BlendColumns(Columns{ nullptr, nullptr, nullptr, nullptr }, 0.5f, 0.5f).has_value());
+    CHECK_FALSE(BlendColumns(Columns{}, 0.5f, 0.5f).has_value());
 }
