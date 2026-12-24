@@ -375,17 +375,23 @@ TEST_CASE("Water that runs through dry layers and drains away does not depend on
         desc.BottomFriction = friction;
         Water water = MakeArea(desc, scene);
         REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, 0.0 }, WorldPos{ 8.0, 8.0, 0.0 } }).IsSuccess());
+        // Enough for all the water to run out where nothing slows it. With friction, a thin film stays
+        constexpr int32_t StepsPerPour = 60;
         std::vector<float> values;
         for (int32_t pour = 0; pour < 2; ++pour)
         {
             Add(water, ColumnCoord{ isTowardPositive ? AreaFirst : AreaLast, 2 }, -100.0, 5.0f);
-            for (int32_t i = 0; i < 400; ++i)
+            for (int32_t i = 0; i < StepsPerPour; ++i)
             {
                 water.Step();
                 fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
                     water.ForEachLayer(column,
                         [&values](const WaterLayer& layer) { values.insert(values.end(), { layer.Depth, layer.Velocity.X, layer.Velocity.Y }); });
                 });
+            }
+            if (friction == 0.0)
+            {
+                REQUIRE(GetTotalDepth(water) == 0.0);
             }
         }
         return values;

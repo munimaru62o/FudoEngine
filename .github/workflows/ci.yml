@@ -25,7 +25,8 @@ jobs:
           arch: x64
       - run: cmake --preset ${{ matrix.preset }}
       - run: cmake --build --preset ${{ matrix.preset }} --parallel
-      - run: ctest --preset ${{ matrix.preset }}
+      # Each test runs in its own process. 4 is the number of processors of the runners
+      - run: ctest --preset ${{ matrix.preset }} --parallel 4
 
   format:
     runs-on: ubuntu-latest
