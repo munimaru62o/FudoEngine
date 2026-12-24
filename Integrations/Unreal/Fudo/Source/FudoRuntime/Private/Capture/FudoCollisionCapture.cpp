@@ -340,7 +340,7 @@ class FCollisionCapture
             AddColumn(column, top);
         };
         const fudo::core::ValidationResult result =
-            fudo::core::ForEachCellColumnInShape(Space, shape, fudo::core::ShapeCoverage::TouchedCells, Area, addColumn);
+            fudo::core::ForEachCellColumnInShape(Space, shape, fudo::core::ShapeCoverage::ByThickness, Area, addColumn);
         if (result.HasError())
         {
             WarnOnce(component.GetStaticMesh(), component, UTF8_TO_TCHAR(result.GetError().Message));

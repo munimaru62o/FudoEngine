@@ -255,6 +255,7 @@ In the [FudoSampleUnreal](https://github.com/munimaru62o/FudoSampleUnreal) proje
 | `L_FudoCapture` | Water flowing along an ordinary level captured into the terrain, with the capture baked in the editor. |
 | `L_FudoBuoyancy` | Logs and boxes floating in a pool and carried through a dam. The pool, walls and rocks are meshes with collision. |
 | `L_FudoNiagara` | A river fed by a source, winding between rocks to a drain, with Niagara leaves floating down it. |
+| `L_FudoTunnels` | Water under two bridges, through a channel under a wall into a second pool, and into a tunnel that you dig. |
 
 In play, the left mouse button digs or places stone (the right one switches between the two), and F adds water where the camera looks.
 
@@ -266,7 +267,7 @@ In play, the left mouse button digs or places stone (the right one switches betw
 | Water added at a location does not appear | The location is outside the area, or the volume is not more than 0 | `EnqueueAdd` returns false and logs why. Check with `IsInArea`. |
 | A source or a drain is not placed | Its box reaches outside the area, or is thinner than a column | `AddSource` and `AddDrain` return 0 and log why. Keep the box inside the area and at least a column across. |
 | Water flows through the level as if it were not there | The level was not captured into the terrain | Cover it with `AFudoCaptureArea`s with a solid material. Meshes need simple collision, must not be movable, and must block WorldDynamic (see [Capturing the level](../terrain/Usage.md#capturing-the-level)). |
-| Water flows through a thin wall | The wall is thinner than a column and was missed | Captured walls fill every cell they reach into, so check that the wall has simple collision and is inside a capture area. |
+| Water flows through a thin wall | The wall is thinner than a column and was missed | Captured walls thinner than a cell fill every column they touch, so check that the wall has simple collision and is inside a capture area. A thin wall that leans can still have openings: make its collision at least one cell thick. |
 | A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |

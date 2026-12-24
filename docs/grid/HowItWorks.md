@@ -195,8 +195,8 @@ These parts know only the grid, not what is in the cells, so any field can use t
 - A box that is thinner than a cell can lie between two centers, and then has no cells.
 - Where a line passes exactly through an edge or a corner of cells, it also gives cells beside it that the line only touches,
   so that each cell still shares a face with the one before. Picking can therefore select such a cell.
-- For a shape, there is a choice of which columns count, seen from above: those whose centers it covers, or every column it touches.
-  The capture uses the second one, so thin walls have no holes, but become up to one cell thicker on each side.
+- For a shape, there is a choice of which columns count, seen from above: those whose centers it covers, every column it touches, or one of the two by how thick the shape is.
+  The capture uses the last one: shapes at least one cell thick keep their size, and thinner ones take every column they touch, so thin walls have no holes.
 - The height of the top decides how much of the highest cell is filled, so slopes rise in steps smaller than a cell.
 
 ## Range and precision

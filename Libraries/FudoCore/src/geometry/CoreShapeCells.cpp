@@ -85,15 +85,36 @@ struct ShapeBounds
 };
 
 /**
+ * The part of a cell that does not matter for the coverage.
+ * Far more than the rounding errors of a host that converts units or turns a shape, and too little to matter for a terrain.
+ */
+constexpr double IgnoredPart = 1.0 / 1024.0;
+
+/** How far from its center a cell reaches along each axis (m), without the part that is ignored. */
+double GetTouchReach(double cellSize)
+{
+    return cellSize * (0.5 - IgnoredPart);
+}
+
+/**
  * How far from its center a cell reaches for a coverage, along each axis (m).
  * A cell counts as covered if the shape has a point within this distance of its center on every axis.
+ *
+ * @param isThick Whether a horizontal disc with the radius GetTouchReach fits into the shape. Only used for ByThickness.
  */
-double GetCellReach(double cellSize, ShapeCoverage coverage)
+double GetCellReach(double cellSize, ShapeCoverage coverage, bool isThick)
 {
-    // Far more than the rounding errors of a host that converts units or turns a shape,
-    // and too little to matter for a terrain
-    constexpr double IgnoredPart = 1.0 / 1024.0;
-    return coverage == ShapeCoverage::TouchedCells ? cellSize * (0.5 - IgnoredPart) : 0.0;
+    switch (coverage)
+    {
+        case ShapeCoverage::CellCenters:  return 0.0;
+        case ShapeCoverage::TouchedCells: return GetTouchReach(cellSize);
+        case ShapeCoverage::ByThickness:
+            // A thick shape is grown by the part that the disc is smaller than a cell.
+            // So a wall exactly one cell thick, with a row of centers on each face, does not miss both because of rounding errors
+            return isThick ? cellSize * IgnoredPart : GetTouchReach(cellSize);
+    }
+    FUDO_ASSERT_MSG(false, "unknown ShapeCoverage");
+    return 0.0;
 }
 
 /**
@@ -229,7 +250,7 @@ struct CapsuleColumns
     }
 };
 
-Result<ConvexColumns> MakeColumns(const ConvexShape& shape, double reach)
+Result<ConvexColumns> MakeColumns(const ConvexShape& shape, double cellSize, ShapeCoverage coverage)
 {
     if (shape.Vertices.empty() || shape.Triangles.size() % 3 != 0)
     {
@@ -262,6 +283,7 @@ Result<ConvexColumns> MakeColumns(const ConvexShape& shape, double reach)
     constexpr double MinRelativeArea = 1.0e-12;
     constexpr double MinRelativeThickness = 1.0e-9;
 
+    bool isThick = true;
     columns.Planes.reserve(shape.Triangles.size() / 3);
     for (std::size_t i = 0; i < shape.Triangles.size(); i += 3)
     {
@@ -295,15 +317,21 @@ Result<ConvexColumns> MakeColumns(const ConvexShape& shape, double reach)
         {
             return MakeError(ErrorCode::InvalidArgument, "the convex shape is flat, or a triangle goes through its middle");
         }
-        // As far as a column reaches toward the plane, seen from above
-        const double planeReach = reach * (std::abs(normal.X) + std::abs(normal.Y));
-        columns.Planes.push_back(ShapePlane{ normal, Dot(normal, corners[0]), planeReach });
+        // Whether the disc around the center stays inside the plane. It reaches less far toward a plane that faces up or down
+        isThick = isThick && thickness >= GetTouchReach(cellSize) * std::sqrt(normal.X * normal.X + normal.Y * normal.Y);
+        columns.Planes.push_back(ShapePlane{ normal, Dot(normal, corners[0]) });
     }
     if (columns.Planes.empty())
     {
         return MakeError(ErrorCode::InvalidArgument, "the convex shape has no triangle with an area");
     }
 
+    const double reach = GetCellReach(cellSize, coverage, isThick);
+    for (ShapePlane& plane : columns.Planes)
+    {
+        // As far as a column reaches toward the plane, seen from above
+        plane.Reach = reach * (std::abs(plane.Normal.X) + std::abs(plane.Normal.Y));
+    }
     for (Interval* axis : { &columns.Bounds.X, &columns.Bounds.Y })
     {
         *axis = Interval{ axis->Min - reach, axis->Max + reach };
@@ -311,7 +339,7 @@ Result<ConvexColumns> MakeColumns(const ConvexShape& shape, double reach)
     return columns;
 }
 
-Result<CapsuleColumns> MakeColumns(const CapsuleShape& shape, double reach)
+Result<CapsuleColumns> MakeColumns(const CapsuleShape& shape, double cellSize, ShapeCoverage coverage)
 {
     if (!IsInShapeRange(shape.Start) || !IsInShapeRange(shape.End))
     {
@@ -334,6 +362,7 @@ Result<CapsuleColumns> MakeColumns(const CapsuleShape& shape, double reach)
         columns.Length = length;
     }
     columns.Radius = shape.Radius;
+    const double reach = GetCellReach(cellSize, coverage, shape.Radius >= GetTouchReach(cellSize));
     // The farthest a column reaches in any direction seen from above. That is too far along X and Y, which the bounds correct
     columns.GrownRadius = shape.Radius + reach * std::sqrt(2.0);
 
@@ -368,8 +397,8 @@ detail::CellRange GetCellsInInterval(const Interval& interval, int32_t firstCell
  */
 void AddColumn(const GridSpace& space, const CellBox& area, int32_t x, int32_t y, const Interval& solid, FunctionRef<void(const CellBox&, double)> fn)
 {
-    // Every cell that the solid reaches into, by more than the part that TouchedCells ignores
-    const double reach = GetCellReach(space.CellSize, ShapeCoverage::TouchedCells);
+    // Every cell that the solid reaches into, whatever the coverage
+    const double reach = GetTouchReach(space.CellSize);
     const detail::CellRange zs = GetCellsInInterval(Interval{ solid.Min - reach, solid.Max + reach }, area.Min.Z, area.Max.Z, space.CellSize);
     if (zs.First > zs.Last)
     {
@@ -384,7 +413,7 @@ template <class Shape>
 ValidationResult ForEachCellColumn(
     const GridSpace& space, const Shape& shape, ShapeCoverage coverage, const CellBox& area, FunctionRef<void(const CellBox&, double)> fn)
 {
-    const auto columns = MakeColumns(shape, GetCellReach(space.CellSize, coverage));
+    const auto columns = MakeColumns(shape, space.CellSize, coverage);
     if (columns.HasError())
     {
         return Unexpected{ columns.GetError() };
