@@ -6,6 +6,7 @@
 #include <array>
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/LineBatchComponent.h"
 #include "FudoConversion.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "World/FudoWorldSubsystem.h"
@@ -14,6 +15,7 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterLayer.h"
 #include "fudo/world/World.h"
 
 namespace
@@ -37,6 +39,24 @@ const std::array<FDepthBand, 5> DepthBands{
     FDepthBand{ TNumericLimits<float>::Max(), FLinearColor(0.02f, 0.08f, 0.4f) },
 };
 
+/** The size of the outline of a column, as a share of the column. The gap keeps the colors of columns next to each other apart. */
+constexpr double OutlineShare = 0.9;
+
+/** Adds the four edges of a horizontal square to lines, drawn over everything. center and halfSize are in cm. */
+void AddOutline(TArray<FBatchedLine>& lines, const FVector& center, double halfSize, const FLinearColor& color)
+{
+    const std::array<FVector, 4> corners{
+        center + FVector(-halfSize, -halfSize, 0.0),
+        center + FVector(halfSize, -halfSize, 0.0),
+        center + FVector(halfSize, halfSize, 0.0),
+        center + FVector(-halfSize, halfSize, 0.0),
+    };
+    for (size_t i = 0; i < corners.size(); ++i)
+    {
+        lines.Emplace(corners[i], corners[(i + 1) % corners.size()], color, 0.0f, 0.0f, SDPG_Foreground);
+    }
+}
+
 /** The index in DepthBands of the band that a depth is in. */
 int32 FindDepthBand(float depth)
 {
@@ -54,6 +74,8 @@ int32 FindDepthBand(float depth)
 AFudoDebugWaterView::AFudoDebugWaterView()
 {
     Cubes.Load();
+    Outlines = CreateDefaultSubobject<ULineBatchComponent>(TEXT("Outlines"));
+    Outlines->SetupAttachment(RootComponent);
     MaterialInstances.SetNum(static_cast<int32>(DepthBands.size()));
     BandComponents.SetNum(static_cast<int32>(DepthBands.size()));
 }
@@ -68,9 +90,21 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
     const fudo::sim::Water& water = *world->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
     const double cubeSize = Cubes.GetSize();
-    const double horizontalScale = FudoConversion::FromFudoLength(space.CellSize) / cubeSize;
+    const double columnSize = FudoConversion::FromFudoLength(space.CellSize);
+    const double horizontalScale = columnSize / cubeSize;
 
     std::array<TArray<FTransform>, DepthBands.size()> boxesByBand;
+    const auto addBox = [&](const fudo::core::ColumnCoord& column, float floor, float height, int32 band) {
+        const fudo::core::WorldPos center{
+            (column.X + 0.5) * space.CellSize,
+            (column.Y + 0.5) * space.CellSize,
+            floor + height / 2.0,
+        };
+        const FVector scale(horizontalScale, horizontalScale, FudoConversion::FromFudoLength(height) / cubeSize);
+        boxesByBand[static_cast<size_t>(band)].Emplace(FQuat::Identity, FudoConversion::FromFudo(center), scale);
+    };
+
+    TArray<FBatchedLine> outlines;
     for (int32 chunkIndex = 0; chunkIndex < water.GetChunkCount(); ++chunkIndex)
     {
         const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(chunkIndex);
@@ -83,16 +117,26 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
             {
                 continue;
             }
-            const fudo::core::ColumnCoord column = firstColumn + fudo::core::IndexToLocal(space, index);
-            const fudo::core::WorldPos center{
+            addBox(firstColumn + fudo::core::IndexToLocal(space, index), groundHeights.GetAt(index), depth, FindDepthBand(depth));
+        }
+        water.ForEachLowerLayer(chunkIndex, [&](const fudo::core::ColumnCoord& column, const fudo::sim::WaterLayer& layer) {
+            if (layer.Depth < MinVisibleDepth)
+            {
+                return;
+            }
+            const int32 band = FindDepthBand(layer.Depth);
+            const float height = fudo::sim::GetFilledHeight(layer);
+            addBox(column, layer.Floor, height, band);
+            const fudo::core::WorldPos surface{
                 (column.X + 0.5) * space.CellSize,
                 (column.Y + 0.5) * space.CellSize,
-                groundHeights.GetAt(index) + depth / 2.0,
+                static_cast<double>(layer.Floor) + static_cast<double>(height),
             };
-            const FVector scale(horizontalScale, horizontalScale, FudoConversion::FromFudoLength(depth) / cubeSize);
-            boxesByBand[static_cast<size_t>(FindDepthBand(depth))].Emplace(FQuat::Identity, FudoConversion::FromFudo(center), scale);
-        }
+            AddOutline(outlines, FudoConversion::FromFudo(surface), columnSize * OutlineShare / 2.0, DepthBands[static_cast<size_t>(band)].Color);
+        });
     }
+    Outlines->Flush();
+    Outlines->DrawLines(outlines);
 
     for (int32 band = 0; band < static_cast<int32>(DepthBands.size()); ++band)
     {

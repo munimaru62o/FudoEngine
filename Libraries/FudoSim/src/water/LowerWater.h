@@ -55,6 +55,9 @@ class LowerWater
     /** Calls fn for the lower layers of a column, from the highest to the lowest. */
     void ForEachLayer(int32_t chunk, int32_t column, float cellSize, core::FunctionRef<void(const WaterLayer&)> fn) const;
 
+    /** Calls fn(column index, layer) for the lower layers of a chunk, in the order of the columns, and from the highest to the lowest in a column. */
+    void ForEachLayerInChunk(int32_t chunk, float cellSize, core::FunctionRef<void(int32_t, const WaterLayer&)> fn) const;
+
   private:
     /**
      * Updates which chunks a step has to calculate (HasActivePipes and HasActiveLayers), from the water at its start.

@@ -31,6 +31,11 @@ It shows where floating things will stop.
 `Fudo.Debug.ShowWaterFlow`: the arrows point where the water flows.
 Columns too thin to see get no arrow.
 
+Both also show the water under the ground, e.g. under a bridge or in a tunnel (see [Water under the ground](../water/HowItWorks.md#water-under-the-ground)).
+Its boxes are hidden by the ground, so its surface is also outlined, one square for each column in the same color as its box.
+The outlines and the arrows there are drawn over everything, so they can be seen through the ground.
+In a full tunnel, the boxes end at the ceiling, but their color is that of the whole depth, with the pressure.
+
 ### Wind
 
 ![The wind over a hill and a wall, as arrows in every cell](images/wind-arrows.jpg)
@@ -85,6 +90,6 @@ A module that calls them has to depend on FudoDebug only outside shipping builds
 ## Limits
 
 - A view shows the current state as soon as it is turned on. After that, it is updated after each frame in which the Fudo world stepped, not between steps.
-- The cubes and boxes are instanced meshes, and the arrows are lines. A large area with small cells has many of them, and can slow the editor down.
+- The cubes and boxes are instanced meshes, and the arrows and outlines are lines. A large area with small cells has many of them, and can slow the editor down.
 - The cubes and boxes do not cast shadows or affect distance fields, so particles that collide with distance fields pass through them.
 - Shipping builds have no debug views and no console.

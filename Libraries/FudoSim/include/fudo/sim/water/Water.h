@@ -269,7 +269,7 @@ class Water
 
     // --- Reading ---
 
-    // Except for ForEachLayer, only the top layer is read
+    // Except for ForEachLayer and ForEachLowerLayer, only the top layer is read
 
     /** Calls fn for every layer of water in a column, also dry ones, from the top layer to the lowest. Nothing if its chunk does not exist. */
     FUDO_SIM_API void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
@@ -322,6 +322,13 @@ class Water
      * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      */
     FUDO_SIM_API void GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const;
+
+    /**
+     * Calls fn for the water in every layer under the top one in the i-th chunk, also dry ones, e.g. to draw the water under bridges.
+     * In the order of LocalToIndex, and from the highest to the lowest in a column.
+     * It does not visit the columns without lower layers, so it costs almost nothing in a chunk that has none.
+     */
+    FUDO_SIM_API void ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const;
 
   private:
     // The checks of Enqueue for each command

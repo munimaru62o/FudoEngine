@@ -47,7 +47,7 @@ FFudoDebugArrows::FFudoDebugArrows(double maxLength, double referenceSpeed)
 {
 }
 
-void FFudoDebugArrows::Add(const FVector& location, const FVector& velocity)
+void FFudoDebugArrows::Add(const FVector& location, const FVector& velocity, ESceneDepthPriorityGroup depthPriority)
 {
     const double speed = velocity.Length();
     if (speed < MinVisibleSpeed)
@@ -68,9 +68,9 @@ void FFudoDebugArrows::Add(const FVector& location, const FVector& velocity)
     }
     const FVector headBase = tip - direction * (length * HeadShare);
     const FVector headSide = side * (length * HeadShare / 2.0);
-    Lines.Emplace(tail, tip, color, 0.0f, LineThickness, SDPG_World);
-    Lines.Emplace(tip, headBase + headSide, color, 0.0f, LineThickness, SDPG_World);
-    Lines.Emplace(tip, headBase - headSide, color, 0.0f, LineThickness, SDPG_World);
+    Lines.Emplace(tail, tip, color, 0.0f, LineThickness, depthPriority);
+    Lines.Emplace(tip, headBase + headSide, color, 0.0f, LineThickness, depthPriority);
+    Lines.Emplace(tip, headBase - headSide, color, 0.0f, LineThickness, depthPriority);
 }
 
 void FFudoDebugArrows::Draw(ULineBatchComponent& lines)

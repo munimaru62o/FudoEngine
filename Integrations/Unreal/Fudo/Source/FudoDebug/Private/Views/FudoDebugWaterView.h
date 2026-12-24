@@ -10,6 +10,7 @@
 #include "FudoDebugWaterView.generated.h"
 
 class UInstancedStaticMeshComponent;
+class ULineBatchComponent;
 class UMaterialInstanceDynamic;
 
 /**
@@ -23,6 +24,10 @@ class UMaterialInstanceDynamic;
  * | Less than 20 cm | Blue |
  * | Less than 1 m | Dark blue |
  * | 1 m or more | Navy |
+ *
+ * The water under the ground (e.g. under a bridge or in a tunnel) has boxes too, which end at the ceiling over it.
+ * The ground hides them, so the surface of each is also outlined in the same color, with lines drawn over everything.
+ * Water under pressure is colored by its whole depth, which is more than the height of its box (see fudo::sim::WaterLayer::Depth).
  *
  * Water thinner than MinVisibleDepth is not drawn.
  * The water changes at every step while it moves, so Update draws every box again.
@@ -50,6 +55,10 @@ class AFudoDebugWaterView : public AFudoDebugView
   private:
     UPROPERTY()
     FFudoDebugCubes Cubes;
+
+    /** The surfaces of the water under the ground. */
+    UPROPERTY()
+    TObjectPtr<ULineBatchComponent> Outlines;
 
     /** By depth band. Null until the band is first used. */
     UPROPERTY()

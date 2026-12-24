@@ -17,7 +17,7 @@
  * - Its color blends with the speed compared with the reference speed:
  *   cyan at 0, white at the reference speed, and red at twice it and faster.
  * - A velocity slower than MinVisibleSpeed has no arrow.
- * - The arrows are hidden behind meshes, like the rest of the world.
+ * - The arrows are hidden behind meshes like the rest of the world, unless they are added with SDPG_Foreground.
  *
  * Usage:
  * @code
@@ -44,8 +44,12 @@ class FFudoDebugArrows
     FFudoDebugArrows(double maxLength, double referenceSpeed);
 
   public:
-    /** Adds an arrow at a location (cm) for a velocity (cm/s). */
-    void Add(const FVector& location, const FVector& velocity);
+    /**
+     * Adds an arrow at a location (cm) for a velocity (cm/s).
+     *
+     * @param depthPriority SDPG_Foreground draws it over everything, e.g. for what is under the ground.
+     */
+    void Add(const FVector& location, const FVector& velocity, ESceneDepthPriorityGroup depthPriority = SDPG_World);
 
     /** Removes what lines drew before, then draws the arrows added since this was made. */
     void Draw(ULineBatchComponent& lines);
