@@ -51,6 +51,8 @@ struct GridSpace
     using ChunkCoordType = ChunkCoord;
     using CellBoxType = CellBox;
 
+    friend bool operator==(const GridSpace&, const GridSpace&) = default;
+
     /** The size of one cell (m). A power of two. */
     double CellSize = 0.0;
 
