@@ -129,6 +129,23 @@ struct ChunkLayers
 
     /** The chunks before this one along each axis, as in ChunkNeighbors. Their pipes can end here. */
     std::array<std::optional<int32_t>, core::ColumnCoord::AxisCount> Befores;
+    /** The chunks after this one along each axis. The pipes of this chunk can end there. */
+    std::array<std::optional<int32_t>, core::ColumnCoord::AxisCount> Nexts;
+
+    // What a step has to calculate. See LowerWater::UpdateActiveChunks.
+
+    /** Whether there is water in a lower layer, or in a top layer that is joined to one. Only used to update the two below. */
+    bool IsWet = true;
+
+    /** Whether the flows in Pipes can be other than 0. If not, they are all 0. True after the pipes changed, since they can get flows then. */
+    bool HasActivePipes = true;
+
+    /**
+     * Whether the pipes of this chunk or of one before it are active. If not, Flows and TopFlows are all 0.
+     * TopFlows is read even then: water can come over the ground into a joined top layer during the step.
+     * True after the pipes changed, like HasActivePipes.
+     */
+    bool HasActiveLayers = true;
 };
 
 /** The lower layers of a chunk without water, and without pipes yet. The layers must have passed LowerLayers::Validate. */
@@ -240,7 +257,7 @@ class LowerLayers
     /** Makes the pipes on all sides of the columns of a chunk again, without flow. */
     void UpdatePipes(const WaterGrids& grids, int32_t chunk);
 
-    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. */
+    /** Updates what the layers in and around a chunk keep about their pipes, after the pipes or their flows changed. They become active. */
     void UpdatePipeEnds(const WaterGrids& grids, int32_t chunk);
 
     /**

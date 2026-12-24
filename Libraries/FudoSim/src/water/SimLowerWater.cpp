@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -31,6 +33,7 @@ void LowerWater::SetGround(TopWater& topWater, int32_t chunk, std::span<const fl
 
 void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
 {
+    UpdateActiveChunks(grids);
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         for (Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
@@ -40,6 +43,10 @@ void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
             float& flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
             flow -= excess;
             pipe.Flow = flow;
+        }
+        if (!Layers.GetChunk(i).HasActivePipes)
+        {
+            continue;
         }
         for (Pipe& pipe : Layers.GetChunk(i).Pipes)
         {
@@ -61,6 +68,10 @@ void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
             // The friction in the grids was for a whole pipe, so it is calculated again from the flow before it
             GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) = applyTo(pipe);
         }
+        if (!Layers.GetChunk(i).HasActivePipes)
+        {
+            continue;
+        }
         for (Pipe& pipe : Layers.GetChunk(i).Pipes)
         {
             pipe.Flow = applyTo(pipe);
@@ -73,7 +84,7 @@ void LowerWater::UpdateOutflowScales(WaterGrids& grids, const FlowSettings& sett
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
-        if (layers.Layers.empty() && layers.JoinedColumns.empty())
+        if (!layers.HasActiveLayers)
         {
             continue;
         }
@@ -102,6 +113,10 @@ void LowerWater::LimitFlows(const WaterGrids& grids)
 {
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
+        if (!Layers.GetChunk(i).HasActivePipes)
+        {
+            continue;
+        }
         for (Pipe& pipe : Layers.GetChunk(i).Pipes)
         {
             pipe.Flow = LimitFlow(pipe.Flow, Layers.GetOutflowScale(grids, pipe.From), Layers.GetOutflowScale(grids, pipe.To));
@@ -114,7 +129,7 @@ void LowerWater::MoveWater(WaterGrids& grids, const FlowSettings& settings)
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
-        if (layers.Layers.empty() && layers.JoinedColumns.empty())
+        if (!layers.HasActiveLayers)
         {
             continue;
         }
@@ -159,6 +174,43 @@ void LowerWater::ForEachLayer(int32_t chunk, int32_t column, float cellSize, cor
         // The water passes only through the part under the ceiling
         const float passedDepth = std::min(layers.Depths[index], space.Ceiling - space.Floor);
         fn(WaterLayer{ space.Floor, space.Ceiling, layers.Depths[index], GetVelocity(layers.Flows[index], passedDepth, cellSize) });
+    }
+}
+
+void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
+{
+    const auto isWet = [&](int32_t chunk) {
+        const ChunkLayers& layers = Layers.GetChunk(chunk);
+        const std::span<const float> topDepths = grids.Depths.GetChunkData(chunk);
+        return std::ranges::any_of(layers.Depths, [](float depth) { return depth > 0.0f; })
+            || std::ranges::any_of(layers.JoinedColumns, [&](int32_t column) { return topDepths[static_cast<std::size_t>(column)] > 0.0f; });
+    };
+
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        Layers.GetChunk(i).IsWet = isWet(i);
+    }
+    const auto isWetAt = [this](const std::optional<int32_t>& chunk) { return chunk.has_value() && Layers.GetChunk(*chunk).IsWet; };
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        ChunkLayers& layers = Layers.GetChunk(i);
+        const bool hadActivePipes = std::exchange(layers.HasActivePipes, layers.IsWet || std::ranges::any_of(layers.Nexts, isWetAt));
+        if (hadActivePipes && !layers.HasActivePipes)
+        {
+            std::ranges::fill(layers.Pipes | std::views::transform(&Pipe::Flow), 0.0f);
+        }
+    }
+    const auto hasActivePipesAt = [this](const std::optional<int32_t>& chunk) { return chunk.has_value() && Layers.GetChunk(*chunk).HasActivePipes; };
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        ChunkLayers& layers = Layers.GetChunk(i);
+        const bool hadActiveLayers =
+            std::exchange(layers.HasActiveLayers, layers.HasActivePipes || std::ranges::any_of(layers.Befores, hasActivePipesAt));
+        if (hadActiveLayers && !layers.HasActiveLayers)
+        {
+            std::ranges::fill(layers.Flows, ColumnFlows{});
+            std::ranges::fill(layers.TopFlows, ColumnFlows{});
+        }
     }
 }
 
