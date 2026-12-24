@@ -16,7 +16,7 @@ class UTexture2D;
 
 /**
  * @struct FFudoWaterSurface
- * @brief The water at a location seen from above, from UFudoWater::FindSurface.
+ * @brief The water at a location, from UFudoWater::FindSurface.
  */
 USTRUCT(BlueprintType)
 struct FUDORUNTIME_API FFudoWaterSurface
@@ -26,6 +26,7 @@ struct FUDORUNTIME_API FFudoWaterSurface
     /**
      * The height of the water surface (cm). Over dry ground near wet columns, the level of those columns.
      * Toward the center of a dry column, it goes to the height of its ground.
+     * Above the ceiling in a tunnel that is full of water under pressure.
      */
     UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
     double Level = 0.0;
@@ -45,8 +46,10 @@ struct FUDORUNTIME_API FFudoWaterSurface
  *
  * Get it with UFudoWorldSubsystem::GetWater. A level has water only if an AFudoWaterArea is placed in it.
  * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
- * Water also flows under bridges and through tunnels of the terrain, but except for EnqueueAdd,
- * every function here is only about the water on top of the highest ground.
+ * Water also flows under bridges and through tunnels of the terrain. Where there are such open spaces under the ground,
+ * the height of a location chooses the water: that of the lowest space whose ceiling is above the location.
+ * So a location on a bridge is about the water there, and one under it about the water under it.
+ * Sources, drains and the surface texture are only about the water on top of the highest ground.
  *
  * Usage:
  * @code
@@ -73,8 +76,8 @@ class FUDORUNTIME_API UFudoWater : public UObject
   public:
     /**
      * Queues water to add at a location (cm). It is applied at the next step.
-     * The height of the location is only used where there are open spaces under the ground, e.g. under a bridge or in a tunnel:
-     * the water goes to the lowest space whose ceiling is above the location. Elsewhere it goes on top of the ground.
+     * Where there are open spaces under the ground, the height of the location chooses the one it goes to.
+     * Elsewhere it goes on top of the ground, whatever the height is.
      * Returns false and logs why if the location is outside the area of the water, CubicMeters is not more than 0 or far too large,
      * or the game world has ended (nothing is queued then).
      */
@@ -113,19 +116,23 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     bool IsInArea(const FVector& Location) const;
 
-    /** The depth of the water at a location, seen from above, in centimeters. 0 outside the area of the water. */
+    /**
+     * The depth of the water at a location, from the floor to the water level, in centimeters. 0 outside the area of the water.
+     * More than the height of the space in a tunnel that is full of water under pressure.
+     */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     double GetDepth(const FVector& Location) const;
 
-    /** Whether a location is in the water: at or above the ground and below the water level. False outside the area of the water. */
+    /** Whether a location is in the water: at or above the floor and below the water level. False outside the area of the water. */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     bool IsUnderwater(const FVector& Location) const;
 
     /**
-     * The water at a location seen from above (its height is not used), blended from the columns around it,
+     * The water at a location, blended from the columns around it,
      * so it changes smoothly as the location moves (e.g. for things that float on the water).
      * Near the shore, the level is the level of the water most of the way across the dry column next to it,
      * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
+     * The water goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
      * Returns false and leaves OutSurface as it was outside the area of the water, or after the game world has ended.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")

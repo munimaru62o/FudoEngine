@@ -243,6 +243,23 @@ class LowerLayers
         return GetOverlap(GetSpace(grids, from), GetSpace(grids, to));
     }
 
+    /**
+     * The layer that a height in a column belongs to (m): the lowest one whose ceiling is above it.
+     * So a height in the ground under a layer belongs to that layer, and any height to the top layer where there are no lower ones.
+     * Everything that finds water by a position uses this.
+     */
+    [[nodiscard]] LayerId FindLayer(int32_t chunk, int32_t column, double height) const;
+
+    /**
+     * The layer of a column next to a layer that its water goes on in, to read the water across columns.
+     * Like FindLayer, but only among the layers that are open to from at some height.
+     * If all of their ceilings are at the height or below it, the highest of them.
+     *
+     * @return std::nullopt if none is open to from, e.g. in the wall of a tunnel.
+     */
+    [[nodiscard]] std::optional<LayerId> FindLayerOpenTo(
+        const WaterGrids& grids, const LayerId& from, int32_t chunk, int32_t column, double height) const;
+
     /** Whether a chunk or one next to it has lower layers. If not, all its water is in the grids. */
     [[nodiscard]] bool HasLayersAround(const WaterGrids& grids, int32_t chunk) const;
 

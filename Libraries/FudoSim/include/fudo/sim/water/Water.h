@@ -27,6 +27,7 @@ namespace water
 {
 class LowerWater;
 class TopWater;
+struct LayerId;
 struct WaterGrids;
 } // namespace water
 
@@ -55,13 +56,14 @@ inline constexpr float FullyWetDepth = 0.005f;
 
 /**
  * @struct WaterSurface
- * @brief The water at a position seen from above, from Water::FindSurface.
+ * @brief The water at a position, from Water::FindSurface.
  */
 struct WaterSurface
 {
     /**
      * The height of the water surface (m). Over dry ground near wet columns, the level of those columns.
      * Toward the center of a dry column, it goes to the height of its ground (see Water::FindSurface).
+     * Above the ceiling where the water is under pressure (see WaterLayer::Depth).
      */
     float Level = 0.0f;
 
@@ -269,31 +271,43 @@ class Water
 
     // --- Reading ---
 
-    // Except for ForEachLayer and ForEachLowerLayer, only the top layer is read
-
-    /** Calls fn for every layer of water in a column, also dry ones, from the top layer to the lowest. Nothing if its chunk does not exist. */
-    FUDO_SIM_API void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
-
-    /** The depth of the water on a column (m). 0 if its chunk does not exist. */
-    [[nodiscard]] FUDO_SIM_API float GetDepth(const core::ColumnCoord& column) const;
-
-    /** The height of the ground in a column (m), or nullptr if its chunk does not exist. */
-    [[nodiscard]] FUDO_SIM_API const float* TryGetGroundHeight(const core::ColumnCoord& column) const;
+    // By a position: its height chooses the layer (see FindLayer)
 
     /**
-     * Whether a position is in the water: at or above the ground and below the water level.
+     * The water in the layer that a position belongs to: the lowest layer of its column whose ceiling is above it.
+     * So a position on a bridge gives the water there, and one under it the water under it.
+     * A position in the ground belongs to the layer above it. Where a column has only the top layer, the height changes nothing.
+     * std::nullopt outside the chunks of the water, for any position (including NaN).
+     */
+    [[nodiscard]] FUDO_SIM_API std::optional<WaterLayer> FindLayer(const core::WorldPos& pos) const;
+
+    /**
+     * Whether a position is in the water of its layer (see FindLayer): at or above the floor and below the water level.
      * False outside the chunks of the water, for any position (including NaN).
      */
     [[nodiscard]] FUDO_SIM_API bool IsUnderwater(const core::WorldPos& pos) const;
 
     /**
-     * The water at a position seen from above (its Z is not used), blended from the columns around it,
+     * The water at a position in its layer (see FindLayer), blended from the columns around it,
      * so it changes smoothly as the position moves from column to column (e.g. for things that float on the water).
      * Near the shore, the level is the level of the wet columns most of the way to the center of a dry column next to them,
      * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
+     * Only the layers that are open to the layer of the position are blended,
+     * so the water goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
      * std::nullopt outside the chunks of the water, for any position (including NaN).
      */
     [[nodiscard]] FUDO_SIM_API std::optional<WaterSurface> FindSurface(const core::WorldPos& pos) const;
+
+    // By a column or a chunk. Except for ForEachLayer and ForEachLowerLayer, only the top layer is read
+
+    /** Calls fn for every layer of water in a column, also dry ones, from the top layer to the lowest. Nothing if its chunk does not exist. */
+    FUDO_SIM_API void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
+
+    /** The depth of the top layer of a column (m). 0 if its chunk does not exist. */
+    [[nodiscard]] FUDO_SIM_API float GetDepth(const core::ColumnCoord& column) const;
+
+    /** The height of the ground in a column (m), or nullptr if its chunk does not exist. */
+    [[nodiscard]] FUDO_SIM_API const float* TryGetGroundHeight(const core::ColumnCoord& column) const;
 
     // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the water.
     // The i-th view of the depths and of the ground heights are of the same chunk.
@@ -343,6 +357,11 @@ class Water
 
     /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
     [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
+
+    /** The layer that a position belongs to, as FindLayer describes, or std::nullopt outside the chunks. */
+    [[nodiscard]] std::optional<water::LayerId> FindLayerId(const core::WorldPos& pos) const;
+
+    [[nodiscard]] WaterLayer GetLayer(const water::LayerId& id) const;
 
     // const here too, unlike the objects that the pointers give in a const function
     [[nodiscard]] const water::WaterGrids& GetTopGrids() const;

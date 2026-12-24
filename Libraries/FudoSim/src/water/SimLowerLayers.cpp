@@ -20,6 +20,30 @@
 
 namespace fudo::sim::water
 {
+namespace
+{
+/**
+ * The lowest layer of a column whose ceiling is above a height, among those that isCandidate(layer) is true for.
+ * If there is none, the highest of them, or std::nullopt if it is true for none.
+ */
+template <class Fn>
+std::optional<int32_t> FindLowestLayerAbove(const ChunkLayers& layers, int32_t column, double height, Fn&& isCandidate)
+{
+    std::optional<int32_t> found;
+    bool isAbove = false;
+    ForEachLayerUpward(GetLayerRange(layers, column), [&](int32_t layer) {
+        if (isAbove || !isCandidate(layer))
+        {
+            return;
+        }
+        found = layer;
+        // The top layer has no ceiling
+        isAbove = layer == TopLayer || height < static_cast<double>(layers.Layers[static_cast<std::size_t>(layer)].Ceiling);
+    });
+    return found;
+}
+} // namespace
+
 ChunkLayers MakeChunkLayers(const core::ColumnSpace& space, std::span<const LowerWaterLayer> layers)
 {
     ChunkLayers chunk;
@@ -43,6 +67,21 @@ ChunkLayers MakeChunkLayers(const core::ColumnSpace& space, std::span<const Lowe
         chunk.FirstLayers[i] += chunk.FirstLayers[i - 1];
     }
     return chunk;
+}
+
+LayerId LowerLayers::FindLayer(int32_t chunk, int32_t column, double height) const
+{
+    const std::optional<int32_t> layer = FindLowestLayerAbove(GetChunk(chunk), column, height, [](int32_t) { return true; });
+    return LayerId{ chunk, column, layer.value_or(TopLayer) };
+}
+
+std::optional<LayerId> LowerLayers::FindLayerOpenTo(const WaterGrids& grids, const LayerId& from, int32_t chunk, int32_t column, double height) const
+{
+    const HeightRange fromSpace = GetSpace(grids, from);
+    const std::optional<int32_t> layer = FindLowestLayerAbove(GetChunk(chunk), column, height, [&](int32_t candidate) {
+        return DoOverlap(fromSpace, GetSpace(grids, LayerId{ chunk, column, candidate }));
+    });
+    return layer.has_value() ? std::optional(LayerId{ chunk, column, *layer }) : std::nullopt;
 }
 
 core::ValidationResult LowerLayers::Validate(std::span<const float> groundHeights, std::span<const LowerWaterLayer> layers)

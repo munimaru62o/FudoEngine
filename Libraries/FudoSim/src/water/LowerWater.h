@@ -46,8 +46,14 @@ class LowerWater
     void LimitFlows(const WaterGrids& grids);
     void MoveWater(WaterGrids& grids, const FlowSettings& settings);
 
-    /** The depth of the lower layer that a height belongs to, or nullptr if it belongs to the top layer (see AddWaterCommand). */
-    [[nodiscard]] float* FindDepth(int32_t chunk, int32_t column, double height);
+    /** To find layers. */
+    [[nodiscard]] const LowerLayers& GetLayers() const { return Layers; }
+
+    /** The depth of any layer, from here or from the grids. */
+    [[nodiscard]] float& GetDepth(WaterGrids& grids, const LayerId& id) { return Layers.GetDepth(grids, id); }
+
+    /** The water in a lower layer. The id must not be of a top layer. */
+    [[nodiscard]] WaterLayer GetLayer(const LayerId& id, float cellSize) const;
 
     /** The flows between the top layer of each column of a chunk and lower layers. Empty if there are none in the chunk. */
     [[nodiscard]] std::span<const ColumnFlows> GetTopFlows(int32_t chunk) const { return Layers.GetChunk(chunk).TopFlows; }

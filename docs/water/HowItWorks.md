@@ -232,7 +232,11 @@ flowchart LR
 Things that float, or effects on the water, need the water at any position, not only at the centers of the columns.
 If they took the value of the column they are in, it would jump when they cross from one column to the next.
 So the water at a position is blended from the four columns whose centers are around it.
-Only the top layer is read for now, so this is the water on a bridge and not the water under it.
+
+Where a column has several [layers](#water-under-the-ground), the height of the position chooses one: the lowest layer whose ceiling is above it.
+A position on a bridge gives the water there, and one under it the water under it. A position in the ground belongs to the layer above it.
+From the columns around it, only the layers that are open to that layer at some height are blended.
+So the water goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
 
 <img src="images/surface-blend.svg" alt="Blending the four columns around a position" width="468">
 
@@ -243,7 +247,7 @@ Only the top layer is read for now, so this is the water on a bridge and not the
 
 - The level comes only from wet columns, so it stays flat up to the shore instead of rising toward the ground of a dry column (for example a cliff next to the water).
   When almost none of the four columns is wet, it moves smoothly toward the levels of all of them. Every weight changes smoothly, so the level never jumps.
-- A column that does not exist (past the edge of the area) has no weight, and the others are blended without it.
+- A column that does not exist (past the edge of the area), or has no layer open to the one of the position (the wall of a tunnel), has no weight, and the others are blended without it.
 - Outside the area there is no water at all, which is different from a dry place.
 
 ## Drawing the water

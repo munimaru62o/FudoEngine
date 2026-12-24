@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <random>
 #include <ranges>
 #include <utility>
@@ -43,6 +44,7 @@ using fudo::sim::SetWaterDrainCommand;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterLayer;
+using fudo::sim::WaterSurface;
 using fudo::sim::WaterVelocity;
 using fudo::tests::EarthGravity;
 using fudo::tests::RunSteps;
@@ -556,6 +558,175 @@ TEST_CASE("Added water goes to the lowest layer whose ceiling is above it", "[si
     CHECK(getChangedLayer(1.0) == 2);
     CHECK(getChangedLayer(-50.0) == 2);
     CHECK(GetTotalDepth(water) == 8.0);
+}
+
+TEST_CASE("A position belongs to the lowest layer whose ceiling is above it", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = 0;
+    Water water = MakeWater(desc);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, [](const ColumnCoord&) { return Column{ 10.0f, { Gap{ 5.0f, 8.0f }, Gap{ 0.0f, 2.0f } } }; });
+    Add(water, ColumnCoord{ 0, 0 }, 10.0, 0.5f);
+    Add(water, ColumnCoord{ 0, 0 }, 5.0, 1.0f);
+    Add(water, ColumnCoord{ 0, 0 }, 0.0, 3.0f); // Under pressure
+    water.Step();
+
+    const auto check = [&water](double height, float floor, float depth, bool isUnderwater) {
+        CAPTURE(height);
+        const WorldPos pos{ 0.5, 0.5, height };
+        const std::optional<WaterLayer> layer = water.FindLayer(pos);
+        REQUIRE(layer.has_value());
+        CHECK(layer->Floor == floor);
+        CHECK(layer->Depth == depth);
+        CHECK(water.IsUnderwater(pos) == isUnderwater);
+    };
+    check(100.0, 10.0f, 0.5f, false);
+    check(10.4, 10.0f, 0.5f, true);
+    check(9.0, 10.0f, 0.5f, false); // In the solid part under the top layer
+    check(8.0, 10.0f, 0.5f, false);
+    check(7.9, 5.0f, 1.0f, false);
+    check(5.9, 5.0f, 1.0f, true);
+    check(3.0, 5.0f, 1.0f, false);
+    check(2.0, 5.0f, 1.0f, false); // At the ceiling, below the level of the water under pressure
+    check(1.9, 0.0f, 3.0f, true);
+    check(-50.0, 0.0f, 3.0f, false);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    check(nan, 10.0f, 0.5f, false);
+
+    CHECK_FALSE(water.FindLayer(WorldPos{ 1.5, 0.5, 1.0 }).has_value());
+    CHECK_FALSE(water.FindLayer(WorldPos{ nan, 0.5, 1.0 }).has_value());
+    CHECK_FALSE(water.IsUnderwater(WorldPos{ 1.5, 0.5, 1.0 }));
+}
+
+TEST_CASE("The surface under a floor does not mix with the water on it", "[sim][water][layers]")
+{
+    Water water = MakeArea(ValidDesc, [](const ColumnCoord&) { return Column{ 4.0f, { Gap{ 0.0f, 3.0f } } }; });
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        Add(water, column, 0.0, 1.0f);
+        Add(water, column, 4.0, 2.0f);
+    });
+    water.Step();
+
+    const auto check = [&water](double height, float level, float depth) {
+        CAPTURE(height);
+        const std::optional<WaterSurface> surface = water.FindSurface(WorldPos{ 0.9, 0.2, height });
+        REQUIRE(surface.has_value());
+        CHECK(surface->Level == Approx(level));
+        CHECK(surface->Depth == Approx(depth));
+    };
+    check(0.5, 1.0f, 1.0f);
+    check(2.9, 1.0f, 1.0f);
+    check(3.0, 6.0f, 2.0f);
+    check(5.0, 6.0f, 2.0f);
+}
+
+TEST_CASE("The surface goes on smoothly from a river to under a bridge", "[sim][water][layers]")
+{
+    Water water = MakeArea(ValidDesc, Bridge);
+    SECTION("Calm")
+    {
+        fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, 1.0f); });
+        water.Step();
+        for (double x = -3.0; x <= 5.0; x += 0.125)
+        {
+            CAPTURE(x);
+            const std::optional<WaterSurface> surface = water.FindSurface(WorldPos{ x, 0.5, 0.5 });
+            REQUIRE(surface.has_value());
+            CHECK(surface->Level == Approx(1.0f));
+            CHECK(surface->Depth == Approx(1.0f));
+        }
+        // On the deck, which is dry
+        const std::optional<WaterSurface> deck = water.FindSurface(WorldPos{ 1.0, 0.5, 4.5 });
+        REQUIRE(deck.has_value());
+        CHECK(deck->Level == Approx(4.0f));
+        CHECK(deck->Depth == 0.0f);
+    }
+    SECTION("Flowing")
+    {
+        fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, column.X < 0 ? 2.0f : 1.0f); });
+        RunSteps(water, 15);
+        constexpr double Distance = 1.0 / 256.0;
+        // The levels of two columns differ by less than 1 m, so this far apart, they can differ only by this part of it
+        constexpr float MaxChange = static_cast<float>(Distance) * 1.01f;
+        float before = water.FindSurface(WorldPos{ -3.0, 0.5, 0.5 })->Level;
+        for (double x = -3.0 + Distance; x <= 5.0; x += Distance)
+        {
+            const float level = water.FindSurface(WorldPos{ x, 0.5, 0.5 })->Level;
+            if (std::abs(level - before) > MaxChange)
+            {
+                CAPTURE(x, before);
+                CHECK(level == Approx(before));
+            }
+            before = level;
+        }
+        // The water flows under the bridge
+        CHECK(water.FindSurface(WorldPos{ 1.0, 0.5, 0.5 })->Velocity.X > 0.1f);
+    }
+}
+
+TEST_CASE("The walls of a tunnel do not change the surface next to them", "[sim][water][layers]")
+{
+    Water water =
+        MakeArea(ValidDesc, [](const ColumnCoord& column) { return column.Y == 0 ? Column{ 10.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 10.0f, {} }; });
+    for (int32_t x = AreaFirst; x <= AreaLast; ++x)
+    {
+        Add(water, ColumnCoord{ x, 0 }, 0.0, 1.0f);
+    }
+    water.Step();
+    for (const double y : { 0.01, 0.5, 0.99 })
+    {
+        CAPTURE(y);
+        const std::optional<WaterSurface> surface = water.FindSurface(WorldPos{ 0.5, y, 0.5 });
+        REQUIRE(surface.has_value());
+        CHECK(surface->Level == Approx(1.0f));
+        CHECK(surface->Depth == Approx(1.0f));
+    }
+}
+
+TEST_CASE("The surface near the ceiling of a tunnel goes on where the ceiling gets lower", "[sim][water][layers]")
+{
+    // Down by half a meter at X 0
+    Water water = MakeArea(ValidDesc,
+        [](const ColumnCoord& column) { return column.X < 0 ? Column{ 10.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 10.0f, { Gap{ -0.5f, 2.5f } } }; });
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, column.X < 0 ? 1.0f : 1.5f); });
+    water.Step();
+    // Above the ceiling of the next column, but in the space of its own
+    const std::optional<WaterSurface> surface = water.FindSurface(WorldPos{ -0.125, 0.5, 2.9 });
+    REQUIRE(surface.has_value());
+    CHECK(surface->Level == Approx(1.0f));
+    CHECK(surface->Depth == Approx(1.0f + 0.375f * 0.5f));
+}
+
+TEST_CASE("A tunnel does not change the surface over it, and the height changes nothing without one", "[sim][water][layers]")
+{
+    const auto getGroundHeight = [](const ColumnCoord& column) { return static_cast<float>((column.X * 5 + column.Y * 3) & 3); };
+    const auto makeWater = [&](const std::vector<Gap>& gaps) {
+        Water water = MakeArea(ValidDesc, [&](const ColumnCoord& column) { return Column{ getGroundHeight(column), gaps }; });
+        Add(water, ColumnCoord{ 0, 0 }, 10.0, 40.0f);
+        RunSteps(water, 20);
+        return water;
+    };
+    const Water plain = makeWater({});
+    const Water tunnel = makeWater({ Gap{ -5.0f, -2.0f } });
+    for (double y = -7.9; y < 7.9; y += 0.7)
+    {
+        for (double x = -7.9; x < 7.9; x += 0.7)
+        {
+            CAPTURE(x, y);
+            const WaterSurface expected = *plain.FindSurface(WorldPos{ x, y, 0.0 });
+            const auto check = [&expected](const std::optional<WaterSurface>& surface) {
+                REQUIRE(surface.has_value());
+                CHECK(surface->Level == expected.Level);
+                CHECK(surface->Depth == expected.Depth);
+                CHECK(surface->Velocity.X == expected.Velocity.X);
+                CHECK(surface->Velocity.Y == expected.Velocity.Y);
+            };
+            check(plain.FindSurface(WorldPos{ x, y, -100.0 }));
+            check(plain.FindSurface(WorldPos{ x, y, 100.0 }));
+            check(tunnel.FindSurface(WorldPos{ x, y, 0.0 }));
+            check(tunnel.FindSurface(WorldPos{ x, y, 100.0 }));
+        }
+    }
 }
 
 TEST_CASE("The velocity points through the bridge, also in the open water next to it", "[sim][water][layers]")

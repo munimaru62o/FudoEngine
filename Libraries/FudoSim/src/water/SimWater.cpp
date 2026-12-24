@@ -262,9 +262,8 @@ void Water::ApplyCommands()
             const std::optional<int32_t> chunk = Top->GetGrids().Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
             FUDO_ASSERT_MSG(chunk.has_value(), "the water chunk must exist");
             const int32_t index = core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, column));
-            float* lowerDepth = Lower->FindDepth(*chunk, index, command.Position.Z);
-            float& depth = lowerDepth != nullptr ? *lowerDepth : Top->GetGrids().Depths.GetChunkData(*chunk)[static_cast<std::size_t>(index)];
-            depth += static_cast<float>(command.Volume / cellArea);
+            const water::LayerId layer = Lower->GetLayers().FindLayer(*chunk, index, command.Position.Z);
+            Lower->GetDepth(Top->GetGrids(), layer) += static_cast<float>(command.Volume / cellArea);
         }
         else if constexpr (std::same_as<T, SetWaterSourceCommand>)
         {
@@ -349,16 +348,32 @@ WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
         static_cast<float>(Desc.Space.CellSize));
 }
 
+WaterLayer Water::GetLayer(const water::LayerId& id) const
+{
+    if (id.Layer != water::TopLayer)
+    {
+        return GetLower().GetLayer(id, static_cast<float>(Desc.Space.CellSize));
+    }
+    const water::WaterGrids& top = GetTopGrids();
+    const std::size_t index = static_cast<std::size_t>(id.Column);
+    const core::ColumnCoord firstColumn = core::ChunkToCell(Desc.Space, top.Depths.GetChunkCoord(id.Chunk));
+    return WaterLayer{
+        top.GroundHeights.GetChunkData(id.Chunk)[index],
+        std::numeric_limits<float>::infinity(),
+        top.Depths.GetChunkData(id.Chunk)[index],
+        GetColumnVelocity(firstColumn + core::IndexToLocal(Desc.Space, id.Column)),
+    };
+}
+
 void Water::ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const
 {
-    const water::WaterGrids& top = GetTopGrids();
-    const std::optional<int32_t> chunk = top.Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
+    const std::optional<int32_t> chunk = GetTopGrids().Depths.FindChunkIndex(core::CellToChunk(Desc.Space, column));
     if (!chunk.has_value())
     {
         return;
     }
-    fn(WaterLayer{ top.GroundHeights.Get(column), std::numeric_limits<float>::infinity(), top.Depths.Get(column), GetColumnVelocity(column) });
     const int32_t index = core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, column));
+    fn(GetLayer(water::LayerId{ *chunk, index, water::TopLayer }));
     GetLower().ForEachLayer(*chunk, index, static_cast<float>(Desc.Space.CellSize), fn);
 }
 
@@ -396,11 +411,32 @@ const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
     return GetTopGrids().GroundHeights.TryGet(column);
 }
 
+std::optional<water::LayerId> Water::FindLayerId(const core::WorldPos& pos) const
+{
+    const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
+    if (column.HasError())
+    {
+        return std::nullopt;
+    }
+    const std::optional<int32_t> chunk = GetTopGrids().Depths.FindChunkIndex(core::CellToChunk(Desc.Space, *column));
+    if (!chunk.has_value())
+    {
+        return std::nullopt;
+    }
+    return GetLower().GetLayers().FindLayer(*chunk, core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, *column)), pos.Z);
+}
+
+std::optional<WaterLayer> Water::FindLayer(const core::WorldPos& pos) const
+{
+    const std::optional<water::LayerId> id = FindLayerId(pos);
+    return id.has_value() ? std::optional(GetLayer(*id)) : std::nullopt;
+}
+
 std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
 {
     const water::WaterGrids& top = GetTopGrids();
-    const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
-    if (column.HasError() || !top.Depths.HasChunk(core::CellToChunk(Desc.Space, *column)))
+    const std::optional<water::LayerId> id = FindLayerId(pos);
+    if (!id.has_value())
     {
         return std::nullopt;
     }
@@ -414,11 +450,22 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
         // In the order of BlendColumns: along X first, then along Y. A column past int32_t has no chunk
         const int64_t columnX = x.First + static_cast<int64_t>(i % 2);
         const int64_t columnY = y.First + static_cast<int64_t>(i / 2);
-        const float* groundHeight = TryGetAt(top.GroundHeights, columnX, columnY);
-        if (groundHeight != nullptr)
+        if (!core::IsInCoordRange(columnX) || !core::IsInCoordRange(columnY))
         {
-            const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
-            columns[i] = water::ColumnWater{ *groundHeight, top.Depths.Get(around), GetColumnVelocity(around) };
+            continue;
+        }
+        const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
+        const std::optional<int32_t> chunk = top.Depths.FindChunkIndex(core::CellToChunk(Desc.Space, around));
+        if (!chunk.has_value())
+        {
+            continue;
+        }
+        // Only the layers that the water of this one can go on in, so the water on a bridge does not mix with the water under it
+        const int32_t index = core::LocalToIndex(Desc.Space, core::CellToLocal(Desc.Space, around));
+        if (const std::optional<water::LayerId> open = GetLower().GetLayers().FindLayerOpenTo(top, *id, *chunk, index, pos.Z); open.has_value())
+        {
+            const WaterLayer layer = GetLayer(*open);
+            columns[i] = water::ColumnWater{ layer.Floor, layer.Depth, layer.Velocity };
         }
     }
     return water::BlendColumns(columns, static_cast<float>(x.Fraction), static_cast<float>(y.Fraction));
@@ -426,18 +473,13 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
 
 bool Water::IsUnderwater(const core::WorldPos& pos) const
 {
-    const water::WaterGrids& top = GetTopGrids();
-    const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
-    if (column.HasError())
+    const std::optional<WaterLayer> layer = FindLayer(pos);
+    if (!layer.has_value())
     {
         return false;
     }
-    const float* groundHeight = top.GroundHeights.TryGet(*column);
-    if (groundHeight == nullptr)
-    {
-        return false;
-    }
-    const double heightAboveGround = pos.Z - static_cast<double>(*groundHeight);
-    return heightAboveGround >= 0.0 && heightAboveGround < static_cast<double>(top.Depths.Get(*column));
+    // Always below the ceiling, since the layer was found by the height
+    const double heightAboveFloor = pos.Z - static_cast<double>(layer->Floor);
+    return heightAboveFloor >= 0.0 && heightAboveFloor < static_cast<double>(layer->Depth);
 }
 } // namespace fudo::sim

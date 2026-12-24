@@ -21,6 +21,7 @@ class UPrimitiveComponent;
  *   With all of it under the water, the points together lift Buoyancy times the weight of the body.
  * - A force toward the speed of the water, for the same part: it carries the body with the flow,
  *   and calms its bobbing and turning, since the speed of a point includes them (WaterDrag).
+ * It also floats under bridges and in tunnels, on the water there.
  * The forces scale with the mass of the body, so a heavier body floats and moves the same way.
  * Gravity is the gravity of the level, which the Fudo world and Chaos use too.
  *
