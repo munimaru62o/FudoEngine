@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "LowerLayers.h"
+#include "WaterFlow.h"
 #include "WaterGrids.h"
 #include "fudo/core/base/FunctionRef.h"
 #include "fudo/core/space/ColumnSpace.h"
@@ -235,7 +236,7 @@ bool HasWater(const WaterGrids& grids, const LowerLayers& layers, const SurfaceA
         }
         bool isWet = false;
         ForEachLayerUpward(GetLayerRange(layers.GetChunk(top->Chunk), top->Column),
-            [&](int32_t layer) { isWet = isWet || layers.GetDepth(grids, LayerId{ top->Chunk, top->Column, layer }) > 0.0f; });
+            [&](int32_t layer) { isWet = isWet || IsWet(layers.GetDepth(grids, LayerId{ top->Chunk, top->Column, layer })); });
         if (isWet)
         {
             return true;
@@ -432,7 +433,7 @@ void SetWater(std::span<SurfaceLayer> surface, std::vector<LowerSurfaceColumn>& 
             continue;
         }
         const WaterLayer water = getLayer(*surface[i].Id);
-        if (surface[i].Id->Layer == TopLayer && water.Depth <= 0.0f)
+        if (surface[i].Id->Layer == TopLayer && !IsWet(water.Depth))
         {
             surface[i].Id.reset();
             continue;
@@ -454,7 +455,7 @@ bool HasWaterToDraw(const SurfaceArea& area, std::span<const SurfaceLayer> surfa
             continue;
         }
         bool isWet = false;
-        area.ForEachAround(index, [&](int32_t around) { isWet = isWet || columns[static_cast<std::size_t>(around)].Depth > 0.0f; });
+        area.ForEachAround(index, [&](int32_t around) { isWet = isWet || IsWet(columns[static_cast<std::size_t>(around)].Depth); });
         if (isWet)
         {
             return true;

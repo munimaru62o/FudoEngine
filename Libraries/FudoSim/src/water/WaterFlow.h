@@ -76,13 +76,16 @@ struct FlowSettings
 /**
  * Whether the factors are from MinFlowFactor to MaxFlowFactor.
  * FlowKept is not checked, since it is always from 0 to 1, and 0 only means that no flow is kept.
- * Friction may be below MinFlowFactor, since 0 only means that there is none.
  */
 [[nodiscard]] inline bool AreFactorsInRange(const WaterDesc& desc, double gravity)
 {
     // False for NaN too
     const auto isInRange = [](double factor) { return factor >= MinFlowFactor && factor <= MaxFlowFactor; };
-    return isInRange(GetFlowPerLevel(desc, gravity)) && isInRange(GetDepthPerFlow(desc)) && GetFriction(desc) <= MaxFlowFactor;
+    // It may be below MinFlowFactor, since 0 only means that there is no friction
+    const bool isFrictionInRange = GetFriction(desc) <= MaxFlowFactor;
+    const bool isFlowPerLevelInRange = isInRange(GetFlowPerLevel(desc, gravity));
+    const bool isDepthPerFlowInRange = isInRange(GetDepthPerFlow(desc));
+    return isFrictionInRange && isFlowPerLevelInRange && isDepthPerFlowInRange;
 }
 
 /** @param desc Must have passed Validate() with gravity, which checks the range of the factors. */
@@ -185,6 +188,15 @@ struct ColumnFlows
     float ToNextY = 0.0f;
 };
 
+/**
+ * Whether there is any water at a depth, however little.
+ * Leaving out what is not wet changes no result, unlike with a limit such as FullyWetDepth or MinVelocityDepth.
+ */
+[[nodiscard]] inline bool IsWet(float depth)
+{
+    return depth > 0.0f;
+}
+
 /** The flow on the side of a column toward the one before it along an axis. */
 [[nodiscard]] inline float& GetSideBefore(ColumnFlows& flows, int32_t axis)
 {
@@ -200,7 +212,12 @@ struct ColumnFlows
 /** The flows of a column through two sets of pipes together. */
 [[nodiscard]] inline ColumnFlows AddFlows(const ColumnFlows& a, const ColumnFlows& b)
 {
-    return ColumnFlows{ a.FromBeforeX + b.FromBeforeX, a.FromBeforeY + b.FromBeforeY, a.ToNextX + b.ToNextX, a.ToNextY + b.ToNextY };
+    return ColumnFlows{
+        a.FromBeforeX + b.FromBeforeX,
+        a.FromBeforeY + b.FromBeforeY,
+        a.ToNextX + b.ToNextX,
+        a.ToNextY + b.ToNextY,
+    };
 }
 
 /** The sum of the flows that leave a column (0 or more). The flows that enter it are not subtracted. */
