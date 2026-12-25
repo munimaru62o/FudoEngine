@@ -31,6 +31,8 @@ struct OpenFlow
     LayerId ToTop;
     int32_t Axis;
     HeightRange Opening;
+    /** As in Pipe. */
+    float Weight;
     float Flow;
 };
 
@@ -46,6 +48,44 @@ struct RemovedGroup
     std::vector<LayerId> Receivers;
 };
 
+/** Adds the flow of a pipe to flows, if it has one. */
+void AddOpenFlow(const WaterGrids& grids, const LowerLayers& lowerLayers, const Pipe& pipe, std::vector<OpenFlow>& flows)
+{
+    if (pipe.Flow == 0.0f)
+    {
+        return;
+    }
+    const LayerId fromTop{ pipe.From.Chunk, pipe.From.Column, TopLayer };
+    const LayerId toTop{ pipe.To.Chunk, pipe.To.Column, TopLayer };
+    flows.push_back(OpenFlow{ fromTop, toTop, pipe.Axis, lowerLayers.GetOpening(grids, pipe.From, pipe.To), pipe.Weight, pipe.Flow });
+}
+
+/** Moves the flow of a pipe between two top layers from the grids to flows. The Flow of the pipe is not used. */
+void TakeGridFlow(WaterGrids& grids, const LowerLayers& lowerLayers, Pipe pipe, std::vector<OpenFlow>& flows)
+{
+    pipe.Flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
+    SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, 0.0f);
+    AddOpenFlow(grids, lowerLayers, pipe, flows);
+}
+
+/** Adds the flows of all pipes from the columns of a chunk to flows. Those between two top layers are taken out of the grids. */
+void TakeFlowsOfChunk(WaterGrids& grids, const LowerLayers& lowerLayers, int32_t chunk, std::vector<OpenFlow>& flows)
+{
+    const ChunkLayers& layers = lowerLayers.GetChunk(chunk);
+    for (const Pipe& pipe : layers.Pipes)
+    {
+        AddOpenFlow(grids, lowerLayers, pipe, flows);
+    }
+    for (const Pipe& pipe : layers.SharedTopPipes)
+    {
+        TakeGridFlow(grids, lowerLayers, pipe, flows);
+    }
+    // The flows that are left in the grids are those of whole pipes
+    lowerLayers.ForEachSide(grids, chunk, [&](const LayerId& from, const LayerId& to, int32_t axis) {
+        TakeGridFlow(grids, lowerLayers, Pipe{ from, to, axis, 1.0f, 0.0f }, flows);
+    });
+}
+
 /**
  * Takes the flows out of all pipes that LowerLayers::UpdatePipes makes again, including those between two top layers in the grids.
  * Pipes without flow are left out.
@@ -53,62 +93,80 @@ struct RemovedGroup
 [[nodiscard]] std::vector<OpenFlow> TakeFlows(WaterGrids& grids, const LowerLayers& lowerLayers, int32_t chunk)
 {
     std::vector<OpenFlow> flows;
-    const auto takeFrom = [&](const std::optional<int32_t>& index) {
-        if (!index.has_value())
+    TakeFlowsOfChunk(grids, lowerLayers, chunk, flows);
+    for (const std::optional<int32_t>& before : grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)).Befores)
+    {
+        if (before.has_value())
         {
-            return;
+            TakeFlowsOfChunk(grids, lowerLayers, *before, flows);
         }
-        for (const Pipe& pipe : lowerLayers.GetChunk(*index).Pipes)
-        {
-            if (pipe.Flow != 0.0f)
-            {
-                const HeightRange opening = lowerLayers.GetOpening(grids, pipe.From, pipe.To);
-                const LayerId fromTop{ pipe.From.Chunk, pipe.From.Column, TopLayer };
-                const LayerId toTop{ pipe.To.Chunk, pipe.To.Column, TopLayer };
-                flows.push_back(OpenFlow{ fromTop, toTop, pipe.Axis, opening, pipe.Flow });
-            }
-        }
-        lowerLayers.ForEachSide(grids, *index, [&](const LayerId& from, const LayerId& to, int32_t axis) {
-            if (const float flow = GetGridFlow(grids, axis, from.Chunk, from.Column); flow != 0.0f)
-            {
-                flows.push_back(OpenFlow{ from, to, axis, lowerLayers.GetOpening(grids, from, to), flow });
-                SetGridFlow(grids, axis, from.Chunk, from.Column, 0.0f);
-            }
-        });
-    };
-    takeFrom(chunk);
-    std::ranges::for_each(grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)).Befores, takeFrom);
+    }
     return flows;
+}
+
+/** The pipes on the side that a flow is on, from the highest to the lowest. The pipes must be ChunkLayers::Pipes or SharedTopPipes of its chunk. */
+[[nodiscard]] std::span<Pipe> FindPipesOnSide(std::vector<Pipe>& pipes, const OpenFlow& flow)
+{
+    const auto getSide = [](const Pipe& pipe) { return std::pair{ pipe.Axis, pipe.From.Column }; };
+    return std::ranges::equal_range(pipes, std::pair{ flow.Axis, flow.FromTop.Column }, {}, getSide);
+}
+
+/** Whether two layers are open to each other at some of the heights. */
+[[nodiscard]] bool IsOpenAt(
+    const WaterGrids& grids, const LowerLayers& lowerLayers, const LayerId& from, const LayerId& to, const HeightRange& heights)
+{
+    return HasOverlap(heights, lowerLayers.GetOpening(grids, from, to));
+}
+
+/** The lowest pipe on the side of a flow that is open where the old one was, or nullptr. Without the pipe between two top layers. */
+[[nodiscard]] Pipe* FindLowestOpenPipe(const WaterGrids& grids, LowerLayers& lowerLayers, const OpenFlow& flow)
+{
+    for (Pipe& pipe : std::views::reverse(FindPipesOnSide(lowerLayers.GetChunk(flow.FromTop.Chunk).Pipes, flow)))
+    {
+        if (IsOpenAt(grids, lowerLayers, pipe.From, pipe.To, flow.Opening))
+        {
+            return &pipe;
+        }
+    }
+    return nullptr;
+}
+
+/** Adds the width that a flow had. A whole pipe stays one. */
+void AddWeight(Pipe& pipe, float weight)
+{
+    pipe.Weight = std::min(pipe.Weight + weight, 1.0f);
+}
+
+/** Gives a flow to the pipe between the two top layers, which is in the grids. */
+void GiveToTopPipe(WaterGrids& grids, LowerLayers& lowerLayers, const OpenFlow& flow)
+{
+    AddGridFlow(grids, flow.Axis, flow.FromTop.Chunk, flow.FromTop.Column, flow.Flow);
+    // One pipe if it shares the width, and none if it is a whole one
+    for (Pipe& pipe : FindPipesOnSide(lowerLayers.GetChunk(flow.FromTop.Chunk).SharedTopPipes, flow))
+    {
+        AddWeight(pipe, flow.Weight);
+    }
+    // It can be a chunk that had no flows in the grids
+    grids.Activities[static_cast<std::size_t>(flow.FromTop.Chunk)] = ChunkActivity{};
 }
 
 /**
  * Gives each flow to the lowest pipe on the same side that is open at some height where the old one was.
- * Flows that come together are added up, and a flow whose opening is closed is lost.
+ * Flows that come together are added up, with the widths they had, and a flow whose opening is closed is lost.
  */
 void GiveFlows(WaterGrids& grids, LowerLayers& lowerLayers, std::span<const OpenFlow> flows)
 {
-    const auto getSide = [](const Pipe& pipe) { return std::pair{ pipe.Axis, pipe.From.Column }; };
-    const auto isOpenAt = [&](const HeightRange& oldOpening, const LayerId& from, const LayerId& to) {
-        return HasOverlap(oldOpening, lowerLayers.GetOpening(grids, from, to));
-    };
     for (const OpenFlow& flow : flows)
     {
-        // The openings of the pipes on one side never overlap, and are in the order from the highest to the lowest
-        const auto pipes =
-            std::ranges::equal_range(lowerLayers.GetChunk(flow.FromTop.Chunk).Pipes, std::pair{ flow.Axis, flow.FromTop.Column }, {}, getSide);
-        const auto lowestFirst = std::views::reverse(pipes);
-        const auto pipe =
-            std::ranges::find_if(lowestFirst, [&](const Pipe& candidate) { return isOpenAt(flow.Opening, candidate.From, candidate.To); });
-        if (pipe != lowestFirst.end())
+        if (Pipe* pipe = FindLowestOpenPipe(grids, lowerLayers, flow); pipe != nullptr)
         {
             pipe->Flow += flow.Flow;
+            AddWeight(*pipe, flow.Weight);
         }
-        // The pipe between the two top layers is in the grids. It is above all others.
-        else if (isOpenAt(flow.Opening, flow.FromTop, flow.ToTop))
+        // The pipe between the two top layers is above all others
+        else if (IsOpenAt(grids, lowerLayers, flow.FromTop, flow.ToTop, flow.Opening))
         {
-            AddGridFlow(grids, flow.Axis, flow.FromTop.Chunk, flow.FromTop.Column, flow.Flow);
-            // It can be a chunk that had no flows in the grids
-            grids.Activities[static_cast<std::size_t>(flow.FromTop.Chunk)] = ChunkActivity{};
+            GiveToTopPipe(grids, lowerLayers, flow);
         }
     }
 }

@@ -154,6 +154,7 @@ void LowerLayers::MakePipes(const WaterGrids& grids, int32_t chunk)
     ChunkLayers& layers = GetChunk(chunk);
     layers.Pipes.clear();
     layers.SharedTopPipes.clear();
+    layers.SharedSides.clear();
     ForEachSide(grids, chunk, [&](const LayerId& from, const LayerId& to, int32_t axis) { MakePipesBetween(grids, from, to, axis); });
 }
 
@@ -183,6 +184,8 @@ void LowerLayers::MakePipesBetween(const WaterGrids& grids, const LayerId& from,
 
     std::vector<Pipe>& pipes = GetChunk(from.Chunk).Pipes;
     std::vector<Pipe>& sharedTopPipes = GetChunk(from.Chunk).SharedTopPipes;
+    SharedSide side{ static_cast<int32_t>(pipes.size()), 0, std::nullopt };
+    bool hasSharedPipes = false;
     forEachId(from, fromRange, [&](const LayerId& fromId) {
         const int32_t fromCount = countJoined(fromId, to, toRange);
         forEachId(to, toRange, [&](const LayerId& toId) {
@@ -190,18 +193,27 @@ void LowerLayers::MakePipesBetween(const WaterGrids& grids, const LayerId& from,
             {
                 return;
             }
-            const int32_t sharedBy = std::max(fromCount, countJoined(toId, from, fromRange));
-            const Pipe pipe{ fromId, toId, axis, 1.0f / static_cast<float>(sharedBy), 0.0f };
+            const bool isShared = fromCount > 1 || countJoined(toId, from, fromRange) > 1;
+            hasSharedPipes = hasSharedPipes || isShared;
+            // The part of a shared pipe follows from the water
+            const float weight = isShared ? 0.0f : 1.0f;
+            const Pipe pipe{ fromId, toId, axis, weight, 0.0f };
             if (fromId.Layer != TopLayer || toId.Layer != TopLayer)
             {
                 pipes.push_back(pipe);
             }
-            else if (sharedBy > 1)
+            else if (isShared)
             {
+                side.TopPipe = static_cast<int32_t>(sharedTopPipes.size());
                 sharedTopPipes.push_back(pipe);
             }
         });
     });
+    if (hasSharedPipes)
+    {
+        side.EndPipe = static_cast<int32_t>(pipes.size());
+        GetChunk(from.Chunk).SharedSides.push_back(side);
+    }
 }
 
 void LowerLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)

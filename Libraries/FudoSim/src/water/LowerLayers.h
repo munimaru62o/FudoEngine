@@ -85,13 +85,26 @@ struct Pipe
     LayerId To;
     /** The axis that To is the next column along (AxisX or AxisY). It chooses the side of the columns that the flow is on. */
     int32_t Axis;
-    /** The part of a whole pipe that it has (more than 0, up to 1). */
+    /** The part of the width of a whole pipe that it has (0 to 1), after the last step. See LowerWater::UpdateWeights. */
     float Weight;
     /**
      * The flow from From to To (m^3/s).
-     * The flow of a pipe between two top layers is in the grids. Here it is only the one before the friction, during a step.
+     * The flow of a pipe between two top layers is in the grids. Here it is only kept during a step, see LowerWater::KeepTopFlows.
      */
     float Flow;
+};
+
+/**
+ * @struct SharedSide
+ * @brief The pipes on the side between two columns, where some of them share the width.
+ */
+struct SharedSide
+{
+    /** The indices in ChunkLayers::Pipes from FirstPipe to before EndPipe. */
+    int32_t FirstPipe;
+    int32_t EndPipe;
+    /** The index in ChunkLayers::SharedTopPipes, or std::nullopt if the top layers are not joined, or share with no other pipe. */
+    std::optional<int32_t> TopPipe;
 };
 
 /**
@@ -119,8 +132,11 @@ struct ChunkLayers
      */
     std::vector<Pipe> Pipes;
 
-    /** The pipes between two top layers with a weight below 1, since another pipe is on the same side. */
+    /** The pipes between two top layers that share the width with another pipe. In the order of Pipes. */
     std::vector<Pipe> SharedTopPipes;
+
+    /** The sides that pipes of the two lists above share. */
+    std::vector<SharedSide> SharedSides;
 
     /** The columns of this chunk whose top layer is joined to a lower one, in increasing order. */
     std::vector<int32_t> JoinedColumns;
@@ -178,9 +194,7 @@ void ForEachLayerUpward(const LayerRange& range, Fn&& fn)
  * and ChangeGround (LowerWaterHandover.h) replaces them when the ground changes.
  *
  * Two layers in neighboring columns are joined by a pipe if they are open to each other at some height.
- * Where a layer is joined to several on one side, the pipes there share the width of one:
- * each has the weight 1 / (the number of pipes on that side of the layer), or of the other layer if that has more.
- * So the weights on a side never add up to more than 1, and the limit of the step in IsFlowStable holds for any layers.
+ * Where a layer is joined to several on one side, the pipes there share the width of one (see LowerWater::UpdateWeights).
  *
  * The i-th chunk is the same one as in the grids. The grids given to each function must be the same ones every time.
  */

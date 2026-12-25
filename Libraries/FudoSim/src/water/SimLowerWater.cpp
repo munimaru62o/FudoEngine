@@ -9,6 +9,7 @@
 #include <ranges>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "ChunkActivity.h"
 #include "LowerLayers.h"
@@ -32,6 +33,50 @@ WaterLayer MakeWaterLayer(const ChunkLayers& chunk, std::size_t index, float cel
     layer.Velocity = GetVelocity(chunk.Flows[index], GetFilledHeight(layer), cellSize);
     return layer;
 }
+
+/**
+ * @struct SidePipe
+ * @brief A pipe on the side between two columns, and how deep the water is where it passes through it (m).
+ */
+struct SidePipe
+{
+    Pipe& Target;
+    float PassedDepth;
+};
+
+/**
+ * The depths of the water in all pipes that share the width with a pipe, and in the pipe itself, added up (m).
+ * On the layer at its start or at its end, whichever has more.
+ *
+ * @param pipes All pipes on the side that the pipe is on.
+ */
+float GetSharedDepth(std::span<const SidePipe> pipes, const Pipe& pipe)
+{
+    float fromDepth = 0.0f;
+    float toDepth = 0.0f;
+    for (const SidePipe& other : pipes)
+    {
+        if (other.Target.From == pipe.From)
+        {
+            fromDepth += other.PassedDepth;
+        }
+        if (other.Target.To == pipe.To)
+        {
+            toDepth += other.PassedDepth;
+        }
+    }
+    return std::max(fromDepth, toDepth);
+}
+
+/** A pipe that gets narrower loses the flow through the width it had, so the water in it does not get faster. */
+void SetWeight(Pipe& pipe, float weight)
+{
+    if (weight < pipe.Weight)
+    {
+        pipe.Flow *= weight / pipe.Weight;
+    }
+    pipe.Weight = weight;
+}
 } // namespace
 
 void LowerWater::CreateChunk(WaterGrids& grids, std::span<const LowerWaterLayer> layers)
@@ -44,56 +89,68 @@ void LowerWater::SetGround(TopWater& topWater, int32_t chunk, std::span<const fl
     ChangeGround(topWater, Layers, chunk, groundHeights, layers);
 }
 
-void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
+void LowerWater::KeepTopFlows(const WaterGrids& grids)
 {
-    UpdateActiveChunks(grids);
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
-        // Otherwise their flows in the grids are 0, and stay so
-        if (grids.GetActivity(i).HasFlows)
-        {
-            for (Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
-            {
-                // The grids were updated as if it were a whole pipe
-                const float excess = GetPipeLevelDifference(grids, pipe) * (1.0f - pipe.Weight) * settings.FlowPerLevel;
-                pipe.Flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) - excess;
-                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
-            }
-        }
-        if (!Layers.GetActivity(i).HasFlows)
+        // The activity is still the one of the step before. The flows were already 0 then, here and in the grids
+        if (const ChunkActivity& activity = grids.GetActivity(i); !activity.HadFlows && !activity.HasFlows)
         {
             continue;
         }
-        for (Pipe& pipe : Layers.GetChunk(i).Pipes)
+        for (Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
         {
-            pipe.Flow = UpdateFlow(pipe.Flow, GetPipeLevelDifference(grids, pipe) * pipe.Weight, settings);
+            pipe.Flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
+        }
+    }
+}
+
+void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
+{
+    UpdateActiveChunks(grids);
+    UpdateWeights(grids);
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        ChunkLayers& layers = Layers.GetChunk(i);
+        // Without flows, those in the grids and in the pipes are 0, and stay so
+        if (grids.GetActivity(i).HasFlows)
+        {
+            for (Pipe& pipe : layers.SharedTopPipes)
+            {
+                UpdatePipeFlow(grids, pipe, settings);
+                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
+            }
+        }
+        if (Layers.GetActivity(i).HasFlows)
+        {
+            for (Pipe& pipe : layers.Pipes)
+            {
+                UpdatePipeFlow(grids, pipe, settings);
+            }
         }
     }
 }
 
 void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
 {
-    // A pipe with a part of the width has the same flow for each meter of its width as a whole pipe with more flow
-    const auto applyTo = [&](const Pipe& pipe) {
-        return GetFlowAfterFriction(pipe.Flow, GetPipePassedDepth(grids, pipe), settings.Friction / pipe.Weight);
-    };
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
+        ChunkLayers& layers = Layers.GetChunk(i);
+        // Without flows, those in the grids and in the pipes are 0, and stay so
         if (grids.GetActivity(i).HasFlows)
         {
-            for (const Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
+            for (Pipe& pipe : layers.SharedTopPipes)
             {
-                // The friction in the grids was for a whole pipe, so it is calculated again from the flow before it
-                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, applyTo(pipe));
+                ApplyPipeFriction(grids, pipe, settings);
+                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
             }
         }
-        if (!Layers.GetActivity(i).HasFlows)
+        if (Layers.GetActivity(i).HasFlows)
         {
-            continue;
-        }
-        for (Pipe& pipe : Layers.GetChunk(i).Pipes)
-        {
-            pipe.Flow = applyTo(pipe);
+            for (Pipe& pipe : layers.Pipes)
+            {
+                ApplyPipeFriction(grids, pipe, settings);
+            }
         }
     }
 }
@@ -218,6 +275,62 @@ void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
     }
 }
 
+void LowerWater::UpdateWeights(const WaterGrids& grids)
+{
+    std::vector<SidePipe> pipes;
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        // Without flow, the weights change nothing
+        if (!Layers.GetActivity(i).HasFlows && !grids.GetActivity(i).HasFlows)
+        {
+            continue;
+        }
+        ChunkLayers& layers = Layers.GetChunk(i);
+        for (const SharedSide& side : layers.SharedSides)
+        {
+            pipes.clear();
+            if (side.TopPipe.has_value())
+            {
+                Pipe& pipe = layers.SharedTopPipes[static_cast<std::size_t>(*side.TopPipe)];
+                pipes.push_back(SidePipe{ pipe, GetPipePassedDepth(grids, pipe) });
+            }
+            for (int32_t index = side.FirstPipe; index < side.EndPipe; ++index)
+            {
+                Pipe& pipe = layers.Pipes[static_cast<std::size_t>(index)];
+                pipes.push_back(SidePipe{ pipe, GetPipePassedDepth(grids, pipe) });
+            }
+            for (const SidePipe& pipe : pipes)
+            {
+                const float sharedDepth = GetSharedDepth(pipes, pipe.Target);
+                const float weight = sharedDepth > 0.0f ? pipe.PassedDepth / sharedDepth : 0.0f;
+                SetWeight(pipe.Target, weight);
+            }
+        }
+    }
+}
+
+// These two are called for each pipe. Without inline, MSVC does not expand them into the loops,
+// and a step with water in all lower layers takes about 10% longer
+
+inline void LowerWater::UpdatePipeFlow(const WaterGrids& grids, Pipe& pipe, const FlowSettings& settings) const
+{
+    const float levelDifference = GetPipeLevelDifference(grids, pipe);
+    pipe.Flow = UpdateFlow(pipe.Flow, levelDifference * pipe.Weight, settings);
+}
+
+inline void LowerWater::ApplyPipeFriction(const WaterGrids& grids, Pipe& pipe, const FlowSettings& settings) const
+{
+    // No water passes through it
+    if (pipe.Weight <= 0.0f)
+    {
+        pipe.Flow = 0.0f;
+        return;
+    }
+    // A pipe with a part of the width has the same flow for each meter of its width as a whole pipe with more flow
+    const float friction = settings.Friction / pipe.Weight;
+    pipe.Flow = GetFlowAfterFriction(pipe.Flow, GetPipePassedDepth(grids, pipe), friction);
+}
+
 float LowerWater::GetPipeLevelDifference(const WaterGrids& grids, const Pipe& pipe) const
 {
     return GetLevelDifference(Layers.GetSpace(grids, pipe.From).Floor,
@@ -233,6 +346,6 @@ float LowerWater::GetPipePassedDepth(const WaterGrids& grids, const Pipe& pipe) 
         Layers.GetSpace(grids, pipe.To).Floor,
         Layers.GetDepth(grids, pipe.To));
     const HeightRange opening = Layers.GetOpening(grids, pipe.From, pipe.To);
-    return std::min(passedDepth, opening.Ceiling - opening.Floor);
+    return std::clamp(passedDepth, 0.0f, opening.Ceiling - opening.Floor);
 }
 } // namespace fudo::sim::water
