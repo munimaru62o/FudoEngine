@@ -17,6 +17,7 @@ namespace fudo::sim::water
 // They only use their arguments. Water applies them to every column.
 // gravity is the acceleration of gravity (m/s^2), as Water::Create was given it.
 
+// --- The settings of a step ---
 // The range of the factors of FlowSettings. Like the limits of the input in Water.h,
 // it is far beyond any real use, and keeps the products of the factors and the other values far below the largest float.
 
@@ -31,7 +32,7 @@ inline constexpr double StabilityMargin = 0.99;
 
 /**
  * @struct FlowSettings
- * @brief The factors of one step, calculated once from a WaterDesc.
+ * @brief The factors of one step, calculated from a WaterDesc once at each step instead of for every pipe.
  */
 struct FlowSettings
 {
@@ -111,6 +112,7 @@ struct FlowSettings
     return courant * courant < StabilityMargin * (1.0 + GetFlowKept(desc)) / 4.0;
 }
 
+// --- One pipe, from column A to column B ---
 /** How much higher the water level of column A is than that of column B (m). */
 [[nodiscard]] inline float GetLevelDifference(float groundHeightA, float depthA, float groundHeightB, float depthB)
 {
@@ -161,6 +163,13 @@ struct FlowSettings
     return static_cast<float>(2.0 * flow / (1.0 + std::sqrt(1.0 + ratio)));
 }
 
+/** A flow from A to B, limited to what the column it comes from can give. See GetOutflowScale. */
+[[nodiscard]] inline float LimitFlow(float flow, float outflowScaleA, float outflowScaleB)
+{
+    return flow * (flow > 0.0f ? outflowScaleA : outflowScaleB);
+}
+
+// --- One column, with the flows on its four sides ---
 /**
  * @struct ColumnFlows
  * @brief The flows on the four sides of a column (m^3/s). Positive along +X or +Y, as Water keeps them.
@@ -205,12 +214,6 @@ struct ColumnFlows
 {
     const float outflowDepth = outflow * settings.DepthPerFlow;
     return outflowDepth <= depth ? 1.0f : depth / outflowDepth;
-}
-
-/** A flow from A to B, limited to what the column it comes from can give. */
-[[nodiscard]] inline float LimitFlow(float flow, float outflowScaleA, float outflowScaleB)
-{
-    return flow * (flow > 0.0f ? outflowScaleA : outflowScaleB);
 }
 
 /**

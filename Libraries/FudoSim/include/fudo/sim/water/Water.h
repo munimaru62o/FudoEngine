@@ -78,7 +78,7 @@ struct WaterSurface
 
 /**
  * @struct WaterDesc
- * @brief The settings of the surface water.
+ * @brief The settings of the water.
  *
  * The values come from external data (UE settings, test code, ...).
  *
@@ -135,7 +135,7 @@ struct WaterDesc
 
 /**
  * @class Water
- * @brief The water on the surface: how deep it is on each column of the ground, and how it flows.
+ * @brief The water on the ground and in the spaces under it (e.g. under bridges, in tunnels): how deep it is in each column, and how it flows.
  *
  * It uses the virtual pipe method. Neighboring columns are joined by a pipe,
  * the difference of their water levels speeds up the flow in the pipe, and the flow is kept for the next step,
@@ -329,7 +329,7 @@ class Water
     /**
      * The depths of the i-th chunk (m).
      *
-     * @warning Valid only until the water is changed (CreateChunk, Step) or destroyed.
+     * @warning Valid only until the water is changed (CreateChunk, SetGroundHeights, Step) or destroyed.
      */
     [[nodiscard]] FUDO_SIM_API core::ChunkView<float, core::ColumnSpace> GetDepthView(int32_t index) const;
 
@@ -407,8 +407,8 @@ class Water
     /** Finds the columns of the box of a source or a drain. Fails as Enqueue describes. */
     [[nodiscard]] core::Result<core::ColumnBox> FindPlacementColumns(const core::WorldPos& min, const core::WorldPos& max) const;
 
-    /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
-    [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;
+    /** Checks the ground of a chunk. Fails as CreateChunk describes for wrong heights or layers. */
+    [[nodiscard]] core::ValidationResult ValidateGround(std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers) const;
 
     /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
     [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;

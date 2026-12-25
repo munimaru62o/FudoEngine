@@ -47,6 +47,8 @@ void TopWater::UpdateFlows(const FlowSettings& settings)
         const ChunkReader depths(Grids.Depths, chunk);
         const std::span<float> flowsX = Grids.FlowsX.GetChunkData(i);
         const std::span<float> flowsY = Grids.FlowsY.GetChunkData(i);
+        // X and Y are written out here and in the functions below:
+        // sharing the code with a lambda that takes the axis made a step about 13% slower
         core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
             const float groundHeight = groundHeights.Get(local);
             const float depth = depths.Get(local);
