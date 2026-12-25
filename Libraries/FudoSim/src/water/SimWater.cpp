@@ -226,6 +226,7 @@ void Water::Step()
     const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     {
         const core::ProfileScope scope(Profiler, "Fudo Water Flows");
+        Lower->KeepTopFlows(grids);
         Top->UpdateFlows(settings);
         Lower->UpdateFlows(grids, settings);
         if (settings.Friction > 0.0f)

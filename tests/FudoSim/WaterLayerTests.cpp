@@ -258,6 +258,33 @@ TEST_CASE("Water flows under a bridge and leaves its deck dry", "[sim][water][la
     CHECK(layers[1].Depth == Approx(1.0f).margin(0.001));
 }
 
+TEST_CASE("A bridge that the water does not reach changes nothing in a river", "[sim][water][layers]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.BottomFriction = GENERATE(0.0, RiverFriction);
+    CAPTURE(desc.BottomFriction);
+    Water river = MakeArea(desc, [](const ColumnCoord&) { return Column{}; });
+    Water withBridge = MakeArea(desc, Bridge);
+    for (Water* water : { &river, &withBridge })
+    {
+        fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(*water, column, 0.0, column.X < 0 ? 2.0f : 1.0f); });
+    }
+    for (int32_t i = 0; i < 200; ++i)
+    {
+        river.Step();
+        withBridge.Step();
+        fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+            CAPTURE(i, column);
+            const WaterLayer expected = GetLayers(river, column).back();
+            const WaterLayer lowest = GetLayers(withBridge, column).back();
+            // Not the same bits: next to the bridge, the water moves in two parts, through the pipes in the grids and the others
+            REQUIRE(lowest.Depth == Approx(expected.Depth).margin(0.00001));
+            REQUIRE(lowest.Velocity.X == Approx(expected.Velocity.X).margin(0.00001));
+            REQUIRE(lowest.Velocity.Y == Approx(expected.Velocity.Y).margin(0.00001));
+        });
+    }
+}
+
 TEST_CASE("Water above a bridge flows over it too, and stands at one level", "[sim][water][layers]")
 {
     constexpr float Level = 5.0f;
@@ -537,12 +564,14 @@ TEST_CASE("Water in many joined layers stays calm up to the longest step that is
 
 TEST_CASE("Friction in pipes that share a side is that of their own width and opening", "[sim][water][layers]")
 {
-    // An open column next to a bridge with water over and under it, so the two pipes between them have half the width each
+    // An open column next to a bridge with water over and under it, so the two pipes between them share the width
     constexpr float OpenDepth = 4.0f;
     constexpr float DeckHeight = 2.0f;
     constexpr float CeilingHeight = 1.0f;
     constexpr float BridgeLevel = 3.0f;
-    constexpr float Weight = 0.5f;
+    // The water is as deep over the deck as in the open column, and fills the opening under the bridge
+    constexpr float DepthOver = OpenDepth - DeckHeight;
+    constexpr float DepthUnder = CeilingHeight;
     WaterDesc desc = ValidDesc;
     desc.Space.ChunkShift = 0;
     desc.BottomFriction = 100.0; // So strong that one step shows it
@@ -555,12 +584,13 @@ TEST_CASE("Friction in pipes that share a side is that of their own width and op
     water.Step();
 
     const fudo::sim::water::FlowSettings settings = fudo::sim::water::MakeFlowSettings(desc, EarthGravity);
-    const float flowBefore = (OpenDepth - BridgeLevel) * Weight * settings.FlowPerLevel;
     const auto getAddedDepth = [&](float passedDepth) {
-        return fudo::sim::water::GetFlowAfterFriction(flowBefore, passedDepth, settings.Friction / Weight) * settings.DepthPerFlow;
+        const float weight = passedDepth / (DepthOver + DepthUnder);
+        const float flowBefore = (OpenDepth - BridgeLevel) * weight * settings.FlowPerLevel;
+        return fudo::sim::water::GetFlowAfterFriction(flowBefore, passedDepth, settings.Friction / weight) * settings.DepthPerFlow;
     };
-    const float addedOver = getAddedDepth(OpenDepth - DeckHeight);
-    const float addedUnder = getAddedDepth(CeilingHeight);
+    const float addedOver = getAddedDepth(DepthOver);
+    const float addedUnder = getAddedDepth(DepthUnder);
     const std::vector<WaterLayer> layers = GetLayers(water, ColumnCoord{ 1, 0 });
     CHECK(layers[0].Depth - (BridgeLevel - DeckHeight) == Approx(addedOver).epsilon(0.001));
     CHECK(layers[1].Depth - BridgeLevel == Approx(addedUnder).epsilon(0.001));
@@ -1354,6 +1384,13 @@ Column Tunnel(const ColumnCoord& column)
     return column.Y == 1 ? Column{ 5.0f, { Gap{ 0.0f, 2.0f } } } : Column{ 5.0f, {} };
 }
 
+/** Adds 2 m of water to the columns on one side of the hill. Not all at one place, since it would splash onto the hill. */
+void FillInFrontOfTunnel(Water& water)
+{
+    fudo::core::ForEachColumnInBox(ColumnBox{ ColumnCoord{ AreaFirst, AreaFirst }, ColumnCoord{ -3, AreaLast } },
+        [&](const ColumnCoord& column) { Add(water, column, 0.0, 2.0f); });
+}
+
 /** Two tunnels along X through a hill, one right over the other. */
 Column TwoTunnels(const ColumnCoord& column)
 {
@@ -1412,7 +1449,7 @@ TEST_CASE("There is no surface without water under the top layer", "[sim][water]
 TEST_CASE("The surface in a tunnel goes on flat into its walls", "[sim][water][layers][surface]")
 {
     Water water = MakeArea(ValidDesc, Tunnel);
-    Add(water, ColumnCoord{ -6, 0 }, 0.0, 200.0f);
+    FillInFrontOfTunnel(water);
     RunSteps(water, 4000);
 
     const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 1 });
@@ -1592,7 +1629,7 @@ TEST_CASE("Every place with water under the top layer gets its water from exactl
 TEST_CASE("The places in the walls of a tunnel get the water of the tunnel, but not those near the ground over it", "[sim][water][layers][surface]")
 {
     Water water = MakeArea(ValidDesc, Tunnel);
-    Add(water, ColumnCoord{ -6, 0 }, 0.0, 200.0f);
+    FillInFrontOfTunnel(water);
     RunSteps(water, 4000);
 
     const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 1 });
@@ -1630,8 +1667,12 @@ TEST_CASE("No place belongs to two surfaces, also in the walls between them", "[
             if (own.Floor <= own.Ceiling)
             {
                 // Around both ends, but not right at them, where two surfaces are divided
-                heights.insert(
-                    heights.end(), { own.Floor - 0.01f, own.Floor + 0.01f, own.Ceiling - 0.01f, own.Ceiling + 0.01f, surface.Get(column).Level });
+                heights.insert(heights.end(), { own.Floor - 0.01f, own.Floor + 0.01f, own.Ceiling - 0.01f, own.Ceiling + 0.01f });
+                const float level = surface.Get(column).Level;
+                if (level != own.Floor && level != own.Ceiling)
+                {
+                    heights.push_back(level);
+                }
                 ++sharedCount;
             }
         }

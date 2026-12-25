@@ -82,7 +82,8 @@ Inside a layer, the water reaches from its floor up to its level without a gap. 
 
 **Between columns.** Water flows between two layers of neighboring columns if they are open to each other at some height.
 So the river on the open ground flows into the layer under a bridge, and out again on the other side.
-A layer that is open to several layers on one side shares the width of that side equally between them.
+A layer that is open to several layers on one side divides the width of that side between them, by how deep the water is where it passes to each of them.
+So a bridge that the water does not reach does not slow the river under it.
 
 **Under pressure.** Water in a full tunnel presses against its ceiling. A layer keeps this pressure as extra depth, more than its height:
 floor + depth is the level that the water would rise to if the ceiling were not there.

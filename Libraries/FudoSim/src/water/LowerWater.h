@@ -35,6 +35,12 @@ class LowerWater
     /** Changes the ground heights and the lower layers of a chunk, as ChangeGround in LowerWaterHandover.h describes. */
     void SetGround(TopWater& topWater, int32_t chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> layers);
 
+    /**
+     * Keeps the flows of the pipes between two top layers that share the width with others. To be called before TopWater::UpdateFlows,
+     * which calculates them as whole pipes. The functions below calculate them again from the flows that were kept.
+     */
+    void KeepTopFlows(const WaterGrids& grids);
+
     // The parts of a step, each after the one of the top layer
 
     void UpdateFlows(WaterGrids& grids, const FlowSettings& settings);
@@ -66,10 +72,23 @@ class LowerWater
     /** Updates LowerLayers::GetActivities, and sets the flows to 0 where they ended. */
     void UpdateActiveChunks(const WaterGrids& grids);
 
+    /**
+     * Divides the width between the pipes that share a side, by how deep the water is where it passes through each of them.
+     * So a river goes on under a bridge as if the bridge was not there, if the water does not reach it.
+     * The part of a pipe is measured on its layer at the end where the depths add up to more,
+     * so the parts on a side of a layer never add up to more than 1, as the limit of the step in IsFlowStable needs it.
+     */
+    void UpdateWeights(const WaterGrids& grids);
+
+    // The parts of a step for one pipe, with the part of the width that it has
+
+    void UpdatePipeFlow(const WaterGrids& grids, Pipe& pipe, const FlowSettings& settings) const;
+    void ApplyPipeFriction(const WaterGrids& grids, Pipe& pipe, const FlowSettings& settings) const;
+
     /** How much higher the level of the water at the start of a pipe is than at its end (m). */
     [[nodiscard]] float GetPipeLevelDifference(const WaterGrids& grids, const Pipe& pipe) const;
 
-    /** How deep the water is where it passes through a pipe (m), at most up to the ceiling. See GetPassedDepth. */
+    /** How deep the water is where it passes through a pipe (m): 0 if none reaches it, and at most up to the ceiling. See GetPassedDepth. */
     [[nodiscard]] float GetPipePassedDepth(const WaterGrids& grids, const Pipe& pipe) const;
 
   private:
