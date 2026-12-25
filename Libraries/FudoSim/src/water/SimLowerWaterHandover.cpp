@@ -213,12 +213,12 @@ void PushOutWater(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, co
             if (group.Receivers.empty())
             {
                 // Closed in on all sides, so it goes up in its own column
-                lowerLayers.GetDepth(grids, FindLayerAbove(layers, chunk, member, isRemoved)) += depth;
+                lowerLayers.AddDepth(grids, FindLayerAbove(layers, chunk, member, isRemoved), depth);
             }
         }
         for (const LayerId& receiver : group.Receivers)
         {
-            lowerLayers.GetDepth(grids, receiver) += static_cast<float>(groupDepth / static_cast<double>(group.Receivers.size()));
+            lowerLayers.AddDepth(grids, receiver, static_cast<float>(groupDepth / static_cast<double>(group.Receivers.size())));
         }
     }
 }

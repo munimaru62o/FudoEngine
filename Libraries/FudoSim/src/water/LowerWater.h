@@ -45,8 +45,10 @@ class LowerWater
 
     [[nodiscard]] const LowerLayers& GetLayers() const { return Layers; }
 
-    /** The depth of any layer, from here or from the grids. */
-    [[nodiscard]] float& GetDepth(WaterGrids& grids, const LayerId& id) { return Layers.GetDepth(grids, id); }
+    // The depth of any layer, here or in the grids
+
+    void SetDepth(WaterGrids& grids, const LayerId& id, float depth) { Layers.SetDepth(grids, id, depth); }
+    void AddDepth(WaterGrids& grids, const LayerId& id, float depth) { Layers.AddDepth(grids, id, depth); }
 
     /** The water in a lower layer. The id must not be of a top layer. */
     [[nodiscard]] WaterLayer GetLayer(const LayerId& id, float cellSize) const;
