@@ -5,7 +5,7 @@
 
 #include "CoreMinimal.h"
 
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterDesc.h"
 #include "fudo/world/World.h"
 
 class UFudoSettings;

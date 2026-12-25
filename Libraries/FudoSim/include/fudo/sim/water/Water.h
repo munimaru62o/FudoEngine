@@ -21,7 +21,9 @@
 #include "fudo/sim/Api.h"
 #include "fudo/sim/water/LowerWaterSurface.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/water/WaterDesc.h"
 #include "fudo/sim/water/WaterLayer.h"
+#include "fudo/sim/water/WaterSurface.h"
 #include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim
@@ -33,105 +35,6 @@ class TopWater;
 struct LayerId;
 struct WaterGrids;
 } // namespace water
-
-// The limits of the input. They are far beyond any real use, and far below the largest float,
-// so nothing overflows in the calculation, not even in a difference or a product of the values.
-
-/** The ground heights are from -MaxGroundHeight to MaxGroundHeight (m). */
-inline constexpr float MaxGroundHeight = 1.0e6f;
-
-/** The most water that one AddWaterCommand, or a source in one step, can add, as a depth on a column (m). */
-inline constexpr float MaxAddedDepth = 1.0e6f;
-
-/**
- * Columns shallower than this have no velocity (m).
- * The flows through a nearly dry column, divided by its tiny depth, would give speeds that mean nothing.
- */
-inline constexpr float MinVelocityDepth = 0.001f;
-
-/**
- * A column this deep or deeper counts fully as wet near the shore (m).
- * Shallower columns count less, down to not at all when dry, so the shore does not jump when a column becomes wet or dry.
- * Used for the level of Water::FindSurface, and meant for drawing the shore too (e.g. given to materials),
- * so both count a column as wet from the same depth. How they find the level near the shore can still differ.
- */
-inline constexpr float FullyWetDepth = 0.005f;
-
-/**
- * @struct WaterSurface
- * @brief The water at a position, from Water::FindSurface.
- */
-struct WaterSurface
-{
-    /**
-     * The height of the water surface (m). Over dry ground near wet columns, the level of those columns.
-     * Toward the center of a dry column, it goes to the height of its ground (see Water::FindSurface).
-     * Above the ceiling where the water is under pressure (see WaterLayer::Depth).
-     */
-    float Level = 0.0f;
-
-    /** m. */
-    float Depth = 0.0f;
-
-    WaterVelocity Velocity;
-};
-
-/**
- * @struct WaterDesc
- * @brief The settings of the water.
- *
- * The values come from external data (UE settings, test code, ...).
- *
- * @note The defaults are intentionally invalid, so a WaterDesc whose values were never set fails Validate().
- */
-struct WaterDesc
-{
-    core::ColumnSpace Space;
-
-    /** The time that one Step advances (s). More than 0. */
-    double StepSeconds = 0.0;
-
-    /**
-     * The depth of the pipes that join neighboring columns (m). More than 0.
-     * Waves travel at sqrt(gravity * PipeDepth) m/s (gravity is the acceleration of gravity), whatever the real depth of the water is,
-     * so use the typical depth of the water in the game. Larger values need a shorter step (see Validate).
-     */
-    double PipeDepth = 0.0;
-
-    /**
-     * How fast flows lose their speed (1/s). 0 or more.
-     * A flow that nothing drives falls to exp(-FlowDamping) of its speed in one second.
-     *
-     * @note It slows deep and shallow water alike, so on a slope it limits how much water can flow down
-     *       to gravity * PipeDepth * slope / FlowDamping (m^3/s for each meter of width). More than that piles up.
-     *       With 0 and no BottomFriction, waves never settle.
-     */
-    double FlowDamping = 0.0;
-
-    /**
-     * How strongly the ground slows the water that flows over it (a drag coefficient, without a unit). 0 or more.
-     * It slows shallow water far more than deep water, so a river on a slope gets a depth instead of running thin and fast:
-     * with a flow of q m^3/s for each meter of its width and little FlowDamping,
-     * about (BottomFriction * q^2 / (gravity * slope))^(1/3) m, whatever the PipeDepth is.
-     * About 0.013 is typical for a river, and larger values make it deeper and slower. With 0 there is no friction.
-     */
-    double BottomFriction = 0.0;
-};
-
-/**
- * Fails with ErrorCode::InvalidArgument if a value breaks its rule, if gravity is not more than 0,
- * if StepSeconds is too long for the other values,
- * or if the values are so large or small that the calculation could overflow.
- *
- * With too long a step the water overshoots the level it moves toward, by more at each step, and never calms down.
- * The limit depends only on the settings and not on the state of the water, so water that passes here stays stable.
- * It is at most about 0.7 * CellSize / sqrt(gravity * PipeDepth) seconds, and shorter with strong damping.
- * With the gravity of the Earth, that is 0.22 s for a CellSize and a PipeDepth of 1 m.
- *
- * @param gravity The acceleration of gravity (m/s^2), pulling down along -Z.
- *                Not in WaterDesc, since a world has one gravity for everything that uses it (see world::WorldDesc::Gravity).
- */
-[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WaterDesc& desc, double gravity);
 
 /**
  * @class Water

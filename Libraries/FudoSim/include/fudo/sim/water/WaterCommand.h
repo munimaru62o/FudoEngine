@@ -11,6 +11,12 @@
 namespace fudo::sim
 {
 /**
+ * The most water that one AddWaterCommand, or a source in one step, can add, as a depth on a column (m).
+ * Far beyond any real use, and far below the largest float, so nothing overflows in the calculation.
+ */
+inline constexpr float MaxAddedDepth = 1.0e6f;
+
+/**
  * @struct AddWaterCommand
  * @brief Adds water once to the column that contains a position, e.g. for a splash or a bucket of water.
  *

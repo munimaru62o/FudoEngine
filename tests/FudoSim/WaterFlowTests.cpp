@@ -9,7 +9,7 @@
 
 #include "Support/Gravity.h"
 #include "fudo/core/space/ColumnSpace.h"
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterDesc.h"
 #include "water/WaterFlow.h"
 
 using Catch::Approx;

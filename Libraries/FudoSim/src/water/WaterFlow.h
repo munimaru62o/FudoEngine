@@ -9,7 +9,8 @@
 
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterDesc.h"
+#include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim::water
 {
@@ -18,7 +19,7 @@ namespace fudo::sim::water
 // gravity is the acceleration of gravity (m/s^2), as Water::Create was given it.
 
 // --- The settings of a step ---
-// The range of the factors of FlowSettings. Like the limits of the input in Water.h,
+// The range of the factors of FlowSettings. Like the limits of the input (e.g. MaxGroundHeight),
 // it is far beyond any real use, and keeps the products of the factors and the other values far below the largest float.
 
 inline constexpr double MinFlowFactor = 1.0e-12;
