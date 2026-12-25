@@ -17,9 +17,11 @@
 
 using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
+using fudo::core::ColumnChunkCoord;
 using fudo::core::ColumnCoord;
 using fudo::core::GridSpace;
 using fudo::core::IsInCoordRange;
+using fudo::core::TryMakeCoord;
 using fudo::core::WorldPos;
 
 namespace
@@ -45,6 +47,16 @@ TEST_CASE("IsInCoordRange accepts exactly the values of int32_t", "[core][coord]
     STATIC_REQUIRE(IsInCoordRange(Highest));
     STATIC_REQUIRE_FALSE(IsInCoordRange(Lowest - 1));
     STATIC_REQUIRE_FALSE(IsInCoordRange(Highest + 1));
+}
+
+TEST_CASE("TryMakeCoord gives a coordinate only if every component is within int32_t", "[core][coord]")
+{
+    constexpr int64_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int64_t Highest = std::numeric_limits<int32_t>::max();
+    STATIC_REQUIRE(TryMakeCoord<ColumnCoord>(Lowest, Highest) == ColumnCoord{ INT32_MIN, INT32_MAX });
+    STATIC_REQUIRE(TryMakeCoord<ColumnChunkCoord>(-1, 2) == ColumnChunkCoord{ -1, 2 });
+    STATIC_REQUIRE_FALSE(TryMakeCoord<ColumnCoord>(Lowest - 1, 0).has_value());
+    STATIC_REQUIRE_FALSE(TryMakeCoord<ColumnCoord>(0, Highest + 1).has_value());
 }
 
 TEST_CASE("Coordinate types have the documented component types", "[core][coord]")

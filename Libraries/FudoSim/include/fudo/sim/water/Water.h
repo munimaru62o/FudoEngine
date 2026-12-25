@@ -32,6 +32,7 @@ namespace water
 {
 class LowerWater;
 class TopWater;
+struct ColumnWater;
 struct LayerId;
 struct WaterGrids;
 } // namespace water
@@ -322,6 +323,13 @@ class Water
 
     /** The layer that a position belongs to, as FindLayer describes, or std::nullopt outside the chunks. */
     [[nodiscard]] std::optional<water::LayerId> FindLayerId(const core::WorldPos& pos) const;
+
+    /**
+     * The water of a column that is open to a layer at a height, for FindSurface. Dry if there is a wall instead.
+     * std::nullopt if the column is in no chunk.
+     */
+    [[nodiscard]] std::optional<water::ColumnWater> FindColumnWaterOpenTo(
+        const water::LayerId& from, const core::ColumnCoord& column, double height) const;
 
     [[nodiscard]] WaterLayer GetLayer(const water::LayerId& id) const;
 

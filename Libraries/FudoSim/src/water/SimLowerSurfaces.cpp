@@ -63,12 +63,12 @@ class SurfaceArea
             // int64_t, since the border can go past the largest coordinate. There is no chunk there
             const int64_t x = static_cast<int64_t>(first.X) - LowerSurfaceBorder + index % Size;
             const int64_t y = static_cast<int64_t>(first.Y) - LowerSurfaceBorder + index / Size;
-            if (!core::IsInCoordRange(x) || !core::IsInCoordRange(y))
+            const std::optional<core::ColumnCoord> column = core::TryMakeCoord<core::ColumnCoord>(x, y);
+            if (!column.has_value())
             {
                 continue;
             }
-            const core::ColumnCoord column{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
-            const core::ColumnChunkCoord coord = core::CellToChunk(space, column);
+            const core::ColumnChunkCoord coord = core::CellToChunk(space, *column);
             if (lastCoord != coord)
             {
                 lastCoord = coord;
@@ -76,7 +76,7 @@ class SurfaceArea
             }
             if (lastChunk.has_value())
             {
-                Tops[static_cast<std::size_t>(index)] = LayerId{ *lastChunk, core::LocalToIndex(space, core::CellToLocal(space, column)), TopLayer };
+                Tops[static_cast<std::size_t>(index)] = LayerId{ *lastChunk, core::LocalToIndex(space, core::CellToLocal(space, *column)), TopLayer };
             }
         }
     }
@@ -160,14 +160,13 @@ bool HasLayersInArea(const WaterGrids& grids, const LowerLayers& layers, int32_t
     {
         for (int32_t x = -reach; x <= reach; ++x)
         {
-            const int64_t chunkX = static_cast<int64_t>(middle.X) + x;
-            const int64_t chunkY = static_cast<int64_t>(middle.Y) + y;
-            if (!core::IsInCoordRange(chunkX) || !core::IsInCoordRange(chunkY))
+            const std::optional<core::ColumnChunkCoord> coord =
+                core::TryMakeCoord<core::ColumnChunkCoord>(int64_t{ middle.X } + x, int64_t{ middle.Y } + y);
+            if (!coord.has_value())
             {
                 continue;
             }
-            const std::optional<int32_t> found =
-                grids.Depths.FindChunkIndex(core::ColumnChunkCoord{ static_cast<int32_t>(chunkX), static_cast<int32_t>(chunkY) });
+            const std::optional<int32_t> found = grids.Depths.FindChunkIndex(*coord);
             if (found.has_value() && !layers.GetChunk(*found).Layers.empty())
             {
                 return true;

@@ -454,7 +454,6 @@ std::optional<WaterLayer> Water::FindLayer(const core::WorldPos& pos) const
 
 std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
 {
-    const water::WaterGrids& top = GetTopGrids();
     const std::optional<water::LayerId> id = FindLayerId(pos);
     if (!id.has_value())
     {
@@ -470,32 +469,35 @@ std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
         // In the order of BlendColumns: along X first, then along Y. A column past int32_t has no chunk
         const int64_t columnX = x.First + static_cast<int64_t>(i % 2);
         const int64_t columnY = y.First + static_cast<int64_t>(i / 2);
-        if (!core::IsInCoordRange(columnX) || !core::IsInCoordRange(columnY))
+        if (const std::optional<core::ColumnCoord> column = core::TryMakeCoord<core::ColumnCoord>(columnX, columnY); column.has_value())
         {
-            continue;
-        }
-        const core::ColumnCoord around{ static_cast<int32_t>(columnX), static_cast<int32_t>(columnY) };
-        const std::optional<core::CellPlace> place = top.Depths.FindCellPlace(around);
-        if (!place.has_value())
-        {
-            continue;
-        }
-        // Only the water that is open to the layer of the position, so the water on a bridge does not mix with the water under it
-        if (const std::optional<water::LayerId> open = GetLower().GetLayers().FindLayerOpenTo(top, *id, place->Chunk, place->Cell, pos.Z);
-            open.has_value())
-        {
-            const WaterLayer layer = GetLayer(*open);
-            columns[i] = water::ColumnWater{ layer.Floor, layer.Depth, layer.Velocity };
-        }
-        else
-        {
-            // A wall, which counts as a dry column like a cliff next to open water.
-            // Left out instead, the depth would jump at the entrance of a tunnel, where the wall is a cliff for the open column
-            columns[i] =
-                water::ColumnWater{ GetLayer(GetLower().GetLayers().FindLayer(place->Chunk, place->Cell, pos.Z)).Floor, 0.0f, WaterVelocity{} };
+            columns[i] = FindColumnWaterOpenTo(*id, *column, pos.Z);
         }
     }
     return water::BlendColumns(columns, static_cast<float>(x.Fraction), static_cast<float>(y.Fraction));
+}
+
+std::optional<water::ColumnWater> Water::FindColumnWaterOpenTo(const water::LayerId& from, const core::ColumnCoord& column, double height) const
+{
+    const water::WaterGrids& top = GetTopGrids();
+    const std::optional<core::CellPlace> place = top.Depths.FindCellPlace(column);
+    if (!place.has_value())
+    {
+        return std::nullopt;
+    }
+    const water::LowerLayers& layers = GetLower().GetLayers();
+
+    // Only the water that is open to the layer, so the water on a bridge does not mix with the water under it
+    if (const std::optional<water::LayerId> open = layers.FindLayerOpenTo(top, from, place->Chunk, place->Cell, height); open.has_value())
+    {
+        const WaterLayer layer = GetLayer(*open);
+        return water::ColumnWater{ layer.Floor, layer.Depth, layer.Velocity };
+    }
+
+    // A wall, which counts as a dry column like a cliff next to open water.
+    // Left out instead, the depth would jump at the entrance of a tunnel, where the wall is a cliff for the open column
+    const water::LayerId wall = layers.FindLayer(place->Chunk, place->Cell, height);
+    return water::ColumnWater{ GetLayer(wall).Floor, 0.0f, WaterVelocity{} };
 }
 
 bool Water::IsUnderwater(const core::WorldPos& pos) const
