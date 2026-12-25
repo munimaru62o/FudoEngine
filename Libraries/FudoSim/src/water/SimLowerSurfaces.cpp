@@ -583,6 +583,7 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const Surfac
         }
     }
 }
+
 /**
  * The heights nearer to own than to anything else in the column. Without an end where nothing else is over or under it.
  * None for a level in a wall that is in a layer, and if another surface before this one has the same heights,
@@ -621,7 +622,8 @@ SurfaceHeights GetNearestHeights(const SurfaceHeights& own, std::span<const Surf
 }
 
 /**
- * Divides the ground in each column between the surfaces: a place belongs to the nearest layer or level in a wall (see LowerSurfaceColumn::OwnHeights).
+ * Divides the ground in each column between the surfaces: a place belongs to the nearest layer or level in a wall
+ * (see LowerSurfaceColumn::OwnHeights).
  * It needs all surfaces of the area at once, since the walls of one can be next to those of another, e.g. of two tunnels over each other.
  */
 void DivideOwnHeights(

@@ -34,8 +34,8 @@ inline constexpr int32_t MaxWindStepInterval = 1'000'000;
  * @struct WaterAreaDesc
  * @brief Where the water of a world is calculated.
  *
- * The area is a rectangle of water chunks, and all of them are created with the world,
- * so the memory and the time of a step depend on the size of the area and not on how much water there is.
+ * The area is a rectangle of water chunks, and all of them are created with the world, so the memory depends on the size of the area.
+ * A step calculates only the chunks with water and those next to them.
  * Water does not flow out of the area, as if there were a wall around it.
  *
  * @note The default area is intentionally empty, so a WaterAreaDesc whose values were never set fails World::Create.
@@ -108,9 +108,9 @@ struct WorldDesc
     double StepSeconds = 0.0;
 
     /**
-     * The water on the surface, or nullptr for a world without water.
-     * With a terrain too, the terrain is the ground of the water, and Space.CellSize must not be smaller than the terrain's.
-     * The water also flows through the open spaces in the terrain, e.g. under a bridge or in a tunnel.
+     * The water, or nullptr for a world without water.
+     * With a terrain too, the terrain is the ground of the water, which also flows through the open spaces in it (e.g. under a bridge).
+     * Space.CellSize must not be smaller than the terrain's.
      * The same size is best: with larger columns, a ditch or a tunnel narrower than a column may carry no water.
      *
      * @note When the terrain changes, the ground under each whole water chunk that it touches is calculated again.

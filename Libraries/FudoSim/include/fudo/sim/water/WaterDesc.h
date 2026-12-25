@@ -13,8 +13,6 @@ namespace fudo::sim
  * @struct WaterDesc
  * @brief The settings of the water.
  *
- * The values come from external data (UE settings, test code, ...).
- *
  * @note The defaults are intentionally invalid, so a WaterDesc whose values were never set fails Validate().
  */
 struct WaterDesc
@@ -26,7 +24,7 @@ struct WaterDesc
 
     /**
      * The depth of the pipes that join neighboring columns (m). More than 0.
-     * Waves travel at sqrt(gravity * PipeDepth) m/s (gravity is the acceleration of gravity), whatever the real depth of the water is,
+     * Waves travel at sqrt(gravity * PipeDepth) m/s, whatever the real depth of the water is,
      * so use the typical depth of the water in the game. Larger values need a shorter step (see Validate).
      */
     double PipeDepth = 0.0;
@@ -57,7 +55,7 @@ struct WaterDesc
  * or if the values are so large or small that the calculation could overflow.
  *
  * With too long a step the water overshoots the level it moves toward, by more at each step, and never calms down.
- * The limit depends only on the settings and not on the state of the water, so water that passes here stays stable.
+ * The limit depends only on the settings, so the water stays stable whatever state it is in.
  * It is at most about 0.7 * CellSize / sqrt(gravity * PipeDepth) seconds, and shorter with strong damping.
  * With the gravity of the Earth, that is 0.22 s for a CellSize and a PipeDepth of 1 m.
  *

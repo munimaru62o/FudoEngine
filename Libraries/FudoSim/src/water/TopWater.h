@@ -19,7 +19,7 @@ namespace fudo::sim::water
  *
  * Every column has it, and it is always joined to the top layers of the columns next to it,
  * so it is kept in grids, which are faster to calculate than the lists of LowerWater.
- * It is calculated as if there were no other layers. LowerWater corrects it where it is joined to lower ones.
+ * It is calculated as if there were no other layers, and LowerWater corrects it.
  */
 class TopWater
 {

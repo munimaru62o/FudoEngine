@@ -10,8 +10,8 @@
 // - FudoWaterBounds: the area that the texture covers, seen from above (a Vector parameter, cm):
 //   xy is the corner with the smallest X and Y, and zw the size.
 // - FudoWaterFullyWetDepth: the depth (a Scalar parameter, cm) from which a column counts fully as wet near the shore,
-//   for the functions that take a fullyWetDepth. With it, the shore counts a column as wet from the same depth as UFudoWater::FindSurface.
-//   Only this depth is shared: the level near the shore is found differently, so the drawn surface and FindSurface can differ there.
+//   for the functions that take a fullyWetDepth. UFudoWater::FindSurface uses the same depth,
+//   but finds the level near the shore differently, so the drawn surface can differ from it a little there.
 // - FudoWaterOtherHeights: the heights in each column of FudoWaterSurface that another surface draws the water at
 //   (a Texture Object parameter). R is the lowest and G the highest (cm). Only for FudoWaterIsDrawnByOther.
 //
@@ -64,7 +64,7 @@ FFudoWaterColumn FudoWaterSample(Texture2D surface, SamplerState surfaceSampler,
 /**
  * The water at a UV of the surface texture for things on the water, with the level of FudoWaterBlendOnSurface.
  *
- * @param fullyWetDepth The depth (cm) from which a column counts as fully wet. Give it FudoWaterFullyWetDepth.
+ * @param fullyWetDepth FudoWaterFullyWetDepth.
  */
 FFudoWaterColumn FudoWaterSampleOnSurface(Texture2D surface, SamplerState surfaceSampler, float2 uv, float fullyWetDepth)
 {
@@ -85,8 +85,7 @@ FFudoWaterColumn FudoWaterSampleOnSurface(Texture2D surface, SamplerState surfac
  * The level to draw at the column whose center is at uv.
  * Where the column is wet, its own level. Where it is dry, the level of the columns around it, weighted by how wet they are,
  * so the surface stays flat up to the shore and goes into the ground or an object, instead of climbing onto them.
- * In between, the two are blended by how wet the column is.
- * Every weight changes smoothly with the depths, so the level does not jump when a column becomes wet or dry.
+ * The two are blended by how wet the column is, so the level does not jump when it becomes wet or dry.
  *
  * @param texel The size of a column in UV (1 / the size of the texture).
  * @param visibility How much the column is drawn: how wet the wettest of it and the columns around it is.
@@ -113,8 +112,8 @@ float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, fl
             visibility = max(visibility, weight);
         }
     }
-    // While the columns around are barely wet, their level is blended with the column's own,
-    // so it does not jump to the column's own level when the last of them dries
+    // While the wetnesses of the columns around add up to less than 1, their level is blended with the column's own,
+    // so it does not jump when the last of them dries
     const float ownWeight = 1.0 - saturate(totalWeight);
     const float levelAround = (weightedLevels + ownWeight * column.r) / (totalWeight + ownWeight);
     return lerp(levelAround, column.r, wetness);
@@ -127,8 +126,7 @@ float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, fl
  * The level is from FudoWaterGetLevelToDraw, and the slope from the levels to draw at the columns on both sides.
  *
  * @param location The vertex, seen from above (cm), without the offset this gives it.
- * @param fullyWetDepth The depth (cm) from which a column counts as fully wet. Shallower columns count as partly wet.
- *                      Give it FudoWaterFullyWetDepth, the same depth as UFudoWater::FindSurface uses.
+ * @param fullyWetDepth FudoWaterFullyWetDepth.
  */
 FFudoWaterVertex FudoWaterGetVertex(Texture2D surface, SamplerState surfaceSampler, float2 location, float4 bounds, float fullyWetDepth)
 {

@@ -26,8 +26,7 @@ inline constexpr int32_t LowerSurfaceBorder = 4;
 
 /**
  * How many columns of the open water in front of an entrance the lower surface draws, instead of the surface of the top layer.
- * The two meet there and not at the entrance itself: each has the same values on both sides of the place where they meet,
- * while under a bridge the top layer is the dry deck, so its surface would fade out toward the entrance.
+ * The two meet there, where both have the same values. At the entrance itself, the surface of the top layer would fade out toward the dry deck.
  *
  * 3 is the least that keeps the deck out of the surface of the top layer:
  * a triangle over the place where they meet has a vertex in the first of these columns, and FudoWater.ush reads 2 columns further from there.
@@ -66,11 +65,11 @@ struct LowerSurfaceColumn
 
     /**
      * The heights of the places in the column that get their water from this surface, e.g. particles that float on it.
-     * They are those of the layer, and go on halfway into the ground to the layers over and under it,
+     * They go on from the layer halfway into the ground to the layers over and under it,
      * so a place a little above the ceiling or below the floor still belongs to it.
-     * In a wall, they are those around the level, halfway to the layers over and under it, and to the levels of other surfaces in the same wall.
-     * No place in the ground or in a layer belongs to two surfaces, except right at the height where they are divided.
-     * There are none where the surface only has the values for the columns next to it, and another surface or the top layer has the places.
+     * In a wall, they go on from the level instead, also only halfway to the levels of other surfaces in the wall.
+     * No place belongs to two surfaces, except right at the height where they are divided.
+     * There are none where the column is only here for the ones next to it, and another surface or the top layer has the places.
      */
     SurfaceHeights OwnHeights;
 };

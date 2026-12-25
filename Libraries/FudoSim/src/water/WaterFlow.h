@@ -15,7 +15,7 @@
 namespace fudo::sim::water
 {
 // The calculations of the virtual pipe method for one column or one side between two columns.
-// They only use their arguments. Water applies them to every column.
+// They only use their arguments. TopWater and LowerWater apply them to their columns and pipes.
 // gravity is the acceleration of gravity (m/s^2), as Water::Create was given it.
 
 // --- The settings of a step ---
@@ -106,7 +106,7 @@ struct FlowSettings
  * The wave that grows first is the shortest one, where every column is the opposite of its neighbors (like a chessboard).
  * One step changes its height x to x' = (1 + kept - s) * x - kept * xBefore, with s = 8 * courant^2.
  * The factor 8 is the 4 neighbors times 2, since a neighbor is as far below the average as the column is above it.
- * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4. StabilityMargin is applied to that.
+ * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4.
  * Friction is left out: it only weakens the flows, so it does not make waves grow.
  */
 [[nodiscard]] inline bool IsFlowStable(const WaterDesc& desc, double gravity)
@@ -148,7 +148,7 @@ struct FlowSettings
  * The drive of the pipe has the factor PipeDepth too, so the flow at which both are equal does not depend on it.
  * The friction is calculated from the flow after the step, which gives a quadratic equation:
  * after + friction / passedDepth^3 * after * |after| = flow.
- * So however shallow the water is, the friction only stops it, and the flow it settles at does not depend on the length of the step.
+ * So the flow it settles at does not depend on the length of the step.
  *
  * @param passedDepth See GetPassedDepth.
  * @param friction FlowSettings::Friction, divided by the part of a whole pipe that the flow has.
@@ -176,7 +176,7 @@ struct FlowSettings
 // --- One column, with the flows on its four sides ---
 /**
  * @struct ColumnFlows
- * @brief The flows on the four sides of a column (m^3/s). Positive along +X or +Y, as Water keeps them.
+ * @brief The flows on the four sides of a column (m^3/s). Positive along +X or +Y, as in WaterGrids.
  */
 struct ColumnFlows
 {
@@ -236,8 +236,7 @@ struct ColumnFlows
 
 /**
  * The velocity of the water in a column (m/s): the average of the flows on its two sides along each axis,
- * divided by the area of the water they pass through (the depth times the width of the column).
- * 0 if the column is shallower than MinVelocityDepth.
+ * divided by the area of the water they pass through. 0 if the column is shallower than MinVelocityDepth.
  */
 [[nodiscard]] inline WaterVelocity GetVelocity(const ColumnFlows& flows, float depth, float cellSize)
 {

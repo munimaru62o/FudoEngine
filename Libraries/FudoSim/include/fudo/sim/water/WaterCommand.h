@@ -24,10 +24,7 @@ inline constexpr float MaxAddedDepth = 1.0e6f;
  */
 struct AddWaterCommand
 {
-    /**
-     * Its height is only used in a column with several layers of water (e.g. on and under a bridge).
-     * The water is added to the lowest layer whose ceiling is above it.
-     */
+    /** Its height chooses the layer that the water is added to (see Water::FindLayer). */
     core::WorldPos Position;
     /** The amount of water (m^3). More than 0. */
     float Volume = 0.0f;
@@ -38,8 +35,7 @@ struct AddWaterCommand
  * @brief Places a source that adds water at every step until it is removed, e.g. a spring at the head of a river.
  *
  * The water is spread evenly over the columns whose centers are inside the box, seen from above.
- * The heights are only used in a column with several layers of water (e.g. on and under a bridge):
- * the water goes to the lowest layer whose ceiling is above the middle of the box, chosen again at every step.
+ * The height of the middle of the box chooses the layer in each column (see Water::FindLayer), again at every step.
  * A source with the Id of one already placed replaces it.
  */
 struct SetWaterSourceCommand
@@ -68,9 +64,8 @@ struct RemoveWaterSourceCommand
  * @brief Places a drain that removes all the water on its columns at every step until it is removed, e.g. at the foot of a river.
  *
  * Its columns are the ones whose centers are inside the box, seen from above.
- * The heights are only used in a column with several layers of water (e.g. on and under a bridge):
- * it drains every layer from the lowest one whose ceiling is above the bottom of the box up to the one that the top of the box chooses the same way.
- * They are chosen again at every step.
+ * It drains every layer from the one that the bottom of the box chooses (see Water::FindLayer) up to the one that the top chooses,
+ * again at every step.
  * A drain with the Id of one already placed replaces it.
  */
 struct SetWaterDrainCommand

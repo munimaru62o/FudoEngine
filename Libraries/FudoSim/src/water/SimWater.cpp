@@ -218,7 +218,7 @@ void Water::Step()
     ApplyCommands();
     ApplySourcesAndDrains();
 
-    // LowerWater does each part after TopWater, and corrects the top layer where it is joined to lower ones
+    // LowerWater does each part after TopWater, since it corrects the top layer
     water::WaterGrids& grids = Top->GetGrids();
     const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     {

@@ -20,7 +20,7 @@
  *
  * A game can derive from it, e.g. to add the first water itself.
  *
- * Every column of the area is calculated at each step, so make it only as large as needed.
+ * Every column of the area takes up memory, and those with water around are calculated at each step, so make it only as large as needed.
  *
  * @note A level with more than one, or with one that cannot be used (e.g. too large, or with the water settings not valid),
  *       logs an error and has no water. The rest of the Fudo world (e.g. the terrain) still works.

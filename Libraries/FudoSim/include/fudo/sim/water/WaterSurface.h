@@ -10,8 +10,7 @@ namespace fudo::sim
 /**
  * A column this deep or deeper counts fully as wet near the shore (m).
  * Shallower columns count less, down to not at all when dry, so the shore does not jump when a column becomes wet or dry.
- * Used for the level of Water::FindSurface, and meant for drawing the shore too (e.g. given to materials),
- * so both count a column as wet from the same depth. How they find the level near the shore can still differ.
+ * Water::FindSurface uses it. It is meant for drawing the shore too (e.g. in materials), so both count a column as wet from the same depth.
  */
 inline constexpr float FullyWetDepth = 0.005f;
 
@@ -22,8 +21,7 @@ inline constexpr float FullyWetDepth = 0.005f;
 struct WaterSurface
 {
     /**
-     * The height of the water surface (m). Over dry ground near wet columns, the level of those columns.
-     * Toward the center of a dry column, it goes to the height of its ground (see Water::FindSurface).
+     * The height of the water surface (m). For the level over dry ground, see Water::FindSurface.
      * Above the ceiling where the water is under pressure (see WaterLayer::Depth).
      */
     float Level = 0.0f;

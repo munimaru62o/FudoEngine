@@ -29,8 +29,7 @@ class UMaterialInstanceDynamic;
  * The ground hides them, so the surface of each is also outlined in the same color, with lines drawn over everything.
  * Water under pressure is colored by its whole depth, which is more than the height of its box (see fudo::sim::WaterLayer::Depth).
  *
- * Water thinner than MinVisibleDepth is not drawn.
- * The water changes at every step while it moves, so Update draws every box again.
+ * Water thinner than MinVisibleDepth is not drawn. Update draws every box again.
  * The boxes are opaque, with the same engine material as the terrain view.
  */
 UCLASS(NotPlaceable, Transient)

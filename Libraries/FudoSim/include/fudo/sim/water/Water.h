@@ -40,13 +40,12 @@ struct WaterGrids;
  * @class Water
  * @brief The water on the ground and in the spaces under it (e.g. under bridges, in tunnels): how deep it is in each column, and how it flows.
  *
- * It uses the virtual pipe method. Neighboring columns are joined by a pipe,
- * the difference of their water levels speeds up the flow in the pipe, and the flow is kept for the next step,
- * so the water has momentum.
+ * It uses the virtual pipe method: neighboring columns are joined by a pipe, and the difference of their water levels speeds up the flow in it.
+ * The flow is kept for the next step, so the water has momentum.
  *
  * - Water exists only in the chunks made with CreateChunk. Nothing flows out of them, as if there were a wall around them.
- * - Each column has a ground height with water on it (the top layer),
- *   and a layer of water for each space under it that it is given (e.g. under a bridge, in a tunnel). There is no water in the air (waterfalls).
+ * - Each column has a layer of water on its ground height (the top layer), and one in each space under it that it is given.
+ *   There is no water in the air (waterfalls).
  * - Water flows between the layers of neighboring columns that are open to each other at some height.
  *   A layer can be under pressure, so water rises on the other side of a tunnel that goes down and up again.
  * - The water does not know the terrain. Whoever owns both gives it the ground heights.
@@ -200,12 +199,12 @@ class Water
 
     /**
      * The water at a position in its layer (see FindLayer), blended from the columns around it,
-     * so it changes smoothly as the position moves from column to column (e.g. for things that float on the water).
-     * Near the shore, the level is the level of the wet columns most of the way to the center of a dry column next to them,
-     * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
-     * Only the water in layers that are open to the layer of the position is blended,
-     * so it goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
-     * A column without such a layer (e.g. the wall of a tunnel) counts as dry.
+     * so it changes smoothly as the position moves (e.g. for things that float on the water).
+     * - Near the shore, the level is that of the wet columns most of the way to the center of a dry column (e.g. a cliff next to the water).
+     *   At its center, it is the height of its ground.
+     * - Only layers that are open to the layer of the position are blended, so the water under a bridge does not mix with the water on it.
+     *   A column without such a layer (e.g. the wall of a tunnel) counts as dry.
+     *
      * std::nullopt outside the chunks of the water, for any position (including NaN).
      *
      * @note It can still jump between two columns if a third one has water that is open to only one of them
@@ -254,8 +253,7 @@ class Water
 
     /**
      * Calls fn for the water in every layer under the top one in the i-th chunk, also dry ones, e.g. to draw the water under bridges.
-     * In the order of LocalToIndex, and from the highest to the lowest in a column.
-     * It does not visit the columns without lower layers, so it costs almost nothing in a chunk that has none.
+     * In the order of LocalToIndex, and from the highest to the lowest in a column. It costs almost nothing in a chunk without lower layers.
      */
     FUDO_SIM_API void ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const;
 
@@ -263,13 +261,13 @@ class Water
      * Calls fn for each surface of the water under the top layer in the i-th chunk, to draw it, e.g. under bridges and in caves.
      * A surface is made of the layers that water can pass between, one for each column.
      * Where a passage goes over itself, or passages are not joined in the chunk or near it, there are several.
-     * Next to an entrance, it also has the first LowerSurfaceOpenColumns columns of the open water,
-     * so that is the case for a chunk next to one with lower layers too.
+     * In front of an entrance, it also has the first LowerSurfaceOpenColumns columns of the open water,
+     * so a chunk without lower layers next to one with them can have surfaces too.
      * A surface with no water in or right next to it is left out. A chunk far from lower layers costs almost nothing.
      *
      * fn gets the columns of the chunk and LowerSurfaceBorder columns around it, along X first, then Y:
-     * GetLowerSurfaceSize(GetSpace()) on each side. The border has the values of the water that the surface goes on in,
-     * also where that is the top layer, so the surfaces of the chunks next to each other meet at the same levels.
+     * GetLowerSurfaceSize(GetSpace()) on each side. The border has the water that the surface goes on in, also where that is the top layer,
+     * so the surfaces of neighboring chunks meet at the same levels.
      *
      * @warning The columns are valid only during the call.
      */
@@ -293,7 +291,7 @@ class Water
 
     /**
      * The value of GetRevision when something in the i-th chunk last changed: its ground, or the depth or the velocity in any of its layers.
-     * So a reader keeps the value of GetRevision from when it last read the water, and reads only the chunks with a higher one, e.g. to draw it.
+     * So a reader (e.g. what draws the water) keeps the GetRevision of its last read, and reads only the chunks with a higher one.
      *
      * @note It also goes up where the water only could have changed: in and next to every chunk with water, even if the water is still.
      */
@@ -336,16 +334,12 @@ class Water
   private:
     WaterDesc Desc;
 
-    /** Set by SetProfiler. */
     core::Profiler Profiler;
 
-    /** The acceleration of gravity (m/s^2) given to Create. */
+    /** m/s^2. */
     double Gravity = 0.0;
 
-    /** See GetGroundRevision. */
     uint64_t GroundRevision = 0;
-
-    /** See GetRevision. */
     uint64_t Revision = 0;
 
     /** See GetChunkRevision. One for each chunk. */
@@ -353,10 +347,10 @@ class Water
 
     core::CommandQueue<WaterCommand> Commands;
 
-    /** By their Ids. Ordered, so they are applied in the same order whatever order they were placed in. */
+    /** Ordered, so they are applied in the same order whatever order they were placed in. */
     std::map<uint32_t, PlacedSource> SourcesById;
 
-    /** By their Ids, ordered as well. */
+    /** Ordered for the same reason. */
     std::map<uint32_t, PlacedDrain> DrainsById;
 
     // Pointers, so that how the layers are kept stays out of this header. Never null, except in a moved-from object.
