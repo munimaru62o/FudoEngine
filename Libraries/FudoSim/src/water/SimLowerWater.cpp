@@ -196,8 +196,8 @@ void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
     const auto isWet = [&](int32_t chunk) {
         const ChunkLayers& layers = Layers.GetChunk(chunk);
         const std::span<const float> topDepths = grids.Depths.GetChunkData(chunk);
-        return std::ranges::any_of(layers.Depths, IsWet)
-            || std::ranges::any_of(layers.JoinedColumns, [&](int32_t column) { return IsWet(topDepths[static_cast<std::size_t>(column)]); });
+        const auto isTopWet = [&](int32_t column) { return IsWet(topDepths[static_cast<std::size_t>(column)]); };
+        return std::ranges::any_of(layers.Depths, IsWet) || std::ranges::any_of(layers.JoinedColumns, isTopWet);
     };
 
     UpdateActivities(Layers.GetActivities(), isWet, [this](int32_t chunk) { return Layers.GetChunk(chunk).Neighbors; });
