@@ -338,7 +338,7 @@ void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) co
     const std::span<const float> depths = top.Depths.GetChunkData(index);
     const float cellSize = static_cast<float>(Desc.Space.CellSize);
     // Where the top layer is joined to lower ones, the water also flows through those pipes
-    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopFlows(index);
+    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(index);
     core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
         const water::ColumnFlows topFlows = GetColumnFlows(flowsX, flowsY, local);
         const water::ColumnFlows flows = lowerFlows.empty() ? topFlows : water::AddFlows(topFlows, lowerFlows[column]);
@@ -352,7 +352,7 @@ WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
     const water::ColumnFlows topFlows = GetColumnFlows(top, column);
     const core::CellPlace place = top.Depths.GetCellPlace(column);
     const std::size_t index = static_cast<std::size_t>(place.Cell);
-    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopFlows(place.Chunk);
+    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(place.Chunk);
     const water::ColumnFlows flows = lowerFlows.empty() ? topFlows : water::AddFlows(topFlows, lowerFlows[index]);
     return water::GetVelocity(flows, top.Depths.GetChunkData(place.Chunk)[index], static_cast<float>(Desc.Space.CellSize));
 }

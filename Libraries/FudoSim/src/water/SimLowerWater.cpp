@@ -24,7 +24,7 @@ namespace fudo::sim::water
 namespace
 {
 /** The water in the layer with this index in chunk.Layers. */
-WaterLayer GetWaterLayer(const ChunkLayers& chunk, std::size_t index, float cellSize)
+WaterLayer MakeWaterLayer(const ChunkLayers& chunk, std::size_t index, float cellSize)
 {
     const LowerWaterLayer& space = chunk.Layers[index];
     WaterLayer layer{ space.Floor, space.Ceiling, chunk.Depths[index], WaterVelocity{} };
@@ -56,9 +56,8 @@ void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
             {
                 // The grids were updated as if it were a whole pipe
                 const float excess = GetPipeLevelDifference(grids, pipe) * (1.0f - pipe.Weight) * settings.FlowPerLevel;
-                float& flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column);
-                flow -= excess;
-                pipe.Flow = flow;
+                pipe.Flow = GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) - excess;
+                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
             }
         }
         if (!Layers.GetActivity(i).HasFlows)
@@ -85,7 +84,7 @@ void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
             for (const Pipe& pipe : Layers.GetChunk(i).SharedTopPipes)
             {
                 // The friction in the grids was for a whole pipe, so it is calculated again from the flow before it
-                GetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column) = applyTo(pipe);
+                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, applyTo(pipe));
             }
         }
         if (!Layers.GetActivity(i).HasFlows)
@@ -124,7 +123,7 @@ void LowerWater::UpdateOutflowScales(WaterGrids& grids, const FlowSettings& sett
         {
             const std::size_t index = static_cast<std::size_t>(column);
             const ColumnFlows gridFlows = GetColumnFlows(flowsX, flowsY, core::IndexToLocal(grids.Depths.GetSpace(), column));
-            scales[index] = GetOutflowScale(depths[index], GetOutflow(gridFlows) + GetOutflow(layers.TopFlows[index]), settings);
+            scales[index] = GetOutflowScale(depths[index], GetOutflow(gridFlows) + GetOutflow(layers.TopToLowerFlows[index]), settings);
         }
     }
 }
@@ -163,14 +162,14 @@ void LowerWater::MoveWater(WaterGrids& grids, const FlowSettings& settings)
         for (const int32_t column : layers.JoinedColumns)
         {
             const std::size_t index = static_cast<std::size_t>(column);
-            depths[index] = MoveDepth(depths[index], layers.TopFlows[index], settings);
+            depths[index] = MoveDepth(depths[index], layers.TopToLowerFlows[index], settings);
         }
     }
 }
 
 WaterLayer LowerWater::GetLayer(const LayerId& id, float cellSize) const
 {
-    return GetWaterLayer(Layers.GetChunk(id.Chunk), static_cast<std::size_t>(id.Layer), cellSize);
+    return MakeWaterLayer(Layers.GetChunk(id.Chunk), static_cast<std::size_t>(id.Layer), cellSize);
 }
 
 void LowerWater::ForEachLayer(int32_t chunk, int32_t column, float cellSize, core::FunctionRef<void(const WaterLayer&)> fn) const
@@ -179,7 +178,7 @@ void LowerWater::ForEachLayer(int32_t chunk, int32_t column, float cellSize, cor
     const LayerRange range = GetLayerRange(layers, column);
     for (int32_t i = range.First; i < range.End; ++i)
     {
-        fn(GetWaterLayer(layers, static_cast<std::size_t>(i), cellSize));
+        fn(MakeWaterLayer(layers, static_cast<std::size_t>(i), cellSize));
     }
 }
 
@@ -188,7 +187,7 @@ void LowerWater::ForEachLayerInChunk(int32_t chunk, float cellSize, core::Functi
     const ChunkLayers& layers = Layers.GetChunk(chunk);
     for (std::size_t i = 0; i < layers.Layers.size(); ++i)
     {
-        fn(layers.Layers[i].ColumnIndex, GetWaterLayer(layers, i, cellSize));
+        fn(layers.Layers[i].ColumnIndex, MakeWaterLayer(layers, i, cellSize));
     }
 }
 
@@ -214,7 +213,7 @@ void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
         if (activity.HadFlowsAround && !activity.HasFlowsAround)
         {
             std::ranges::fill(layers.Flows, ColumnFlows{});
-            std::ranges::fill(layers.TopFlows, ColumnFlows{});
+            std::ranges::fill(layers.TopToLowerFlows, ColumnFlows{});
         }
     }
 }

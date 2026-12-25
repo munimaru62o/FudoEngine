@@ -54,7 +54,7 @@ class LowerWater
     [[nodiscard]] WaterLayer GetLayer(const LayerId& id, float cellSize) const;
 
     /** The flows between the top layer of each column of a chunk and lower layers. Empty if there are none in the chunk. */
-    [[nodiscard]] std::span<const ColumnFlows> GetTopFlows(int32_t chunk) const { return Layers.GetChunk(chunk).TopFlows; }
+    [[nodiscard]] std::span<const ColumnFlows> GetTopToLowerFlows(int32_t chunk) const { return Layers.GetChunk(chunk).TopToLowerFlows; }
 
     /** Calls fn for the lower layers of a column, from the highest to the lowest. */
     void ForEachLayer(int32_t chunk, int32_t column, float cellSize, core::FunctionRef<void(const WaterLayer&)> fn) const;
