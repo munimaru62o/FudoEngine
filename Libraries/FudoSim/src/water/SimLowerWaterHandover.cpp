@@ -194,9 +194,9 @@ void RemakePipes(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, std
     return isRemoved;
 }
 
-[[nodiscard]] std::vector<RemovedGroup> FindRemovedGroups(const LowerLayers& lowerLayers, int32_t chunk, const std::vector<bool>& isRemoved)
+/** For each lower layer of a chunk that is removed, the layers it is joined to. Empty for the others. */
+[[nodiscard]] std::vector<std::vector<LayerId>> FindJoinedLayers(const LowerLayers& lowerLayers, int32_t chunk, const std::vector<bool>& isRemoved)
 {
-    // The layers that each removed one is joined to
     std::vector<std::vector<LayerId>> joinedTo(isRemoved.size());
     lowerLayers.ForEachPipeEnd(chunk, [&](const Pipe& pipe, const LayerId& id, bool isStart) {
         if (id.Layer != TopLayer && isRemoved[static_cast<std::size_t>(id.Layer)])
@@ -204,38 +204,63 @@ void RemakePipes(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, std
             joinedTo[static_cast<std::size_t>(id.Layer)].push_back(isStart ? pipe.To : pipe.From);
         }
     });
+    return joinedTo;
+}
 
-    std::vector<RemovedGroup> groups;
-    std::vector<bool> isInGroup(isRemoved.size(), false);
-    for (std::size_t first = 0; first < isRemoved.size(); ++first)
+/** Sorts the layers, and keeps each only once. */
+void RemoveRepeated(std::vector<LayerId>& layers)
+{
+    std::ranges::sort(layers);
+    const auto repeated = std::ranges::unique(layers);
+    layers.erase(repeated.begin(), repeated.end());
+}
+
+/**
+ * The group of removed layers that a removed layer belongs to.
+ *
+ * @param joinedTo  See FindJoinedLayers.
+ * @param isInGroup For each lower layer, whether it is in a group. The members of this group are set to true.
+ */
+[[nodiscard]] RemovedGroup MakeRemovedGroup(int32_t chunk, int32_t firstMember, std::span<const std::vector<LayerId>> joinedTo,
+    const std::vector<bool>& isRemoved, std::vector<bool>& isInGroup)
+{
+    RemovedGroup group;
+    group.Members.push_back(firstMember);
+    isInGroup[static_cast<std::size_t>(firstMember)] = true;
+    // The group grows while it is visited
+    for (std::size_t i = 0; i < group.Members.size(); ++i)
     {
-        if (!isRemoved[first] || isInGroup[first])
+        for (const LayerId& other : joinedTo[static_cast<std::size_t>(group.Members[i])])
         {
-            continue;
-        }
-        isInGroup[first] = true;
-        RemovedGroup& group = groups.emplace_back();
-        group.Members.push_back(static_cast<int32_t>(first));
-        // The group grows while it is visited
-        for (std::size_t i = 0; i < group.Members.size(); ++i)
-        {
-            for (const LayerId& other : joinedTo[static_cast<std::size_t>(group.Members[i])])
+            const std::size_t index = static_cast<std::size_t>(other.Layer);
+            const bool stays = other.Chunk != chunk || other.Layer == TopLayer || !isRemoved[index];
+            if (stays)
             {
-                const std::size_t index = static_cast<std::size_t>(other.Layer);
-                if (other.Chunk != chunk || other.Layer == TopLayer || !isRemoved[index])
-                {
-                    group.Receivers.push_back(other);
-                }
-                else if (!isInGroup[index])
-                {
-                    isInGroup[index] = true;
-                    group.Members.push_back(other.Layer);
-                }
+                group.Receivers.push_back(other);
+            }
+            else if (!isInGroup[index])
+            {
+                group.Members.push_back(other.Layer);
+                isInGroup[index] = true;
             }
         }
-        std::ranges::sort(group.Receivers);
-        const auto repeated = std::ranges::unique(group.Receivers);
-        group.Receivers.erase(repeated.begin(), repeated.end());
+    }
+    RemoveRepeated(group.Receivers);
+    return group;
+}
+
+/** Divides the lower layers of a chunk that are removed into groups. Each is in exactly one. */
+[[nodiscard]] std::vector<RemovedGroup> FindRemovedGroups(const LowerLayers& lowerLayers, int32_t chunk, const std::vector<bool>& isRemoved)
+{
+    const std::vector<std::vector<LayerId>> joinedTo = FindJoinedLayers(lowerLayers, chunk, isRemoved);
+    std::vector<RemovedGroup> groups;
+    std::vector<bool> isInGroup(isRemoved.size(), false);
+    for (std::size_t layer = 0; layer < isRemoved.size(); ++layer)
+    {
+        if (isRemoved[layer] && !isInGroup[layer])
+        {
+            groups.push_back(MakeRemovedGroup(chunk, static_cast<int32_t>(layer), joinedTo, isRemoved, isInGroup));
+        }
     }
     return groups;
 }
@@ -281,6 +306,58 @@ void PushOutWater(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, co
     }
 }
 
+/** The depth of a layer of a chunk: from the grids for TopLayer. */
+[[nodiscard]] float GetLayerDepth(const ChunkLayers& layers, std::span<const float> topDepths, int32_t column, int32_t layer)
+{
+    if (layer != TopLayer)
+    {
+        return layers.Depths[static_cast<std::size_t>(layer)];
+    }
+    return topDepths[static_cast<std::size_t>(column)];
+}
+
+void AddLayerDepth(ChunkLayers& layers, std::span<float> topDepths, int32_t column, int32_t layer, float depth)
+{
+    if (layer != TopLayer)
+    {
+        layers.Depths[static_cast<std::size_t>(layer)] += depth;
+        return;
+    }
+    topDepths[static_cast<std::size_t>(column)] += depth;
+}
+
+/**
+ * Pours the water of an old layer into the new layers of its column that are open at some height where it was.
+ * Each is filled up to its ceiling before the water goes to the one above. The highest takes all that is left.
+ *
+ * @param oldSpace The heights that the old layer was open at.
+ */
+void PourWater(const HeightRange& oldSpace, float depth, ChunkLayers& newLayers, std::span<const float> newGroundHeights, std::span<float> topDepths,
+    int32_t column)
+{
+    // The highest one found so far. It is filled up only when there is another above it.
+    std::optional<int32_t> receiver;
+    ForEachLayerUpward(GetLayerRange(newLayers, column), [&](int32_t layer) {
+        if (!HasOverlap(oldSpace, GetSpace(newLayers, newGroundHeights, column, layer)))
+        {
+            return;
+        }
+        if (receiver.has_value())
+        {
+            const HeightRange space = GetSpace(newLayers, newGroundHeights, column, *receiver);
+            const float room = space.Ceiling - space.Floor - GetLayerDepth(newLayers, topDepths, column, *receiver);
+            const float poured = std::clamp(room, 0.0f, depth);
+            AddLayerDepth(newLayers, topDepths, column, *receiver, poured);
+            depth -= poured;
+        }
+        receiver = layer;
+    });
+    if (receiver.has_value())
+    {
+        AddLayerDepth(newLayers, topDepths, column, *receiver, depth);
+    }
+}
+
 /** Moves the water of a chunk into newLayers, and into the grids for the top layer. PushOutWater has to be called before. */
 void HandOverWater(WaterGrids& grids, const ChunkLayers& oldLayers, int32_t chunk, ChunkLayers& newLayers, std::span<const float> newGroundHeights)
 {
@@ -295,35 +372,12 @@ void HandOverWater(WaterGrids& grids, const ChunkLayers& oldLayers, int32_t chun
             continue;
         }
 
+        // The grids are filled with the new depths, so the old one is taken out first
         const float oldTopDepth = std::exchange(topDepths[static_cast<std::size_t>(column)], 0.0f);
-        const auto getNewDepth = [&](int32_t layer) -> float& {
-            return layer != TopLayer ? newLayers.Depths[static_cast<std::size_t>(layer)] : topDepths[static_cast<std::size_t>(column)];
-        };
-        ForEachLayerUpward(oldRange, [&](int32_t oldLayer) {
-            const HeightRange oldSpace = GetSpace(oldLayers, oldGroundHeights, column, oldLayer);
-            float depth = oldLayer != TopLayer ? oldLayers.Depths[static_cast<std::size_t>(oldLayer)] : oldTopDepth;
-
-            // Each new layer is filled up to its ceiling before the water goes to the one above. The highest takes all that is left.
-            std::optional<int32_t> receiver;
-            ForEachLayerUpward(newRange, [&](int32_t newLayer) {
-                if (!HasOverlap(oldSpace, GetSpace(newLayers, newGroundHeights, column, newLayer)))
-                {
-                    return;
-                }
-                if (receiver.has_value())
-                {
-                    const HeightRange space = GetSpace(newLayers, newGroundHeights, column, *receiver);
-                    float& newDepth = getNewDepth(*receiver);
-                    const float filled = std::clamp(space.Ceiling - space.Floor - newDepth, 0.0f, depth);
-                    newDepth += filled;
-                    depth -= filled;
-                }
-                receiver = newLayer;
-            });
-            if (receiver.has_value())
-            {
-                getNewDepth(*receiver) += depth;
-            }
+        ForEachLayerUpward(oldRange, [&](int32_t layer) {
+            const HeightRange oldSpace = GetSpace(oldLayers, oldGroundHeights, column, layer);
+            const float depth = layer != TopLayer ? oldLayers.Depths[static_cast<std::size_t>(layer)] : oldTopDepth;
+            PourWater(oldSpace, depth, newLayers, newGroundHeights, topDepths, column);
         });
     }
 }
