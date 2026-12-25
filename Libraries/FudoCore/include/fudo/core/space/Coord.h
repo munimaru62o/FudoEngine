@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <type_traits>
 
 #include "fudo/core/base/Assert.h"
@@ -179,6 +180,18 @@ using ColumnChunkCoord = Vec2<ColumnChunkTag, int32_t>;
 [[nodiscard]] constexpr bool IsInCoordRange(int64_t value)
 {
     return value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max();
+}
+
+/** A column or a chunk of columns from components calculated in int64_t, or std::nullopt if one of them is past int32_t (see IsInCoordRange). */
+template <class CoordType>
+    requires(std::same_as<typename CoordType::ValueType, int32_t> && CoordType::AxisCount == 2)
+[[nodiscard]] constexpr std::optional<CoordType> TryMakeCoord(int64_t x, int64_t y)
+{
+    if (!IsInCoordRange(x) || !IsInCoordRange(y))
+    {
+        return std::nullopt;
+    }
+    return CoordType{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
 }
 
 /**

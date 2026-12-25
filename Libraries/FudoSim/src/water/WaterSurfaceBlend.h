@@ -9,7 +9,8 @@
 #include <optional>
 
 #include "fudo/core/space/GridBlend.h"
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterSurface.h"
+#include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim::water
 {

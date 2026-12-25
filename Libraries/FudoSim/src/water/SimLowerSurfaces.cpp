@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "LowerLayers.h"
+#include "WaterFlow.h"
 #include "WaterGrids.h"
 #include "fudo/core/base/FunctionRef.h"
 #include "fudo/core/space/ColumnSpace.h"
@@ -62,12 +63,12 @@ class SurfaceArea
             // int64_t, since the border can go past the largest coordinate. There is no chunk there
             const int64_t x = static_cast<int64_t>(first.X) - LowerSurfaceBorder + index % Size;
             const int64_t y = static_cast<int64_t>(first.Y) - LowerSurfaceBorder + index / Size;
-            if (!core::IsInCoordRange(x) || !core::IsInCoordRange(y))
+            const std::optional<core::ColumnCoord> column = core::TryMakeCoord<core::ColumnCoord>(x, y);
+            if (!column.has_value())
             {
                 continue;
             }
-            const core::ColumnCoord column{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
-            const core::ColumnChunkCoord coord = core::CellToChunk(space, column);
+            const core::ColumnChunkCoord coord = core::CellToChunk(space, *column);
             if (lastCoord != coord)
             {
                 lastCoord = coord;
@@ -75,7 +76,7 @@ class SurfaceArea
             }
             if (lastChunk.has_value())
             {
-                Tops[static_cast<std::size_t>(index)] = LayerId{ *lastChunk, core::LocalToIndex(space, core::CellToLocal(space, column)), TopLayer };
+                Tops[static_cast<std::size_t>(index)] = LayerId{ *lastChunk, core::LocalToIndex(space, core::CellToLocal(space, *column)), TopLayer };
             }
         }
     }
@@ -159,14 +160,13 @@ bool HasLayersInArea(const WaterGrids& grids, const LowerLayers& layers, int32_t
     {
         for (int32_t x = -reach; x <= reach; ++x)
         {
-            const int64_t chunkX = static_cast<int64_t>(middle.X) + x;
-            const int64_t chunkY = static_cast<int64_t>(middle.Y) + y;
-            if (!core::IsInCoordRange(chunkX) || !core::IsInCoordRange(chunkY))
+            const std::optional<core::ColumnChunkCoord> coord =
+                core::TryMakeCoord<core::ColumnChunkCoord>(int64_t{ middle.X } + x, int64_t{ middle.Y } + y);
+            if (!coord.has_value())
             {
                 continue;
             }
-            const std::optional<int32_t> found =
-                grids.Depths.FindChunkIndex(core::ColumnChunkCoord{ static_cast<int32_t>(chunkX), static_cast<int32_t>(chunkY) });
+            const std::optional<int32_t> found = grids.Depths.FindChunkIndex(*coord);
             if (found.has_value() && !layers.GetChunk(*found).Layers.empty())
             {
                 return true;
@@ -235,7 +235,7 @@ bool HasWater(const WaterGrids& grids, const LowerLayers& layers, const SurfaceA
         }
         bool isWet = false;
         ForEachLayerUpward(GetLayerRange(layers.GetChunk(top->Chunk), top->Column),
-            [&](int32_t layer) { isWet = isWet || layers.GetDepth(grids, LayerId{ top->Chunk, top->Column, layer }) > 0.0f; });
+            [&](int32_t layer) { isWet = isWet || IsWet(layers.GetDepth(grids, LayerId{ top->Chunk, top->Column, layer })); });
         if (isWet)
         {
             return true;
@@ -432,7 +432,7 @@ void SetWater(std::span<SurfaceLayer> surface, std::vector<LowerSurfaceColumn>& 
             continue;
         }
         const WaterLayer water = getLayer(*surface[i].Id);
-        if (surface[i].Id->Layer == TopLayer && water.Depth <= 0.0f)
+        if (surface[i].Id->Layer == TopLayer && !IsWet(water.Depth))
         {
             surface[i].Id.reset();
             continue;
@@ -454,7 +454,7 @@ bool HasWaterToDraw(const SurfaceArea& area, std::span<const SurfaceLayer> surfa
             continue;
         }
         bool isWet = false;
-        area.ForEachAround(index, [&](int32_t around) { isWet = isWet || columns[static_cast<std::size_t>(around)].Depth > 0.0f; });
+        area.ForEachAround(index, [&](int32_t around) { isWet = isWet || IsWet(columns[static_cast<std::size_t>(around)].Depth); });
         if (isWet)
         {
             return true;
@@ -582,6 +582,7 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const Surfac
         }
     }
 }
+
 /**
  * The heights nearer to own than to anything else in the column. Without an end where nothing else is over or under it.
  * None for a level in a wall that is in a layer, and if another surface before this one has the same heights,
@@ -620,7 +621,8 @@ SurfaceHeights GetNearestHeights(const SurfaceHeights& own, std::span<const Surf
 }
 
 /**
- * Divides the ground in each column between the surfaces: a place belongs to the nearest layer or level in a wall (see LowerSurfaceColumn::OwnHeights).
+ * Divides the ground in each column between the surfaces: a place belongs to the nearest layer or level in a wall
+ * (see LowerSurfaceColumn::OwnHeights).
  * It needs all surfaces of the area at once, since the walls of one can be next to those of another, e.g. of two tunnels over each other.
  */
 void DivideOwnHeights(

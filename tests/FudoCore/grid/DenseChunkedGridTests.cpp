@@ -22,9 +22,11 @@
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
+using fudo::core::CellPlace;
 using fudo::core::ChunkCoord;
 using fudo::core::ChunkNeighbors;
 using fudo::core::ColumnChunkCoord;
+using fudo::core::ColumnCoord;
 using fudo::core::ColumnSpace;
 using fudo::core::DenseChunkedGrid;
 using fudo::core::ErrorCode;
@@ -113,6 +115,45 @@ TEST_CASE("A cell's value is in its chunk's array at LocalToIndex", "[core][dens
     const auto index = static_cast<std::size_t>(fudo::core::LocalToIndex(WaterSpace, fudo::core::CellToLocal(WaterSpace, cell)));
     CHECK(data[index] == 7.0f);
     CHECK(grid.TryGet(cell) == &data[index]);
+}
+
+TEST_CASE("FindCellPlace and GetCellPlace give the chunk and the place in it", "[core][dense-chunked-grid]")
+{
+    SECTION("In a grid of cells, also at negative coordinates")
+    {
+        DenseChunkedGrid<float> grid(WaterSpace);
+        grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 0.0f);
+        grid.CreateChunk(ChunkCoord{ -1, 0, 0 }, 0.0f);
+
+        const CellCoord cell{ -1, 2, 3 };
+        grid.Set(cell, 5.0f);
+        const std::optional<CellPlace> place = grid.FindCellPlace(cell);
+
+        REQUIRE(place.has_value());
+        CHECK(place->Chunk == 1);
+        CHECK(grid.GetChunkData(place->Chunk)[static_cast<std::size_t>(place->Cell)] == 5.0f);
+        CHECK(grid.GetCellPlace(cell).Chunk == place->Chunk);
+        CHECK(grid.GetCellPlace(cell).Cell == place->Cell);
+        CHECK_FALSE(grid.FindCellPlace(CellCoord{ 0, -1, 0 }).has_value());
+    }
+
+    SECTION("In a grid of columns")
+    {
+        DenseChunkedGrid<float, ColumnSpace> grid(ColumnSpace{ 1.0, 3 });
+        grid.CreateChunk(ColumnChunkCoord{ 0, 0 }, 0.0f);
+        grid.CreateChunk(ColumnChunkCoord{ 0, -1 }, 0.0f);
+
+        const ColumnCoord column{ 2, -3 };
+        grid.Set(column, 5.0f);
+        const std::optional<CellPlace> place = grid.FindCellPlace(column);
+
+        REQUIRE(place.has_value());
+        CHECK(place->Chunk == 1);
+        CHECK(grid.GetChunkData(place->Chunk)[static_cast<std::size_t>(place->Cell)] == 5.0f);
+        CHECK(grid.GetCellPlace(column).Chunk == place->Chunk);
+        CHECK(grid.GetCellPlace(column).Cell == place->Cell);
+        CHECK_FALSE(grid.FindCellPlace(ColumnCoord{ -1, 0 }).has_value());
+    }
 }
 
 TEST_CASE("TryGet returns nullptr for a cell in a chunk that does not exist", "[core][dense-chunked-grid]")

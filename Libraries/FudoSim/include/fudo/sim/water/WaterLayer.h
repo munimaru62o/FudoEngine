@@ -14,6 +14,13 @@ namespace fudo::sim
 // The top layer is the one on the ground height of the column. It is open to the sky.
 
 /**
+ * The ground heights, and the floors and ceilings of the lower layers, are from -MaxGroundHeight to MaxGroundHeight (m).
+ * Far beyond any real use, and far below the largest float, so nothing overflows in the calculation,
+ * not even in a difference or a product of the values.
+ */
+inline constexpr float MaxGroundHeight = 1.0e6f;
+
+/**
  * @struct LowerWaterLayer
  * @brief The space for a layer of water under the ground height of a column, e.g. under a bridge or in a tunnel.
  */

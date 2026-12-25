@@ -3,14 +3,11 @@
 
 #pragma once
 
-#include <algorithm>
-#include <concepts>
-#include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <optional>
 #include <span>
 
+#include "fudo/core/base/FunctionRef.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/Coord.h"
 
 namespace fudo::sim::water
@@ -48,28 +45,6 @@ struct ChunkActivity
  * @param isWet        Called as isWet(chunk) for each chunk.
  * @param getNeighbors Called as getNeighbors(chunk), for the core::ChunkNeighbors of a chunk. Not called for wet chunks.
  */
-template <class IsWetFn, class GetNeighborsFn>
-    requires std::predicate<IsWetFn&, int32_t> && std::invocable<GetNeighborsFn&, int32_t>
-void UpdateActivities(std::span<ChunkActivity> activities, IsWetFn&& isWet, GetNeighborsFn&& getNeighbors)
-{
-    const int32_t count = static_cast<int32_t>(activities.size());
-    const auto at = [activities](int32_t chunk) -> ChunkActivity& { return activities[static_cast<std::size_t>(chunk)]; };
-    for (int32_t i = 0; i < count; ++i)
-    {
-        ChunkActivity& activity = at(i);
-        activity.HadFlows = activity.HasFlows;
-        activity.HadFlowsAround = activity.HasFlowsAround;
-        activity.IsWet = std::invoke(isWet, i);
-    }
-    const auto isWetAt = [&at](const std::optional<int32_t>& chunk) { return chunk.has_value() && at(*chunk).IsWet; };
-    for (int32_t i = 0; i < count; ++i)
-    {
-        at(i).HasFlows = at(i).IsWet || std::ranges::any_of(std::invoke(getNeighbors, i).Nexts, isWetAt);
-    }
-    const auto hasFlowsAt = [&at](const std::optional<int32_t>& chunk) { return chunk.has_value() && at(*chunk).HasFlows; };
-    for (int32_t i = 0; i < count; ++i)
-    {
-        at(i).HasFlowsAround = at(i).HasFlows || std::ranges::any_of(std::invoke(getNeighbors, i).Befores, hasFlowsAt);
-    }
-}
+void UpdateActivities(std::span<ChunkActivity> activities, core::FunctionRef<bool(int32_t)> isWet,
+    core::FunctionRef<core::ChunkNeighbors<core::ColumnCoord::AxisCount>(int32_t)> getNeighbors);
 } // namespace fudo::sim::water

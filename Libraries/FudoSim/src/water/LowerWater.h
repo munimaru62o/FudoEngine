@@ -19,12 +19,9 @@ namespace fudo::sim::water
  * @class LowerWater
  * @brief The water under the top layer (e.g. under bridges and in tunnels).
  *
- * TopWater calculates the top layer in its grids as if there were no other.
- * After each part of a step there, the function of the same name here does that part for the lower layers,
- * and corrects the top layer where it is joined to them.
- * So where there are no lower layers, nothing is added to the calculation of the top one.
- * Chunks whose lower layers cannot have any flow in a step, since they and all around them are dry, are left out of it.
- * This changes no result, and keeps the many empty spaces of a town with buildings cheap.
+ * After each part of a step in TopWater, the function of the same name here does that part for the lower layers,
+ * and corrects the top layer where it is joined to them. So where there are no lower layers, the top one costs no more.
+ * Chunks whose lower layers cannot have any flow are left out (see ChunkActivity), which keeps the many empty spaces of a town cheap.
  *
  * How the layers are joined is described at LowerLayers.
  * The grids given to each function must be the same ones every time.
@@ -46,11 +43,12 @@ class LowerWater
     void LimitFlows(const WaterGrids& grids);
     void MoveWater(WaterGrids& grids, const FlowSettings& settings);
 
-    /** To find layers. */
     [[nodiscard]] const LowerLayers& GetLayers() const { return Layers; }
 
-    /** The depth of any layer, from here or from the grids. */
-    [[nodiscard]] float& GetDepth(WaterGrids& grids, const LayerId& id) { return Layers.GetDepth(grids, id); }
+    // The depth of any layer, here or in the grids
+
+    void SetDepth(WaterGrids& grids, const LayerId& id, float depth) { Layers.SetDepth(grids, id, depth); }
+    void AddDepth(WaterGrids& grids, const LayerId& id, float depth) { Layers.AddDepth(grids, id, depth); }
 
     /** The water in a lower layer. The id must not be of a top layer. */
     [[nodiscard]] WaterLayer GetLayer(const LayerId& id, float cellSize) const;
@@ -65,10 +63,7 @@ class LowerWater
     void ForEachLayerInChunk(int32_t chunk, float cellSize, core::FunctionRef<void(int32_t, const WaterLayer&)> fn) const;
 
   private:
-    /**
-     * Updates which chunks a step has to calculate (see ChunkActivity), from the water at its start.
-     * The flows are set to 0 where they ended.
-     */
+    /** Updates LowerLayers::GetActivities, and sets the flows to 0 where they ended. */
     void UpdateActiveChunks(const WaterGrids& grids);
 
     /** How much higher the level of the water at the start of a pipe is than at its end (m). */

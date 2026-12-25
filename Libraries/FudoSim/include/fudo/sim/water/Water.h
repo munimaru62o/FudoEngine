@@ -21,7 +21,9 @@
 #include "fudo/sim/Api.h"
 #include "fudo/sim/water/LowerWaterSurface.h"
 #include "fudo/sim/water/WaterCommand.h"
+#include "fudo/sim/water/WaterDesc.h"
 #include "fudo/sim/water/WaterLayer.h"
+#include "fudo/sim/water/WaterSurface.h"
 #include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim
@@ -30,120 +32,21 @@ namespace water
 {
 class LowerWater;
 class TopWater;
+struct ColumnWater;
 struct LayerId;
 struct WaterGrids;
 } // namespace water
 
-// The limits of the input. They are far beyond any real use, and far below the largest float,
-// so nothing overflows in the calculation, not even in a difference or a product of the values.
-
-/** The ground heights are from -MaxGroundHeight to MaxGroundHeight (m). */
-inline constexpr float MaxGroundHeight = 1.0e6f;
-
-/** The most water that one AddWaterCommand, or a source in one step, can add, as a depth on a column (m). */
-inline constexpr float MaxAddedDepth = 1.0e6f;
-
-/**
- * Columns shallower than this have no velocity (m).
- * The flows through a nearly dry column, divided by its tiny depth, would give speeds that mean nothing.
- */
-inline constexpr float MinVelocityDepth = 0.001f;
-
-/**
- * A column this deep or deeper counts fully as wet near the shore (m).
- * Shallower columns count less, down to not at all when dry, so the shore does not jump when a column becomes wet or dry.
- * Used for the level of Water::FindSurface, and meant for drawing the shore too (e.g. given to materials),
- * so both count a column as wet from the same depth. How they find the level near the shore can still differ.
- */
-inline constexpr float FullyWetDepth = 0.005f;
-
-/**
- * @struct WaterSurface
- * @brief The water at a position, from Water::FindSurface.
- */
-struct WaterSurface
-{
-    /**
-     * The height of the water surface (m). Over dry ground near wet columns, the level of those columns.
-     * Toward the center of a dry column, it goes to the height of its ground (see Water::FindSurface).
-     * Above the ceiling where the water is under pressure (see WaterLayer::Depth).
-     */
-    float Level = 0.0f;
-
-    /** m. */
-    float Depth = 0.0f;
-
-    WaterVelocity Velocity;
-};
-
-/**
- * @struct WaterDesc
- * @brief The settings of the surface water.
- *
- * The values come from external data (UE settings, test code, ...).
- *
- * @note The defaults are intentionally invalid, so a WaterDesc whose values were never set fails Validate().
- */
-struct WaterDesc
-{
-    core::ColumnSpace Space;
-
-    /** The time that one Step advances (s). More than 0. */
-    double StepSeconds = 0.0;
-
-    /**
-     * The depth of the pipes that join neighboring columns (m). More than 0.
-     * Waves travel at sqrt(gravity * PipeDepth) m/s (gravity is the acceleration of gravity), whatever the real depth of the water is,
-     * so use the typical depth of the water in the game. Larger values need a shorter step (see Validate).
-     */
-    double PipeDepth = 0.0;
-
-    /**
-     * How fast flows lose their speed (1/s). 0 or more.
-     * A flow that nothing drives falls to exp(-FlowDamping) of its speed in one second.
-     *
-     * @note It slows deep and shallow water alike, so on a slope it limits how much water can flow down
-     *       to gravity * PipeDepth * slope / FlowDamping (m^3/s for each meter of width). More than that piles up.
-     *       With 0 and no BottomFriction, waves never settle.
-     */
-    double FlowDamping = 0.0;
-
-    /**
-     * How strongly the ground slows the water that flows over it (a drag coefficient, without a unit). 0 or more.
-     * It slows shallow water far more than deep water, so a river on a slope gets a depth instead of running thin and fast:
-     * with a flow of q m^3/s for each meter of its width and little FlowDamping,
-     * about (BottomFriction * q^2 / (gravity * slope))^(1/3) m, whatever the PipeDepth is.
-     * About 0.013 is typical for a river, and larger values make it deeper and slower. With 0 there is no friction.
-     */
-    double BottomFriction = 0.0;
-};
-
-/**
- * Fails with ErrorCode::InvalidArgument if a value breaks its rule, if gravity is not more than 0,
- * if StepSeconds is too long for the other values,
- * or if the values are so large or small that the calculation could overflow.
- *
- * With too long a step the water overshoots the level it moves toward, by more at each step, and never calms down.
- * The limit depends only on the settings and not on the state of the water, so water that passes here stays stable.
- * It is at most about 0.7 * CellSize / sqrt(gravity * PipeDepth) seconds, and shorter with strong damping.
- * With the gravity of the Earth, that is 0.22 s for a CellSize and a PipeDepth of 1 m.
- *
- * @param gravity The acceleration of gravity (m/s^2), pulling down along -Z.
- *                Not in WaterDesc, since a world has one gravity for everything that uses it (see world::WorldDesc::Gravity).
- */
-[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WaterDesc& desc, double gravity);
-
 /**
  * @class Water
- * @brief The water on the surface: how deep it is on each column of the ground, and how it flows.
+ * @brief The water on the ground and in the spaces under it (e.g. under bridges, in tunnels): how deep it is in each column, and how it flows.
  *
- * It uses the virtual pipe method. Neighboring columns are joined by a pipe,
- * the difference of their water levels speeds up the flow in the pipe, and the flow is kept for the next step,
- * so the water has momentum.
+ * It uses the virtual pipe method: neighboring columns are joined by a pipe, and the difference of their water levels speeds up the flow in it.
+ * The flow is kept for the next step, so the water has momentum.
  *
  * - Water exists only in the chunks made with CreateChunk. Nothing flows out of them, as if there were a wall around them.
- * - Each column has a ground height with water on it (the top layer),
- *   and a layer of water for each space under it that it is given (e.g. under a bridge, in a tunnel). There is no water in the air (waterfalls).
+ * - Each column has a layer of water on its ground height (the top layer), and one in each space under it that it is given.
+ *   There is no water in the air (waterfalls).
  * - Water flows between the layers of neighboring columns that are open to each other at some height.
  *   A layer can be under pressure, so water rises on the other side of a tunnel that goes down and up again.
  * - The water does not know the terrain. Whoever owns both gives it the ground heights.
@@ -297,12 +200,12 @@ class Water
 
     /**
      * The water at a position in its layer (see FindLayer), blended from the columns around it,
-     * so it changes smoothly as the position moves from column to column (e.g. for things that float on the water).
-     * Near the shore, the level is the level of the wet columns most of the way to the center of a dry column next to them,
-     * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
-     * Only the water in layers that are open to the layer of the position is blended,
-     * so it goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
-     * A column without such a layer (e.g. the wall of a tunnel) counts as dry.
+     * so it changes smoothly as the position moves (e.g. for things that float on the water).
+     * - Near the shore, the level is that of the wet columns most of the way to the center of a dry column (e.g. a cliff next to the water).
+     *   At its center, it is the height of its ground.
+     * - Only layers that are open to the layer of the position are blended, so the water under a bridge does not mix with the water on it.
+     *   A column without such a layer (e.g. the wall of a tunnel) counts as dry.
+     *
      * std::nullopt outside the chunks of the water, for any position (including NaN).
      *
      * @note It can still jump between two columns if a third one has water that is open to only one of them
@@ -329,7 +232,7 @@ class Water
     /**
      * The depths of the i-th chunk (m).
      *
-     * @warning Valid only until the water is changed (CreateChunk, Step) or destroyed.
+     * @warning Valid only until the water is changed (CreateChunk, SetGroundHeights, Step) or destroyed.
      */
     [[nodiscard]] FUDO_SIM_API core::ChunkView<float, core::ColumnSpace> GetDepthView(int32_t index) const;
 
@@ -351,8 +254,7 @@ class Water
 
     /**
      * Calls fn for the water in every layer under the top one in the i-th chunk, also dry ones, e.g. to draw the water under bridges.
-     * In the order of LocalToIndex, and from the highest to the lowest in a column.
-     * It does not visit the columns without lower layers, so it costs almost nothing in a chunk that has none.
+     * In the order of LocalToIndex, and from the highest to the lowest in a column. It costs almost nothing in a chunk without lower layers.
      */
     FUDO_SIM_API void ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const;
 
@@ -360,13 +262,13 @@ class Water
      * Calls fn for each surface of the water under the top layer in the i-th chunk, to draw it, e.g. under bridges and in caves.
      * A surface is made of the layers that water can pass between, one for each column.
      * Where a passage goes over itself, or passages are not joined in the chunk or near it, there are several.
-     * Next to an entrance, it also has the first LowerSurfaceOpenColumns columns of the open water,
-     * so that is the case for a chunk next to one with lower layers too.
+     * In front of an entrance, it also has the first LowerSurfaceOpenColumns columns of the open water,
+     * so a chunk without lower layers next to one with them can have surfaces too.
      * A surface with no water in or right next to it is left out. A chunk far from lower layers costs almost nothing.
      *
      * fn gets the columns of the chunk and LowerSurfaceBorder columns around it, along X first, then Y:
-     * GetLowerSurfaceSize(GetSpace()) on each side. The border has the values of the water that the surface goes on in,
-     * also where that is the top layer, so the surfaces of the chunks next to each other meet at the same levels.
+     * GetLowerSurfaceSize(GetSpace()) on each side. The border has the water that the surface goes on in, also where that is the top layer,
+     * so the surfaces of neighboring chunks meet at the same levels.
      *
      * @warning The columns are valid only during the call.
      */
@@ -390,7 +292,7 @@ class Water
 
     /**
      * The value of GetRevision when something in the i-th chunk last changed: its ground, or the depth or the velocity in any of its layers.
-     * So a reader keeps the value of GetRevision from when it last read the water, and reads only the chunks with a higher one, e.g. to draw it.
+     * So a reader (e.g. what draws the water) keeps the GetRevision of its last read, and reads only the chunks with a higher one.
      *
      * @note It also goes up where the water only could have changed: in and next to every chunk with water, even if the water is still.
      */
@@ -407,14 +309,27 @@ class Water
     /** Finds the columns of the box of a source or a drain. Fails as Enqueue describes. */
     [[nodiscard]] core::Result<core::ColumnBox> FindPlacementColumns(const core::WorldPos& min, const core::WorldPos& max) const;
 
-    /** Fails unless there is one height within MaxGroundHeight for each column of a chunk. */
-    [[nodiscard]] core::ValidationResult ValidateGroundHeights(std::span<const float> groundHeights) const;
+    /** Checks the ground of a chunk. Fails as CreateChunk describes for wrong heights or layers. */
+    [[nodiscard]] core::ValidationResult ValidateGround(std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers) const;
+
+    /**
+     * Updates the revisions of the i-th chunk and the chunks next to it, after its ground was set:
+     * water that is pushed out can go into those next to it, and the flows between them can change.
+     */
+    void MarkChunkAndNeighborsChanged(int32_t index);
 
     /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
     [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
 
     /** The layer that a position belongs to, as FindLayer describes, or std::nullopt outside the chunks. */
     [[nodiscard]] std::optional<water::LayerId> FindLayerId(const core::WorldPos& pos) const;
+
+    /**
+     * The water of a column that is open to a layer at a height, for FindSurface. Dry if there is a wall instead.
+     * std::nullopt if the column is in no chunk.
+     */
+    [[nodiscard]] std::optional<water::ColumnWater> FindColumnWaterOpenTo(
+        const water::LayerId& from, const core::ColumnCoord& column, double height) const;
 
     [[nodiscard]] WaterLayer GetLayer(const water::LayerId& id) const;
 
@@ -433,16 +348,12 @@ class Water
   private:
     WaterDesc Desc;
 
-    /** Set by SetProfiler. */
     core::Profiler Profiler;
 
-    /** The acceleration of gravity (m/s^2) given to Create. */
+    /** m/s^2. */
     double Gravity = 0.0;
 
-    /** See GetGroundRevision. */
     uint64_t GroundRevision = 0;
-
-    /** See GetRevision. */
     uint64_t Revision = 0;
 
     /** See GetChunkRevision. One for each chunk. */
@@ -450,10 +361,10 @@ class Water
 
     core::CommandQueue<WaterCommand> Commands;
 
-    /** By their Ids. Ordered, so they are applied in the same order whatever order they were placed in. */
+    /** Ordered, so they are applied in the same order whatever order they were placed in. */
     std::map<uint32_t, PlacedSource> SourcesById;
 
-    /** By their Ids, ordered as well. */
+    /** Ordered for the same reason. */
     std::map<uint32_t, PlacedDrain> DrainsById;
 
     // Pointers, so that how the layers are kept stays out of this header. Never null, except in a moved-from object.

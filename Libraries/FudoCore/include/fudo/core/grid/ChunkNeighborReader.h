@@ -68,9 +68,9 @@ class ChunkNeighborReader
     // The value of the cell next to a cell of the chunk along an axis (toward - or +), or nullptr if there is no chunk there.
     //
     // Both are called for every cell of a simulation, so how they are written matters. Measured with MSVC:
-    // - Moving a copy of local and calling LocalToIndex again made a step of the water over 3 times slower.
-    // - Returning a std::optional<T> made it about 3 times slower too.
-    // - Calculating the index in int32_t instead of std::size_t made it about 10% slower.
+    // - Moving a copy of local and calling LocalToIndex again made a step of the water about 3 times slower.
+    // - Returning a std::optional<T> made it about 2.5 times slower.
+    // In both, a struct of 8 bytes is written in parts and then read as a whole, and the CPU has to wait for such a read.
 
     [[nodiscard]] const T* TryGetBefore(const CellCoordType& local, int32_t axis) const
     {

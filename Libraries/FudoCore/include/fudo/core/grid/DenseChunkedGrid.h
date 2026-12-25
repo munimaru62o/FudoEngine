@@ -39,6 +39,21 @@ struct ChunkNeighbors
 };
 
 /**
+ * @struct CellPlace
+ * @brief Where a grid keeps the value of a cell: GetChunkData(Chunk)[Cell].
+ *
+ * Grids whose chunks were created and removed in the same order have the same places, so one can be used for all of them.
+ */
+struct CellPlace
+{
+    /** The index of the cell's chunk, as FindChunkIndex gives it. */
+    int32_t Chunk = 0;
+
+    /** The index of the cell in its chunk, as LocalToIndex gives it. */
+    int32_t Cell = 0;
+};
+
+/**
  * @class DenseChunkedGrid
  * @brief A grid that stores one value of type T per cell, chunk by chunk.
  *
@@ -289,6 +304,25 @@ class DenseChunkedGrid
     }
 
     // --- Cells ---
+
+    /** Where the value of a cell is, or std::nullopt if its chunk does not exist. */
+    [[nodiscard]] std::optional<CellPlace> FindCellPlace(const CellCoordType& cell) const
+    {
+        const std::optional<int32_t> chunk = FindChunkIndex(CellToChunk(Space, cell));
+        return chunk.has_value() ? std::optional(CellPlace{ *chunk, LocalToIndex(Space, CellToLocal(Space, cell)) }) : std::nullopt;
+    }
+
+    /**
+     * Where the value of a cell is, for a cell whose chunk exists.
+     *
+     * @warning A cell in a chunk that does not exist is a bug, as in Get.
+     */
+    [[nodiscard]] CellPlace GetCellPlace(const CellCoordType& cell) const
+    {
+        const std::optional<CellPlace> place = FindCellPlace(cell);
+        FUDO_ASSERT_MSG(place.has_value(), "the cell's chunk does not exist");
+        return *place;
+    }
 
     /** The value of a cell, or nullptr if its chunk does not exist. */
     [[nodiscard]] T* TryGet(const CellCoordType& cell) { return TryGetImpl(*this, cell); }

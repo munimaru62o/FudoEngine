@@ -213,18 +213,29 @@ class LowerLayers
     }
     [[nodiscard]] float GetDepth(const WaterGrids& grids, const LayerId& id) const
     {
-        return id.Layer != TopLayer ? GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)]
-                                    : grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+        if (id.Layer != TopLayer)
+        {
+            return GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)];
+        }
+        return grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
     }
-    [[nodiscard]] float& GetDepth(WaterGrids& grids, const LayerId& id)
+    void SetDepth(WaterGrids& grids, const LayerId& id, float depth)
     {
-        return id.Layer != TopLayer ? GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)]
-                                    : grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+        if (id.Layer != TopLayer)
+        {
+            GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)] = depth;
+            return;
+        }
+        grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)] = depth;
     }
+    void AddDepth(WaterGrids& grids, const LayerId& id, float depth) { SetDepth(grids, id, GetDepth(grids, id) + depth); }
     [[nodiscard]] float GetOutflowScale(const WaterGrids& grids, const LayerId& id) const
     {
-        return id.Layer != TopLayer ? GetChunk(id.Chunk).OutflowScales[static_cast<std::size_t>(id.Layer)]
-                                    : grids.OutflowScales.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+        if (id.Layer != TopLayer)
+        {
+            return GetChunk(id.Chunk).OutflowScales[static_cast<std::size_t>(id.Layer)];
+        }
+        return grids.OutflowScales.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
     }
 
     /** The heights that the layers at the ends of a pipe are open to each other at. */

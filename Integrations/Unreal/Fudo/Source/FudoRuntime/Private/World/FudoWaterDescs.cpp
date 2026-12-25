@@ -17,7 +17,7 @@ namespace
 {
 /**
  * The most columns the area of the water may have (2^22, or 1 km x 1 km with columns of 0.5 m).
- * Every column takes memory and is calculated at each step, so a box scaled by mistake could otherwise stall the game.
+ * Every column takes up memory, and is calculated at each step while there is water around, so a box scaled by mistake could stall the game.
  */
 constexpr int64 MaxWaterColumns = int64{ 1 } << 22;
 

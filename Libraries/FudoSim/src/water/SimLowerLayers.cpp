@@ -16,7 +16,7 @@
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterLayer.h"
 
 namespace fudo::sim::water
 {

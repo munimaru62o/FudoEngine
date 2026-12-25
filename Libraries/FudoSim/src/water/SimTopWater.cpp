@@ -47,6 +47,8 @@ void TopWater::UpdateFlows(const FlowSettings& settings)
         const ChunkReader depths(Grids.Depths, chunk);
         const std::span<float> flowsX = Grids.FlowsX.GetChunkData(i);
         const std::span<float> flowsY = Grids.FlowsY.GetChunkData(i);
+        // X and Y are written out here and in the functions below, so that the compiler knows the axis:
+        // a lambda for both that takes the axis as an argument made a step over 10% slower
         core::ForEachColumnInChunk(Grids.Depths.GetSpace(), [&](std::size_t index, const core::ColumnCoord& local) {
             const float groundHeight = groundHeights.Get(local);
             const float depth = depths.Get(local);
@@ -161,10 +163,9 @@ void TopWater::MoveWater(const FlowSettings& settings)
 
 void TopWater::UpdateActiveChunks()
 {
-    const auto isWet = [this](int32_t chunk) {
-        return std::ranges::any_of(std::as_const(Grids.Depths).GetChunkData(chunk), [](float depth) { return depth > 0.0f; });
-    };
-    UpdateActivities(Grids.Activities, isWet, [this](int32_t chunk) { return Grids.Depths.FindNeighbors(Grids.Depths.GetChunkCoord(chunk)); });
+    const auto isWet = [this](int32_t chunk) { return std::ranges::any_of(std::as_const(Grids.Depths).GetChunkData(chunk), IsWet); };
+    const auto getNeighbors = [this](int32_t chunk) { return Grids.Depths.FindNeighbors(Grids.Depths.GetChunkCoord(chunk)); };
+    UpdateActivities(Grids.Activities, isWet, getNeighbors);
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
         if (const ChunkActivity& activity = Grids.GetActivity(i); activity.HadFlows && !activity.HasFlows)

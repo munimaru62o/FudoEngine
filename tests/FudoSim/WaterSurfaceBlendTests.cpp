@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterSurface.h"
 #include "water/WaterSurfaceBlend.h"
 
 using Catch::Approx;

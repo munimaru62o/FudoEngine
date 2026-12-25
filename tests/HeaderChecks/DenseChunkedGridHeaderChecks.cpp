@@ -34,6 +34,9 @@ static_assert(std::is_same_v<decltype(std::declval<const Grid&>().FindChunkData(
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkData(0)), std::span<float>>);
 static_assert(std::is_same_v<decltype(std::declval<const Grid&>().GetChunkData(0)), std::span<const float>>);
 
+static_assert(std::is_same_v<decltype(std::declval<const Grid&>().FindCellPlace(CellCoord{})), std::optional<CellPlace>>);
+static_assert(std::is_same_v<decltype(std::declval<const Grid&>().GetCellPlace(CellCoord{})), CellPlace>);
+
 // Views are read-only, and a missing chunk is std::nullopt
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkView(0)), ChunkView<float>>);
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().FindChunkView(ChunkCoord{})), std::optional<ChunkView<float>>>);

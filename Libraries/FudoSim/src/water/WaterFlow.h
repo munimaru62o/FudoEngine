@@ -9,15 +9,17 @@
 
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/Water.h"
+#include "fudo/sim/water/WaterDesc.h"
+#include "fudo/sim/water/WaterVelocity.h"
 
 namespace fudo::sim::water
 {
 // The calculations of the virtual pipe method for one column or one side between two columns.
-// They only use their arguments. Water applies them to every column.
+// They only use their arguments. TopWater and LowerWater apply them to their columns and pipes.
 // gravity is the acceleration of gravity (m/s^2), as Water::Create was given it.
 
-// The range of the factors of FlowSettings. Like the limits of the input in Water.h,
+// --- The settings of a step ---
+// The range of the factors of FlowSettings. Like the limits of the input (e.g. MaxGroundHeight),
 // it is far beyond any real use, and keeps the products of the factors and the other values far below the largest float.
 
 inline constexpr double MinFlowFactor = 1.0e-12;
@@ -31,7 +33,7 @@ inline constexpr double StabilityMargin = 0.99;
 
 /**
  * @struct FlowSettings
- * @brief The factors of one step, calculated once from a WaterDesc.
+ * @brief The factors of one step, calculated from a WaterDesc once at each step instead of for every pipe.
  */
 struct FlowSettings
 {
@@ -75,13 +77,16 @@ struct FlowSettings
 /**
  * Whether the factors are from MinFlowFactor to MaxFlowFactor.
  * FlowKept is not checked, since it is always from 0 to 1, and 0 only means that no flow is kept.
- * Friction may be below MinFlowFactor, since 0 only means that there is none.
  */
 [[nodiscard]] inline bool AreFactorsInRange(const WaterDesc& desc, double gravity)
 {
     // False for NaN too
     const auto isInRange = [](double factor) { return factor >= MinFlowFactor && factor <= MaxFlowFactor; };
-    return isInRange(GetFlowPerLevel(desc, gravity)) && isInRange(GetDepthPerFlow(desc)) && GetFriction(desc) <= MaxFlowFactor;
+    // It may be below MinFlowFactor, since 0 only means that there is no friction
+    const bool isFrictionInRange = GetFriction(desc) <= MaxFlowFactor;
+    const bool isFlowPerLevelInRange = isInRange(GetFlowPerLevel(desc, gravity));
+    const bool isDepthPerFlowInRange = isInRange(GetDepthPerFlow(desc));
+    return isFrictionInRange && isFlowPerLevelInRange && isDepthPerFlowInRange;
 }
 
 /** @param desc Must have passed Validate() with gravity, which checks the range of the factors. */
@@ -101,7 +106,7 @@ struct FlowSettings
  * The wave that grows first is the shortest one, where every column is the opposite of its neighbors (like a chessboard).
  * One step changes its height x to x' = (1 + kept - s) * x - kept * xBefore, with s = 8 * courant^2.
  * The factor 8 is the 4 neighbors times 2, since a neighbor is as far below the average as the column is above it.
- * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4. StabilityMargin is applied to that.
+ * It does not grow while s < 2 * (1 + kept), so courant^2 has to be below (1 + kept) / 4.
  * Friction is left out: it only weakens the flows, so it does not make waves grow.
  */
 [[nodiscard]] inline bool IsFlowStable(const WaterDesc& desc, double gravity)
@@ -111,6 +116,7 @@ struct FlowSettings
     return courant * courant < StabilityMargin * (1.0 + GetFlowKept(desc)) / 4.0;
 }
 
+// --- One pipe, from column A to column B ---
 /** How much higher the water level of column A is than that of column B (m). */
 [[nodiscard]] inline float GetLevelDifference(float groundHeightA, float depthA, float groundHeightB, float depthB)
 {
@@ -142,7 +148,7 @@ struct FlowSettings
  * The drive of the pipe has the factor PipeDepth too, so the flow at which both are equal does not depend on it.
  * The friction is calculated from the flow after the step, which gives a quadratic equation:
  * after + friction / passedDepth^3 * after * |after| = flow.
- * So however shallow the water is, the friction only stops it, and the flow it settles at does not depend on the length of the step.
+ * So the flow it settles at does not depend on the length of the step.
  *
  * @param passedDepth See GetPassedDepth.
  * @param friction FlowSettings::Friction, divided by the part of a whole pipe that the flow has.
@@ -161,9 +167,16 @@ struct FlowSettings
     return static_cast<float>(2.0 * flow / (1.0 + std::sqrt(1.0 + ratio)));
 }
 
+/** A flow from A to B, limited to what the column it comes from can give. See GetOutflowScale. */
+[[nodiscard]] inline float LimitFlow(float flow, float outflowScaleA, float outflowScaleB)
+{
+    return flow * (flow > 0.0f ? outflowScaleA : outflowScaleB);
+}
+
+// --- One column, with the flows on its four sides ---
 /**
  * @struct ColumnFlows
- * @brief The flows on the four sides of a column (m^3/s). Positive along +X or +Y, as Water keeps them.
+ * @brief The flows on the four sides of a column (m^3/s). Positive along +X or +Y, as in WaterGrids.
  */
 struct ColumnFlows
 {
@@ -175,6 +188,15 @@ struct ColumnFlows
     float ToNextX = 0.0f;
     float ToNextY = 0.0f;
 };
+
+/**
+ * Whether there is any water at a depth, however little.
+ * Leaving out what is not wet changes no result, unlike with a limit such as FullyWetDepth or MinVelocityDepth.
+ */
+[[nodiscard]] inline bool IsWet(float depth)
+{
+    return depth > 0.0f;
+}
 
 /** The flow on the side of a column toward the one before it along an axis. */
 [[nodiscard]] inline float& GetSideBefore(ColumnFlows& flows, int32_t axis)
@@ -191,7 +213,12 @@ struct ColumnFlows
 /** The flows of a column through two sets of pipes together. */
 [[nodiscard]] inline ColumnFlows AddFlows(const ColumnFlows& a, const ColumnFlows& b)
 {
-    return ColumnFlows{ a.FromBeforeX + b.FromBeforeX, a.FromBeforeY + b.FromBeforeY, a.ToNextX + b.ToNextX, a.ToNextY + b.ToNextY };
+    return ColumnFlows{
+        a.FromBeforeX + b.FromBeforeX,
+        a.FromBeforeY + b.FromBeforeY,
+        a.ToNextX + b.ToNextX,
+        a.ToNextY + b.ToNextY,
+    };
 }
 
 /** The sum of the flows that leave a column (0 or more). The flows that enter it are not subtracted. */
@@ -207,16 +234,9 @@ struct ColumnFlows
     return outflowDepth <= depth ? 1.0f : depth / outflowDepth;
 }
 
-/** A flow from A to B, limited to what the column it comes from can give. */
-[[nodiscard]] inline float LimitFlow(float flow, float outflowScaleA, float outflowScaleB)
-{
-    return flow * (flow > 0.0f ? outflowScaleA : outflowScaleB);
-}
-
 /**
  * The velocity of the water in a column (m/s): the average of the flows on its two sides along each axis,
- * divided by the area of the water they pass through (the depth times the width of the column).
- * 0 if the column is shallower than MinVelocityDepth.
+ * divided by the area of the water they pass through. 0 if the column is shallower than MinVelocityDepth.
  */
 [[nodiscard]] inline WaterVelocity GetVelocity(const ColumnFlows& flows, float depth, float cellSize)
 {

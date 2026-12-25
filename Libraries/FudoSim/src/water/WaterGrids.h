@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "ChunkActivity.h"
@@ -13,6 +14,7 @@
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/core/space/FaceStep.h"
 
 namespace fudo::sim::water
 {
@@ -67,16 +69,38 @@ struct WaterGrids
     return flows.GetChunkData(chunk)[static_cast<std::size_t>(column)];
 }
 
-/** The flows on the sides of a column. Nothing flows through the edge of the water. */
+/** The flow through a side of a column. 0 for nullptr, where no grid holds the flow: nothing flows through the edge of the water. */
+[[nodiscard]] inline float GetFlowOrZero(const float* flow)
+{
+    return flow != nullptr ? *flow : 0.0f;
+}
+
+/** The flows on the sides of a column, from its position in the chunk of the readers. */
 [[nodiscard]] inline ColumnFlows GetColumnFlows(const ChunkReader& flowsX, const ChunkReader& flowsY, const core::ColumnCoord& local)
 {
-    const float* fromBeforeX = flowsX.TryGetBefore(local, core::AxisX);
-    const float* fromBeforeY = flowsY.TryGetBefore(local, core::AxisY);
     return ColumnFlows{
-        fromBeforeX != nullptr ? *fromBeforeX : 0.0f,
-        fromBeforeY != nullptr ? *fromBeforeY : 0.0f,
+        GetFlowOrZero(flowsX.TryGetBefore(local, core::AxisX)),
+        GetFlowOrZero(flowsY.TryGetBefore(local, core::AxisY)),
         flowsX.Get(local),
         flowsY.Get(local),
+    };
+}
+
+/**
+ * The flows on the sides of one column, whose chunk must exist.
+ * It looks up the chunks each time, so use the readers to visit the columns of a chunk.
+ */
+[[nodiscard]] inline ColumnFlows GetColumnFlows(const WaterGrids& grids, const core::ColumnCoord& column)
+{
+    const auto tryGetBefore = [&column](const FloatGrid& flows, int32_t axis) {
+        const std::optional<core::ColumnCoord> before = core::TryStep(column, core::FaceStep{ axis, -1 });
+        return before.has_value() ? flows.TryGet(*before) : nullptr;
+    };
+    return ColumnFlows{
+        GetFlowOrZero(tryGetBefore(grids.FlowsX, core::AxisX)),
+        GetFlowOrZero(tryGetBefore(grids.FlowsY, core::AxisY)),
+        grids.FlowsX.Get(column),
+        grids.FlowsY.Get(column),
     };
 }
 } // namespace fudo::sim::water

@@ -28,7 +28,8 @@ namespace fudo::world::rules
  * and turns them into the ground and the lower layers of the water columns.
  * - The highest space is open to the sky, and its floor is the ground. Each space under it is a lower layer,
  *   also one that is closed on all sides: finding out which ones water can reach would have to be done again at every edit.
- * - Nothing is below WaterAreaDesc::FloorHeight. It is the ground where the terrain has none above it, and the floor of a space that reaches below it.
+ * - Nothing is below WaterAreaDesc::FloorHeight.
+ *   It is the ground where the terrain has none above it, and the floor of a space that reaches below it.
  * - If the water is coarser than the terrain, a water column contains several columns of cells, and a height is closed where any of them is solid.
  *   So water never leaks through a wall thinner than a water column, but a ditch or a tunnel narrower than one may carry no water.
  *
@@ -50,8 +51,7 @@ class WaterGroundUpdater
 
   public:
     // Move-only like the modules, with noexcept moves so the rule can be stored in a Result.
-    // (Some standard libraries do not mark unordered_set's move noexcept, because it may allocate.
-    // The core is built without exceptions, so an allocation failure stops the program either way.)
+    // Some standard libraries do not mark that of unordered_set, but without exceptions a failed allocation stops the program either way.
     WaterGroundUpdater(const WaterGroundUpdater&) = delete;
     WaterGroundUpdater(WaterGroundUpdater&&) noexcept = default;
     ~WaterGroundUpdater() = default;

@@ -26,8 +26,7 @@ struct FUDORUNTIME_API FFudoWaterSurface
     GENERATED_BODY()
 
     /**
-     * The height of the water surface (cm). Over dry ground near wet columns, the level of those columns.
-     * Toward the center of a dry column, it goes to the height of its ground.
+     * The height of the water surface (cm). For the level over dry ground, see UFudoWater::FindSurface.
      * Above the ceiling in a tunnel that is full of water under pressure.
      */
     UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
@@ -48,11 +47,11 @@ struct FUDORUNTIME_API FFudoWaterSurface
  *
  * Get it with UFudoWorldSubsystem::GetWater. A level has water only if an AFudoWaterArea is placed in it.
  * It can be kept in a variable. After the game world ends, its functions do nothing and return the values they return on failure.
+ *
  * Water also flows under bridges and through tunnels of the terrain. Where there are such open spaces under the ground,
  * the height of a location chooses the water: that of the lowest space whose ceiling is above the location.
  * So a location on a bridge is about the water there, and one under it about the water under it.
- * Sources and drains choose it with the heights of their boxes. The surface texture is only about the water on top of the highest ground,
- * and UFudoLowerWaterSurfaceComponent draws the rest.
+ * Sources and drains choose it with the heights of their boxes. Elsewhere, heights are not used to choose.
  *
  * Usage:
  * @code
@@ -80,7 +79,6 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /**
      * Queues water to add at a location (cm). It is applied at the next step.
      * Where there are open spaces under the ground, the height of the location chooses the one it goes to.
-     * Elsewhere it goes on top of the ground, whatever the height is.
      * Returns false and logs why if the location is outside the area of the water, CubicMeters is not more than 0 or far too large,
      * or the game world has ended (nothing is queued then).
      */
@@ -91,7 +89,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
      * Places a source that adds water at every step from the next one, e.g. a spring at the head of a river.
      * The water is spread evenly over the columns whose centers are inside Box (cm), seen from above.
      * Where there are open spaces under the ground, e.g. under a bridge, the height of the middle of Box chooses the one it goes to,
-     * again at every step, so it follows the ground as it is dug. Elsewhere it goes on top of the ground, whatever the height is.
+     * again at every step, so it follows the ground as it is dug.
      * It stays until RemoveSource is called with its Id, or until Owner is destroyed (checked after each frame that advanced the world),
      * so an actor that places it in BeginPlay does not have to remove it.
      *
@@ -109,7 +107,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /**
      * Places a drain that removes all the water on its columns at every step from the next one, e.g. at the foot of a river.
      * Where there are open spaces under the ground, it drains every one from the bottom to the top of Box, again at every step,
-     * and the top of the ground only if Box reaches above the ceiling of the highest space. Elsewhere the height of Box is not used.
+     * and the top of the ground only if Box reaches above the ceiling of the highest space.
      * Where it overlaps a source, the drain wins. The columns, Owner and the return value are the same as for AddSource.
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
@@ -137,9 +135,8 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /**
      * The water at a location, blended from the columns around it,
      * so it changes smoothly as the location moves (e.g. for things that float on the water).
-     * Near the shore, the level is the level of the water most of the way across the dry column next to it,
-     * instead of rising toward its ground (e.g. a cliff next to the water), and is the height of its ground at its center.
-     * The water goes on smoothly from a river to under a bridge, and does not mix with the water on the bridge.
+     * Near the shore, the level is that of the water most of the way to the center of a dry column (e.g. a cliff next to the water).
+     * At its center, it is the height of its ground. The water under a bridge does not mix with the water on it.
      * Returns false and leaves OutSurface as it was outside the area of the water, or after the game world has ended.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
@@ -151,8 +148,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
      * R is the water level (cm. Where it is dry, the height of the ground), G the depth (cm), B and A the velocity along X and Y (cm/s).
      * Pixel (0, 0) is at the corner with the smallest X and Y, and the pixels go along X for U and along Y for V.
      * The center of a pixel is the center of its column, so the UV of a location is (location - Min) / Size of GetSurfaceBounds.
-     * The area is the box around the chunks of the water, so it may have places without chunks.
-     * All four values are 0 there, not the height of the ground.
+     * It only has the water on top of the highest ground. UFudoLowerWaterSurfaceComponent draws the rest.
      *
      * Created at the first call, and updated after each frame that advanced the Fudo world, so a game that never calls this pays nothing.
      * Null if the game world has ended before the first call, or the area has more columns than a texture can have.
@@ -194,7 +190,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
 
     /**
      * The depth (cm) from which a column counts fully as wet near the shore (fudo::sim::FullyWetDepth).
-     * For what draws the surface texture: give it to the functions of FudoWater.ush that take a fullyWetDepth.
+     * For the functions of FudoWater.ush that take a fullyWetDepth.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     static float GetFullyWetDepth();
@@ -233,7 +229,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
     void RemoveGonePlacements();
 
   private:
-    /** The world of the subsystem that created this, or null after the game world ended. It always has water. */
+    /** Always has water. Null after the game world ended. */
     fudo::world::World* FudoWorld = nullptr;
 
     /** The column at the lowest X and Y of the area of the water. Set by Connect. */
