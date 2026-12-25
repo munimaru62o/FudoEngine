@@ -312,6 +312,18 @@ class DenseChunkedGrid
         return chunk.has_value() ? std::optional(CellPlace{ *chunk, LocalToIndex(Space, CellToLocal(Space, cell)) }) : std::nullopt;
     }
 
+    /**
+     * Where the value of a cell is, for a cell whose chunk exists.
+     *
+     * @warning A cell in a chunk that does not exist is a bug, as in Get.
+     */
+    [[nodiscard]] CellPlace GetCellPlace(const CellCoordType& cell) const
+    {
+        const std::optional<CellPlace> place = FindCellPlace(cell);
+        FUDO_ASSERT_MSG(place.has_value(), "the cell's chunk does not exist");
+        return *place;
+    }
+
     /** The value of a cell, or nullptr if its chunk does not exist. */
     [[nodiscard]] T* TryGet(const CellCoordType& cell) { return TryGetImpl(*this, cell); }
     [[nodiscard]] const T* TryGet(const CellCoordType& cell) const { return TryGetImpl(*this, cell); }

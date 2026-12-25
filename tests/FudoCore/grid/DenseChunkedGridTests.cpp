@@ -117,7 +117,7 @@ TEST_CASE("A cell's value is in its chunk's array at LocalToIndex", "[core][dens
     CHECK(grid.TryGet(cell) == &data[index]);
 }
 
-TEST_CASE("FindCellPlace gives the chunk and the place in it", "[core][dense-chunked-grid]")
+TEST_CASE("FindCellPlace and GetCellPlace give the chunk and the place in it", "[core][dense-chunked-grid]")
 {
     SECTION("In a grid of cells, also at negative coordinates")
     {
@@ -132,6 +132,8 @@ TEST_CASE("FindCellPlace gives the chunk and the place in it", "[core][dense-chu
         REQUIRE(place.has_value());
         CHECK(place->Chunk == 1);
         CHECK(grid.GetChunkData(place->Chunk)[static_cast<std::size_t>(place->Cell)] == 5.0f);
+        CHECK(grid.GetCellPlace(cell).Chunk == place->Chunk);
+        CHECK(grid.GetCellPlace(cell).Cell == place->Cell);
         CHECK_FALSE(grid.FindCellPlace(CellCoord{ 0, -1, 0 }).has_value());
     }
 
@@ -148,6 +150,8 @@ TEST_CASE("FindCellPlace gives the chunk and the place in it", "[core][dense-chu
         REQUIRE(place.has_value());
         CHECK(place->Chunk == 1);
         CHECK(grid.GetChunkData(place->Chunk)[static_cast<std::size_t>(place->Cell)] == 5.0f);
+        CHECK(grid.GetCellPlace(column).Chunk == place->Chunk);
+        CHECK(grid.GetCellPlace(column).Cell == place->Cell);
         CHECK_FALSE(grid.FindCellPlace(ColumnCoord{ -1, 0 }).has_value());
     }
 }

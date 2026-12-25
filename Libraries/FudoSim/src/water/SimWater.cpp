@@ -115,20 +115,8 @@ core::ValidationResult Water::SetGroundHeights(
         return valid;
     }
     Lower->SetGround(*Top, *index, groundHeights, lowerLayers);
+    MarkChunkAndNeighborsChanged(*index);
     ++GroundRevision;
-
-    // Water that is pushed out can go into the chunks next to it, and the flows between them can change
-    ++Revision;
-    const auto markChanged = [this](const std::optional<int32_t>& changed) {
-        if (changed.has_value())
-        {
-            ChunkRevisions[static_cast<std::size_t>(*changed)] = Revision;
-        }
-    };
-    const core::ChunkNeighbors neighbors = GetTopGrids().Depths.FindNeighbors(chunk);
-    markChanged(index);
-    std::ranges::for_each(neighbors.Befores, markChanged);
-    std::ranges::for_each(neighbors.Nexts, markChanged);
     return core::MakeSuccess();
 }
 
@@ -145,6 +133,25 @@ core::ValidationResult Water::ValidateGround(std::span<const float> groundHeight
         return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxGroundHeight");
     }
     return water::LowerLayers::Validate(groundHeights, lowerLayers);
+}
+
+void Water::MarkChunkAndNeighborsChanged(int32_t index)
+{
+    ++Revision;
+    ChunkRevisions[static_cast<std::size_t>(index)] = Revision;
+
+    const auto& depths = GetTopGrids().Depths;
+    const auto [befores, nexts] = depths.FindNeighbors(depths.GetChunkCoord(index));
+    for (const auto& neighbors : { befores, nexts })
+    {
+        for (const std::optional<int32_t>& neighbor : neighbors)
+        {
+            if (neighbor.has_value())
+            {
+                ChunkRevisions[static_cast<std::size_t>(*neighbor)] = Revision;
+            }
+        }
+    }
 }
 
 core::ValidationResult Water::Enqueue(const WaterCommand& command)
@@ -205,7 +212,12 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
 core::ValidationResult Water::ValidateCommand(const SetWaterDrainCommand& command) const
 {
     const core::Result<core::ColumnBox> columns = FindPlacementColumns(command.Min, command.Max);
-    return columns.HasError() ? core::ValidationResult{ core::Unexpected{ columns.GetError() } } : core::MakeSuccess();
+
+    if (columns.HasError())
+    {
+        return core::Unexpected{ columns.GetError() };
+    }
+    return core::MakeSuccess();
 }
 
 const water::WaterGrids& Water::GetTopGrids() const
@@ -220,6 +232,8 @@ void Water::Step()
 
     // LowerWater does each part after TopWater, since it corrects the top layer
     water::WaterGrids& grids = Top->GetGrids();
+
+    // The same at each step. Not kept, since it is cheap to calculate and FlowSettings is not public
     const water::FlowSettings settings = water::MakeFlowSettings(Desc, Gravity);
     {
         const core::ProfileScope scope(Profiler, "Fudo Water Flows");
@@ -266,9 +280,8 @@ void Water::ApplyCommands()
         if constexpr (std::same_as<T, AddWaterCommand>)
         {
             water::WaterGrids& grids = Top->GetGrids();
-            const std::optional<core::CellPlace> place = grids.Depths.FindCellPlace(core::WorldToCell(Desc.Space, command.Position));
-            FUDO_ASSERT_MSG(place.has_value(), "the water chunk must exist");
-            const water::LayerId layer = Lower->GetLayers().FindLayer(place->Chunk, place->Cell, command.Position.Z);
+            const auto [chunk, column] = grids.Depths.GetCellPlace(core::WorldToCell(Desc.Space, command.Position));
+            const water::LayerId layer = Lower->GetLayers().FindLayer(chunk, column, command.Position.Z);
             Lower->GetDepth(grids, layer) += static_cast<float>(GetAddedDepth(command, Desc));
         }
         else if constexpr (std::same_as<T, SetWaterSourceCommand>)
@@ -300,24 +313,21 @@ void Water::ApplySourcesAndDrains()
     water::WaterGrids& grids = Top->GetGrids();
     // The layers are found at every step, since the ground can have changed
     const water::LowerLayers& layers = Lower->GetLayers();
-    // Calls fn(chunk index, column index) for each column of a box. Enqueue checked that all of them are in a chunk
-    const auto forEachColumn = [&](const core::ColumnBox& columns, const auto& fn) {
-        core::ForEachColumnInBox(columns, [&](const core::ColumnCoord& column) {
-            const std::optional<core::CellPlace> place = grids.Depths.FindCellPlace(column);
-            FUDO_ASSERT_MSG(place.has_value(), "the water chunk must exist");
-            fn(place->Chunk, place->Cell);
-        });
-    };
+
+    // Enqueue checked that all the columns of the boxes are in a chunk
     for (const auto& entry : SourcesById)
     {
         const PlacedSource& source = entry.second;
-        forEachColumn(source.Columns,
-            [&](int32_t chunk, int32_t column) { Lower->GetDepth(grids, layers.FindLayer(chunk, column, source.Height)) += source.StepDepth; });
+        core::ForEachColumnInBox(source.Columns, [&](const core::ColumnCoord& coord) {
+            const auto [chunk, column] = grids.Depths.GetCellPlace(coord);
+            Lower->GetDepth(grids, layers.FindLayer(chunk, column, source.Height)) += source.StepDepth;
+        });
     }
     for (const auto& entry : DrainsById)
     {
         const PlacedDrain& drain = entry.second;
-        forEachColumn(drain.Columns, [&](int32_t chunk, int32_t column) {
+        core::ForEachColumnInBox(drain.Columns, [&](const core::ColumnCoord& coord) {
+            const auto [chunk, column] = grids.Depths.GetCellPlace(coord);
             layers.ForEachLayerBetween(chunk, column, drain.Bottom, drain.Top, [&](const water::LayerId& id) { Lower->GetDepth(grids, id) = 0.0f; });
         });
     }
@@ -356,7 +366,7 @@ WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
         top.FlowsX.Get(column),
         top.FlowsY.Get(column),
     };
-    const core::CellPlace place = *top.Depths.FindCellPlace(column);
+    const core::CellPlace place = top.Depths.GetCellPlace(column);
     const std::size_t index = static_cast<std::size_t>(place.Cell);
     const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopFlows(place.Chunk);
     return water::GetVelocity(lowerFlows.empty() ? flows : water::AddFlows(flows, lowerFlows[index]),

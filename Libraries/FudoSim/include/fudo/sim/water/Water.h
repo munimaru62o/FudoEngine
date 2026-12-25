@@ -311,6 +311,12 @@ class Water
     /** Checks the ground of a chunk. Fails as CreateChunk describes for wrong heights or layers. */
     [[nodiscard]] core::ValidationResult ValidateGround(std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers) const;
 
+    /**
+     * Updates the revisions of the i-th chunk and the chunks next to it, after its ground was set:
+     * water that is pushed out can go into those next to it, and the flows between them can change.
+     */
+    void MarkChunkAndNeighborsChanged(int32_t index);
+
     /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
     [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
 
