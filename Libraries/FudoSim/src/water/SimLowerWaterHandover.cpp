@@ -69,10 +69,10 @@ struct RemovedGroup
             }
         }
         lowerLayers.ForEachSide(grids, *index, [&](const LayerId& from, const LayerId& to, int32_t axis) {
-            if (float& flow = GetGridFlow(grids, axis, from.Chunk, from.Column); flow != 0.0f)
+            if (const float flow = GetGridFlow(grids, axis, from.Chunk, from.Column); flow != 0.0f)
             {
                 flows.push_back(OpenFlow{ from, to, axis, lowerLayers.GetOpening(grids, from, to), flow });
-                flow = 0.0f;
+                SetGridFlow(grids, axis, from.Chunk, from.Column, 0.0f);
             }
         });
     };
@@ -89,7 +89,7 @@ void GiveFlows(WaterGrids& grids, LowerLayers& lowerLayers, std::span<const Open
 {
     const auto getSide = [](const Pipe& pipe) { return std::pair{ pipe.Axis, pipe.From.Column }; };
     const auto isOpenAt = [&](const HeightRange& oldOpening, const LayerId& from, const LayerId& to) {
-        return DoOverlap(oldOpening, lowerLayers.GetOpening(grids, from, to));
+        return HasOverlap(oldOpening, lowerLayers.GetOpening(grids, from, to));
     };
     for (const OpenFlow& flow : flows)
     {
@@ -106,7 +106,7 @@ void GiveFlows(WaterGrids& grids, LowerLayers& lowerLayers, std::span<const Open
         // The pipe between the two top layers is in the grids. It is above all others.
         else if (isOpenAt(flow.Opening, flow.FromTop, flow.ToTop))
         {
-            GetGridFlow(grids, flow.Axis, flow.FromTop.Chunk, flow.FromTop.Column) += flow.Flow;
+            AddGridFlow(grids, flow.Axis, flow.FromTop.Chunk, flow.FromTop.Column, flow.Flow);
             // It can be a chunk that had no flows in the grids
             grids.Activities[static_cast<std::size_t>(flow.FromTop.Chunk)] = ChunkActivity{};
         }
@@ -129,7 +129,7 @@ void RemakePipes(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, std
     {
         bool stays = false;
         ForEachLayerUpward(GetLayerRange(newLayers, old.ColumnIndex), [&](int32_t layer) {
-            stays = stays || DoOverlap(HeightRange{ old.Floor, old.Ceiling }, GetSpace(newLayers, newGroundHeights, old.ColumnIndex, layer));
+            stays = stays || HasOverlap(HeightRange{ old.Floor, old.Ceiling }, GetSpace(newLayers, newGroundHeights, old.ColumnIndex, layer));
         });
         isRemoved.push_back(!stays);
     }
@@ -248,7 +248,7 @@ void HandOverWater(WaterGrids& grids, const ChunkLayers& oldLayers, int32_t chun
             // Each new layer is filled up to its ceiling before the water goes to the one above. The highest takes all that is left.
             std::optional<int32_t> receiver;
             ForEachLayerUpward(newRange, [&](int32_t newLayer) {
-                if (!DoOverlap(oldSpace, GetSpace(newLayers, newGroundHeights, column, newLayer)))
+                if (!HasOverlap(oldSpace, GetSpace(newLayers, newGroundHeights, column, newLayer)))
                 {
                     return;
                 }

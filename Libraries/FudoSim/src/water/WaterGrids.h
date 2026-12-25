@@ -62,11 +62,23 @@ struct WaterGrids
     [[nodiscard]] const ChunkActivity& GetActivity(int32_t chunk) const { return Activities[static_cast<std::size_t>(chunk)]; }
 };
 
-/** The flow from a column of the i-th chunk to the next one along an axis. */
-[[nodiscard]] inline float& GetGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column)
+// The flow from a column of the i-th chunk to the next one along an axis
+
+[[nodiscard]] inline float GetGridFlow(const WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column)
+{
+    const FloatGrid& flows = axis == core::AxisX ? grids.FlowsX : grids.FlowsY;
+    return flows.GetChunkData(chunk)[static_cast<std::size_t>(column)];
+}
+
+inline void SetGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column, float flow)
 {
     FloatGrid& flows = axis == core::AxisX ? grids.FlowsX : grids.FlowsY;
-    return flows.GetChunkData(chunk)[static_cast<std::size_t>(column)];
+    flows.GetChunkData(chunk)[static_cast<std::size_t>(column)] = flow;
+}
+
+inline void AddGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column, float flow)
+{
+    SetGridFlow(grids, axis, chunk, column, GetGridFlow(grids, axis, chunk, column) + flow);
 }
 
 /** The flow through a side of a column. 0 for nullptr, where no grid holds the flow: nothing flows through the edge of the water. */

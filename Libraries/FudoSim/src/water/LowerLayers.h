@@ -69,7 +69,7 @@ struct HeightRange
     return HeightRange{ std::max(a.Floor, b.Floor), std::min(a.Ceiling, b.Ceiling) };
 }
 
-[[nodiscard]] inline bool DoOverlap(const HeightRange& a, const HeightRange& b)
+[[nodiscard]] inline bool HasOverlap(const HeightRange& a, const HeightRange& b)
 {
     const HeightRange overlap = GetOverlap(a, b);
     return overlap.Floor < overlap.Ceiling;
@@ -83,6 +83,7 @@ struct Pipe
 {
     LayerId From;
     LayerId To;
+    /** The axis that To is the next column along (AxisX or AxisY). It chooses the side of the columns that the flow is on. */
     int32_t Axis;
     /** The part of a whole pipe that it has (more than 0, up to 1). */
     float Weight;
@@ -124,8 +125,11 @@ struct ChunkLayers
     /** The columns of this chunk whose top layer is joined to a lower one, in increasing order. */
     std::vector<int32_t> JoinedColumns;
 
-    /** Like Flows for the top layer of each column, 0 where it is not joined. Without the flows in the grids. Empty if none is joined. */
-    std::vector<ColumnFlows> TopFlows;
+    /**
+     * Like Flows, for the top layer of each column: the flows between it and the lower layers of the columns next to it.
+     * The flows between two top layers are not in it, but in the grids. 0 where the top layer is not joined, and empty if none is.
+     */
+    std::vector<ColumnFlows> TopToLowerFlows;
 
     /** The pipes of the chunks before this one can end here, and those of this chunk can end in the ones after it. */
     core::ChunkNeighbors<core::ColumnCoord::AxisCount> Neighbors;
@@ -197,7 +201,7 @@ class LowerLayers
 
     /**
      * What a step has to calculate in each chunk, for Pipes and the layers they join.
-     * IsWet means water in a lower layer, or in a top layer that is joined to one. Without flows around, Flows and TopFlows are all 0.
+     * IsWet means water in a lower layer, or in a top layer that is joined to one. Without flows around, Flows and TopToLowerFlows are all 0.
      */
     [[nodiscard]] std::span<ChunkActivity> GetActivities() { return Activities; }
     [[nodiscard]] const ChunkActivity& GetActivity(int32_t chunk) const { return Activities[static_cast<std::size_t>(chunk)]; }
@@ -283,7 +287,7 @@ class LowerLayers
     void UpdatePipeEnds(const WaterGrids& grids, int32_t chunk);
 
     /**
-     * Sums the flows of the pipes on each side of the layers of a chunk, into Flows and TopFlows.
+     * Sums the flows of the pipes on each side of the layers of a chunk, into Flows and TopToLowerFlows.
      * Each side is summed on its own, so the rounding does not depend on how the area is divided into chunks.
      *
      * @param onlyOutflows Leaves out the flows that enter the layer.

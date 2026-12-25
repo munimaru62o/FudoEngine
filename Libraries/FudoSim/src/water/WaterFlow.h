@@ -198,16 +198,18 @@ struct ColumnFlows
     return depth > 0.0f;
 }
 
-/** The flow on the side of a column toward the one before it along an axis. */
-[[nodiscard]] inline float& GetSideBefore(ColumnFlows& flows, int32_t axis)
+/** Adds a flow that comes into a column from the one before it along an axis. */
+inline void AddFlowFromBefore(ColumnFlows& flows, int32_t axis, float flow)
 {
-    return axis == core::AxisX ? flows.FromBeforeX : flows.FromBeforeY;
+    float& side = axis == core::AxisX ? flows.FromBeforeX : flows.FromBeforeY;
+    side += flow;
 }
 
-/** The flow on the side of a column toward the next one along an axis. */
-[[nodiscard]] inline float& GetSideNext(ColumnFlows& flows, int32_t axis)
+/** Adds a flow from a column to the next one along an axis. */
+inline void AddFlowToNext(ColumnFlows& flows, int32_t axis, float flow)
 {
-    return axis == core::AxisX ? flows.ToNextX : flows.ToNextY;
+    float& side = axis == core::AxisX ? flows.ToNextX : flows.ToNextY;
+    side += flow;
 }
 
 /** The flows of a column through two sets of pipes together. */

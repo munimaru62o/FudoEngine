@@ -30,15 +30,23 @@ template <class Fn>
 std::optional<int32_t> FindLowestLayerAbove(const ChunkLayers& layers, int32_t column, double height, Fn&& isCandidate)
 {
     std::optional<int32_t> found;
-    bool isAbove = false;
+    bool isCeilingAbove = false;
     ForEachLayerUpward(GetLayerRange(layers, column), [&](int32_t layer) {
-        if (isAbove || !isCandidate(layer))
+        if (isCeilingAbove || !isCandidate(layer))
         {
             return;
         }
         found = layer;
         // The top layer has no ceiling
-        isAbove = layer == TopLayer || height < static_cast<double>(layers.Layers[static_cast<std::size_t>(layer)].Ceiling);
+        if (layer == TopLayer)
+        {
+            isCeilingAbove = true;
+        }
+        else
+        {
+            const double ceiling = static_cast<double>(layers.Layers[static_cast<std::size_t>(layer)].Ceiling);
+            isCeilingAbove = height < ceiling;
+        }
     });
     return found;
 }
@@ -79,7 +87,7 @@ std::optional<LayerId> LowerLayers::FindLayerOpenTo(const WaterGrids& grids, con
 {
     const HeightRange fromSpace = GetSpace(grids, from);
     const std::optional<int32_t> layer = FindLowestLayerAbove(GetChunk(chunk), column, height, [&](int32_t candidate) {
-        return DoOverlap(fromSpace, GetSpace(grids, LayerId{ chunk, column, candidate }));
+        return HasOverlap(fromSpace, GetSpace(grids, LayerId{ chunk, column, candidate }));
     });
     return layer.has_value() ? std::optional(LayerId{ chunk, column, *layer }) : std::nullopt;
 }
@@ -166,7 +174,7 @@ void LowerLayers::MakePipesBetween(const WaterGrids& grids, const LayerId& from,
             fn(LayerId{ top.Chunk, top.Column, layer });
         }
     };
-    const auto areJoined = [&](const LayerId& a, const LayerId& b) { return DoOverlap(GetSpace(grids, a), GetSpace(grids, b)); };
+    const auto areJoined = [&](const LayerId& a, const LayerId& b) { return HasOverlap(GetSpace(grids, a), GetSpace(grids, b)); };
     const auto countJoined = [&](const LayerId& id, const LayerId& otherTop, const LayerRange& otherRange) {
         int32_t count = 0;
         forEachId(otherTop, otherRange, [&](const LayerId& other) { count += areJoined(id, other) ? 1 : 0; });
@@ -229,7 +237,7 @@ void LowerLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
     std::ranges::sort(columns);
     const auto repeated = std::ranges::unique(columns);
     columns.erase(repeated.begin(), repeated.end());
-    layers.TopFlows.assign(columns.empty() ? 0 : static_cast<std::size_t>(core::GetCellsPerChunk(grids.Depths.GetSpace())), ColumnFlows{});
+    layers.TopToLowerFlows.assign(columns.empty() ? 0 : static_cast<std::size_t>(core::GetCellsPerChunk(grids.Depths.GetSpace())), ColumnFlows{});
 }
 
 void LowerLayers::SumFlows(int32_t chunk, bool onlyOutflows)
@@ -238,7 +246,7 @@ void LowerLayers::SumFlows(int32_t chunk, bool onlyOutflows)
     std::ranges::fill(layers.Flows, ColumnFlows{});
     for (const int32_t column : layers.JoinedColumns)
     {
-        layers.TopFlows[static_cast<std::size_t>(column)] = ColumnFlows{};
+        layers.TopToLowerFlows[static_cast<std::size_t>(column)] = ColumnFlows{};
     }
     ForEachPipeEnd(chunk, [&layers, onlyOutflows](const Pipe& pipe, const LayerId& id, bool isStart) {
         const bool isOutflow = isStart ? pipe.Flow > 0.0f : pipe.Flow < 0.0f;
@@ -246,9 +254,16 @@ void LowerLayers::SumFlows(int32_t chunk, bool onlyOutflows)
         {
             return;
         }
-        ColumnFlows& flows =
-            id.Layer != TopLayer ? layers.Flows[static_cast<std::size_t>(id.Layer)] : layers.TopFlows[static_cast<std::size_t>(id.Column)];
-        (isStart ? GetSideNext(flows, pipe.Axis) : GetSideBefore(flows, pipe.Axis)) += pipe.Flow;
+        ColumnFlows& layerFlows =
+            id.Layer != TopLayer ? layers.Flows[static_cast<std::size_t>(id.Layer)] : layers.TopToLowerFlows[static_cast<std::size_t>(id.Column)];
+        if (isStart)
+        {
+            AddFlowToNext(layerFlows, pipe.Axis, pipe.Flow);
+        }
+        else
+        {
+            AddFlowFromBefore(layerFlows, pipe.Axis, pipe.Flow);
+        }
     });
 }
 } // namespace fudo::sim::water
