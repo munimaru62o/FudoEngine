@@ -47,6 +47,7 @@ void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const cor
 
     const core::ChangeReadResult result =
         terrainModule.ForEachChangedChunk(LastSeenRevision, [this](const terrain::TerrainChunkChange& change) { NoteWaterChunksOver(change.Coord); });
+
     if (result.NeedsFullRebuild)
     {
         NoteAllWaterChunks();
@@ -98,11 +99,6 @@ void WaterGroundUpdater::NoteWaterChunk(const core::ColumnChunkCoord& chunk)
 void WaterGroundUpdater::CalculateGround(
     const core::ColumnChunkCoord& waterChunk, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials)
 {
-    // The terrain can be higher than the water accepts
-    const auto toWaterHeight = [this](double height) {
-        return static_cast<float>(std::clamp(height, static_cast<double>(Area.FloorHeight), static_cast<double>(sim::MaxGroundHeight)));
-    };
-
     LowerLayers.clear();
     const core::ColumnCoord firstColumn = core::ChunkToCell(WaterSpace, waterChunk);
     for (std::size_t i = 0; i < GroundHeights.size(); ++i)
@@ -112,8 +108,9 @@ void WaterGroundUpdater::CalculateGround(
         const core::ColumnBox cells = core::GetCellsInColumn(WaterSpace, column, TerrainSpace);
         GroundHeights[i] = Area.FloorHeight;
         bool isHighest = true;
+
         terrainModule.ForEachGap(cells, materials, [&](const terrain::TerrainGap& gap) {
-            const float floor = toWaterHeight(gap.Floor);
+            const float floor = ToWaterHeight(Area, gap.Floor);
             if (isHighest)
             {
                 GroundHeights[i] = floor;
@@ -121,7 +118,7 @@ void WaterGroundUpdater::CalculateGround(
                 return;
             }
             // No height is left of a gap that is completely below the floor of the area or above the limit
-            const float ceiling = toWaterHeight(gap.Ceiling);
+            const float ceiling = ToWaterHeight(Area, gap.Ceiling);
             if (floor < ceiling)
             {
                 LowerLayers.push_back(sim::LowerWaterLayer{ static_cast<int32_t>(i), floor, ceiling });

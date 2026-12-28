@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <unordered_set>
 #include <vector>
@@ -19,6 +20,15 @@
 
 namespace fudo::world::rules
 {
+/**
+ * A height of the terrain (m) as one that the water accepts: from WaterAreaDesc::FloorHeight to sim::MaxGroundHeight.
+ * The terrain can be lower or higher than that.
+ */
+[[nodiscard]] inline float ToWaterHeight(const WaterAreaDesc& area, double height)
+{
+    return static_cast<float>(std::clamp(height, static_cast<double>(area.FloorHeight), static_cast<double>(sim::MaxGroundHeight)));
+}
+
 /**
  * @class WaterGroundUpdater
  * @brief The coupling rule that gives the shape of the terrain to the water: the height of the ground in each column,
