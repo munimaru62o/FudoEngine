@@ -57,7 +57,8 @@ void AddOpenFlow(const WaterGrids& grids, const LowerLayers& lowerLayers, const 
     }
     const LayerId fromTop{ pipe.From.Chunk, pipe.From.Column, TopLayer };
     const LayerId toTop{ pipe.To.Chunk, pipe.To.Column, TopLayer };
-    flows.push_back(OpenFlow{ fromTop, toTop, pipe.Axis, lowerLayers.GetOpening(grids, pipe.From, pipe.To), pipe.Weight, pipe.Flow });
+    const HeightRange opening = lowerLayers.GetOpening(grids, pipe.From, pipe.To);
+    flows.push_back(OpenFlow{ fromTop, toTop, pipe.Axis, opening, pipe.Weight, pipe.Flow });
 }
 
 /** Moves the flow of a pipe between two top layers from the grids to flows. The Flow of the pipe is not used. */
@@ -94,7 +95,8 @@ void TakeFlowsOfChunk(WaterGrids& grids, const LowerLayers& lowerLayers, int32_t
 {
     std::vector<OpenFlow> flows;
     TakeFlowsOfChunk(grids, lowerLayers, chunk, flows);
-    for (const std::optional<int32_t>& before : grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)).Befores)
+    const auto neighbors = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
+    for (const std::optional<int32_t>& before : neighbors.Befores)
     {
         if (before.has_value())
         {
@@ -121,7 +123,8 @@ void TakeFlowsOfChunk(WaterGrids& grids, const LowerLayers& lowerLayers, int32_t
 /** The lowest pipe on the side of a flow that is open where the old one was, or nullptr. Without the pipe between two top layers. */
 [[nodiscard]] Pipe* FindLowestOpenPipe(const WaterGrids& grids, LowerLayers& lowerLayers, const OpenFlow& flow)
 {
-    for (Pipe& pipe : std::views::reverse(FindPipesOnSide(lowerLayers.GetChunk(flow.FromTop.Chunk).Pipes, flow)))
+    const std::span<Pipe> pipes = FindPipesOnSide(lowerLayers.GetChunk(flow.FromTop.Chunk).Pipes, flow);
+    for (Pipe& pipe : std::views::reverse(pipes))
     {
         if (IsOpenAt(grids, lowerLayers, pipe.From, pipe.To, flow.Opening))
         {
@@ -185,9 +188,11 @@ void RemakePipes(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, std
     std::vector<bool> isRemoved;
     for (const LowerWaterLayer& old : oldLayers.Layers)
     {
+        const HeightRange oldSpace{ old.Floor, old.Ceiling };
         bool stays = false;
         ForEachLayerUpward(GetLayerRange(newLayers, old.ColumnIndex), [&](int32_t layer) {
-            stays = stays || HasOverlap(HeightRange{ old.Floor, old.Ceiling }, GetSpace(newLayers, newGroundHeights, old.ColumnIndex, layer));
+            const HeightRange newSpace = GetSpace(newLayers, newGroundHeights, old.ColumnIndex, layer);
+            stays = stays || HasOverlap(oldSpace, newSpace);
         });
         isRemoved.push_back(!stays);
     }
@@ -199,9 +204,10 @@ void RemakePipes(WaterGrids& grids, LowerLayers& lowerLayers, int32_t chunk, std
 {
     std::vector<std::vector<LayerId>> joinedTo(isRemoved.size());
     lowerLayers.ForEachPipeEnd(chunk, [&](const Pipe& pipe, const LayerId& id, bool isStart) {
-        if (id.Layer != TopLayer && isRemoved[static_cast<std::size_t>(id.Layer)])
+        const std::size_t index = static_cast<std::size_t>(id.Layer);
+        if (id.Layer != TopLayer && isRemoved[index])
         {
-            joinedTo[static_cast<std::size_t>(id.Layer)].push_back(isStart ? pipe.To : pipe.From);
+            joinedTo[index].push_back(isStart ? pipe.To : pipe.From);
         }
     });
     return joinedTo;
