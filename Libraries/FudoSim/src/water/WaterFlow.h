@@ -19,7 +19,7 @@ namespace fudo::sim::water
 // gravity is the acceleration of gravity (m/s^2), as Water::Create was given it.
 
 // --- The settings of a step ---
-// The range of the factors of FlowSettings. Like the limits of the input (e.g. MaxGroundHeight),
+// The range of the factors of FlowSettings. Like the limits of the input (e.g. MaxWaterGroundHeight),
 // it is far beyond any real use, and keeps the products of the factors and the other values far below the largest float.
 
 inline constexpr double MinFlowFactor = 1.0e-12;
@@ -191,7 +191,7 @@ struct ColumnFlows
 
 /**
  * Whether there is any water at a depth, however little.
- * Leaving out what is not wet changes no result, unlike with a limit such as FullyWetDepth or MinVelocityDepth.
+ * Leaving out what is not wet changes no result, unlike with a limit such as FullyWetDepth or MinWaterVelocityDepth.
  */
 [[nodiscard]] inline bool IsWet(float depth)
 {
@@ -238,11 +238,11 @@ inline void AddFlowToNext(ColumnFlows& flows, int32_t axis, float flow)
 
 /**
  * The velocity of the water in a column (m/s): the average of the flows on its two sides along each axis,
- * divided by the area of the water they pass through. 0 if the column is shallower than MinVelocityDepth.
+ * divided by the area of the water they pass through. 0 if the column is shallower than MinWaterVelocityDepth.
  */
 [[nodiscard]] inline WaterVelocity GetVelocity(const ColumnFlows& flows, float depth, float cellSize)
 {
-    if (depth < MinVelocityDepth)
+    if (depth < MinWaterVelocityDepth)
     {
         return WaterVelocity{};
     }

@@ -341,14 +341,14 @@ void UFudoWater::WriteOtherHeightsTexture()
     const fudo::core::ColumnSpace space = water.GetSpace();
     const int32 width = OtherHeightsTexture->GetSizeX();
     TArray<FVector2f> pixels;
-    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::sim::SurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
-    TArray<fudo::sim::SurfaceHeights> heights;
+    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::sim::WaterSurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
+    TArray<fudo::sim::WaterSurfaceHeights> heights;
     heights.SetNum(fudo::core::GetCellsPerChunk(space));
     // Without anything that draws the lower surfaces, the one on top of the ground goes on up to the entrances
     const int32 chunkCount = IsLowerSurfaceDrawn ? water.GetChunkCount() : 0;
     for (int32 i = 0; i < chunkCount; ++i)
     {
-        if (!water.GetLowerSurfaceHeights(i, std::span<fudo::sim::SurfaceHeights>(heights.GetData(), static_cast<std::size_t>(heights.Num()))))
+        if (!water.GetLowerSurfaceHeights(i, std::span<fudo::sim::WaterSurfaceHeights>(heights.GetData(), static_cast<std::size_t>(heights.Num()))))
         {
             continue;
         }

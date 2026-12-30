@@ -18,8 +18,8 @@
 
 #include "ChunkActivity.h"
 #include "LowerLayers.h"
-#include "LowerSurfaces.h"
 #include "LowerWater.h"
+#include "LowerWaterSurfaces.h"
 #include "TopWater.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
@@ -116,10 +116,10 @@ core::ValidationResult Water::ValidateGround(std::span<const float> groundHeight
         return core::MakeError(core::ErrorCode::InvalidArgument, "a water chunk needs one ground height for each of its columns");
     }
     // False for NaN too
-    const auto isInRange = [](float height) { return std::abs(height) <= MaxGroundHeight; };
+    const auto isInRange = [](float height) { return std::abs(height) <= MaxWaterGroundHeight; };
     if (!std::all_of(groundHeights.begin(), groundHeights.end(), isInRange))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxGroundHeight");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxWaterGroundHeight");
     }
     return water::LowerLayers::Validate(groundHeights, lowerLayers);
 }
@@ -165,9 +165,10 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
         return core::MakeError(core::ErrorCode::OutOfRange, "there is no water chunk at the position");
     }
     // Written so that NaN fails too
-    if (!(command.Volume > 0.0f && GetAddedDepth(command, Desc) <= MaxAddedDepth))
+    if (!(command.Volume > 0.0f && GetAddedDepth(command, Desc) <= MaxAddedWaterDepth))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not deeper than MaxAddedDepth");
+        return core::MakeError(
+            core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not deeper than MaxAddedWaterDepth");
     }
     return core::MakeSuccess();
 }
@@ -190,10 +191,10 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
         return core::Unexpected{ columns.GetError() };
     }
     // Written so that NaN fails too
-    if (!(command.VolumePerSecond > 0.0f && GetStepDepth(command, *columns, Desc) <= MaxAddedDepth))
+    if (!(command.VolumePerSecond > 0.0f && GetStepDepth(command, *columns, Desc) <= MaxAddedWaterDepth))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument,
-            "SetWaterSourceCommand::VolumePerSecond must be more than 0, and one step of it not deeper than MaxAddedDepth");
+            "SetWaterSourceCommand::VolumePerSecond must be more than 0, and one step of it not deeper than MaxAddedWaterDepth");
     }
     return core::MakeSuccess();
 }
@@ -324,38 +325,25 @@ void Water::ApplySourcesAndDrains()
     }
 }
 
-void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const
+std::optional<WaterLayer> Water::FindLayer(const core::WorldPos& pos) const
 {
-    const water::WaterGrids& top = GetTopGrids();
-    const bool hasRightSize = velocities.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
-    FUDO_ASSERT_MSG(hasRightSize, "velocities must have one element for each column of a chunk");
-    if (!hasRightSize)
-    {
-        return;
-    }
-    const core::ColumnChunkCoord chunk = top.Depths.GetChunkCoord(index);
-    const ChunkReader flowsX(top.FlowsX, chunk);
-    const ChunkReader flowsY(top.FlowsY, chunk);
-    const std::span<const float> depths = top.Depths.GetChunkData(index);
-    const float cellSize = static_cast<float>(Desc.Space.CellSize);
-    // Where the top layer is joined to lower ones, the water also flows through those pipes
-    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(index);
-    core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
-        const water::ColumnFlows topFlows = GetColumnFlows(flowsX, flowsY, local);
-        const water::ColumnFlows flows = lowerFlows.empty() ? topFlows : water::AddFlows(topFlows, lowerFlows[column]);
-        velocities[column] = water::GetVelocity(flows, depths[column], cellSize);
-    });
+    const std::optional<water::LayerId> id = FindLayerId(pos);
+    return id.has_value() ? std::optional(GetLayer(*id)) : std::nullopt;
 }
 
-WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
+std::optional<water::LayerId> Water::FindLayerId(const core::WorldPos& pos) const
 {
-    const water::WaterGrids& top = GetTopGrids();
-    const water::ColumnFlows topFlows = GetColumnFlows(top, column);
-    const core::CellPlace place = top.Depths.GetCellPlace(column);
-    const std::size_t index = static_cast<std::size_t>(place.Cell);
-    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(place.Chunk);
-    const water::ColumnFlows flows = lowerFlows.empty() ? topFlows : water::AddFlows(topFlows, lowerFlows[index]);
-    return water::GetVelocity(flows, top.Depths.GetChunkData(place.Chunk)[index], static_cast<float>(Desc.Space.CellSize));
+    const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
+    if (column.HasError())
+    {
+        return std::nullopt;
+    }
+    const std::optional<core::CellPlace> place = GetTopGrids().Depths.FindCellPlace(*column);
+    if (!place.has_value())
+    {
+        return std::nullopt;
+    }
+    return GetLower().GetLayers().FindLayer(place->Chunk, place->Cell, pos.Z);
 }
 
 WaterLayer Water::GetLayer(const water::LayerId& id) const
@@ -375,82 +363,16 @@ WaterLayer Water::GetLayer(const water::LayerId& id) const
     };
 }
 
-void Water::ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const
+bool Water::IsUnderwater(const core::WorldPos& pos) const
 {
-    const std::optional<core::CellPlace> place = GetTopGrids().Depths.FindCellPlace(column);
-    if (!place.has_value())
+    const std::optional<WaterLayer> layer = FindLayer(pos);
+    if (!layer.has_value())
     {
-        return;
+        return false;
     }
-    fn(GetLayer(water::LayerId{ place->Chunk, place->Cell, water::TopLayer }));
-    GetLower().ForEachLayer(place->Chunk, place->Cell, static_cast<float>(Desc.Space.CellSize), fn);
-}
-
-void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const
-{
-    const core::ColumnCoord firstColumn = core::ChunkToCell(Desc.Space, GetTopGrids().Depths.GetChunkCoord(index));
-    GetLower().ForEachLayerInChunk(index, static_cast<float>(Desc.Space.CellSize), [&](int32_t column, const WaterLayer& layer) {
-        fn(firstColumn + core::IndexToLocal(Desc.Space, column), layer);
-    });
-}
-
-void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerSurfaceColumn>)> fn) const
-{
-    water::ForEachLowerSurface(GetTopGrids(), GetLower().GetLayers(), index, [this](const water::LayerId& id) { return GetLayer(id); }, fn);
-}
-
-bool Water::GetLowerSurfaceHeights(int32_t index, std::span<SurfaceHeights> heights) const
-{
-    const bool hasRightSize = heights.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
-    FUDO_ASSERT_MSG(hasRightSize, "heights must have one element for each column of a chunk");
-    return hasRightSize && water::GetLowerSurfaceHeights(GetTopGrids(), GetLower().GetLayers(), index, heights);
-}
-
-int32_t Water::GetChunkCount() const
-{
-    return GetTopGrids().Depths.GetChunkCount();
-}
-
-core::ChunkView<float, core::ColumnSpace> Water::GetDepthView(int32_t index) const
-{
-    return GetTopGrids().Depths.GetChunkView(index);
-}
-
-core::ChunkView<float, core::ColumnSpace> Water::GetGroundHeightView(int32_t index) const
-{
-    return GetTopGrids().GroundHeights.GetChunkView(index);
-}
-
-float Water::GetDepth(const core::ColumnCoord& column) const
-{
-    const float* depth = GetTopGrids().Depths.TryGet(column);
-    return depth != nullptr ? *depth : 0.0f;
-}
-
-const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
-{
-    return GetTopGrids().GroundHeights.TryGet(column);
-}
-
-std::optional<water::LayerId> Water::FindLayerId(const core::WorldPos& pos) const
-{
-    const core::Result<core::ColumnCoord> column = core::TryWorldToCell(Desc.Space, pos);
-    if (column.HasError())
-    {
-        return std::nullopt;
-    }
-    const std::optional<core::CellPlace> place = GetTopGrids().Depths.FindCellPlace(*column);
-    if (!place.has_value())
-    {
-        return std::nullopt;
-    }
-    return GetLower().GetLayers().FindLayer(place->Chunk, place->Cell, pos.Z);
-}
-
-std::optional<WaterLayer> Water::FindLayer(const core::WorldPos& pos) const
-{
-    const std::optional<water::LayerId> id = FindLayerId(pos);
-    return id.has_value() ? std::optional(GetLayer(*id)) : std::nullopt;
+    // Always below the ceiling, since the layer was found by the height
+    const double heightAboveFloor = pos.Z - static_cast<double>(layer->Floor);
+    return heightAboveFloor >= 0.0 && heightAboveFloor < static_cast<double>(layer->Depth);
 }
 
 std::optional<WaterSurface> Water::FindSurface(const core::WorldPos& pos) const
@@ -501,15 +423,94 @@ std::optional<water::ColumnWater> Water::FindColumnWaterOpenTo(const water::Laye
     return water::ColumnWater{ GetLayer(wall).Floor, 0.0f, WaterVelocity{} };
 }
 
-bool Water::IsUnderwater(const core::WorldPos& pos) const
+void Water::ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const
 {
-    const std::optional<WaterLayer> layer = FindLayer(pos);
-    if (!layer.has_value())
+    const std::optional<core::CellPlace> place = GetTopGrids().Depths.FindCellPlace(column);
+    if (!place.has_value())
     {
-        return false;
+        return;
     }
-    // Always below the ceiling, since the layer was found by the height
-    const double heightAboveFloor = pos.Z - static_cast<double>(layer->Floor);
-    return heightAboveFloor >= 0.0 && heightAboveFloor < static_cast<double>(layer->Depth);
+    fn(GetLayer(water::LayerId{ place->Chunk, place->Cell, water::TopLayer }));
+    GetLower().ForEachLayer(place->Chunk, place->Cell, static_cast<float>(Desc.Space.CellSize), fn);
+}
+
+float Water::GetDepth(const core::ColumnCoord& column) const
+{
+    const float* depth = GetTopGrids().Depths.TryGet(column);
+    return depth != nullptr ? *depth : 0.0f;
+}
+
+const float* Water::TryGetGroundHeight(const core::ColumnCoord& column) const
+{
+    return GetTopGrids().GroundHeights.TryGet(column);
+}
+
+int32_t Water::GetChunkCount() const
+{
+    return GetTopGrids().Depths.GetChunkCount();
+}
+
+core::ChunkView<float, core::ColumnSpace> Water::GetDepthView(int32_t index) const
+{
+    return GetTopGrids().Depths.GetChunkView(index);
+}
+
+core::ChunkView<float, core::ColumnSpace> Water::GetGroundHeightView(int32_t index) const
+{
+    return GetTopGrids().GroundHeights.GetChunkView(index);
+}
+
+void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) const
+{
+    const water::WaterGrids& top = GetTopGrids();
+    const bool hasRightSize = velocities.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
+    FUDO_ASSERT_MSG(hasRightSize, "velocities must have one element for each column of a chunk");
+    if (!hasRightSize)
+    {
+        return;
+    }
+    const core::ColumnChunkCoord chunk = top.Depths.GetChunkCoord(index);
+    const ChunkReader flowsX(top.FlowsX, chunk);
+    const ChunkReader flowsY(top.FlowsY, chunk);
+    const std::span<const float> depths = top.Depths.GetChunkData(index);
+    const float cellSize = static_cast<float>(Desc.Space.CellSize);
+    // Where the top layer is joined to lower ones, the water also flows through those pipes
+    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(index);
+    core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
+        const water::ColumnFlows topFlows = GetColumnFlows(flowsX, flowsY, local);
+        const water::ColumnFlows flows = lowerFlows.empty() ? topFlows : water::AddFlows(topFlows, lowerFlows[column]);
+        velocities[column] = water::GetVelocity(flows, depths[column], cellSize);
+    });
+}
+
+WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
+{
+    const water::WaterGrids& top = GetTopGrids();
+    const water::ColumnFlows topFlows = GetColumnFlows(top, column);
+    const core::CellPlace place = top.Depths.GetCellPlace(column);
+    const std::size_t index = static_cast<std::size_t>(place.Cell);
+    const std::span<const water::ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(place.Chunk);
+    const water::ColumnFlows flows = lowerFlows.empty() ? topFlows : water::AddFlows(topFlows, lowerFlows[index]);
+    return water::GetVelocity(flows, top.Depths.GetChunkData(place.Chunk)[index], static_cast<float>(Desc.Space.CellSize));
+}
+
+void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const
+{
+    const core::ColumnCoord firstColumn = core::ChunkToCell(Desc.Space, GetTopGrids().Depths.GetChunkCoord(index));
+    GetLower().ForEachLayerInChunk(index, static_cast<float>(Desc.Space.CellSize), [&](int32_t column, const WaterLayer& layer) {
+        fn(firstColumn + core::IndexToLocal(Desc.Space, column), layer);
+    });
+}
+
+void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const
+{
+    water::ForEachLowerSurface(GetTopGrids(), GetLower().GetLayers(), index, [this](const water::LayerId& id) { return GetLayer(id); }, fn);
+}
+
+bool Water::GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const
+{
+    const bool hasRightSize = heights.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
+    FUDO_ASSERT_MSG(hasRightSize, "heights must have one element for each column of a chunk");
+    return hasRightSize && water::GetLowerSurfaceHeights(GetTopGrids(), GetLower().GetLayers(), index, heights);
 }
 } // namespace fudo::sim

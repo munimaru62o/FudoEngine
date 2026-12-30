@@ -12,7 +12,7 @@
 #include "Rendering/FudoWaterParametersComponent.h"
 #include "World/FudoWater.h"
 
-#include "fudo/sim/water/LowerWaterSurface.h"
+#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
 
 /** Gives the water to a material that reads it with FudoWater.ush, with the parameters that UFudoWaterParametersComponent describes. */
 namespace FudoWaterMaterial
@@ -41,7 +41,7 @@ inline void SetParameters(UMaterialInstanceDynamic& material, UTexture* surface,
 }
 
 /** A range of heights for a texture (cm): X the lowest, Y the highest. */
-[[nodiscard]] inline FVector2f MakeHeights(const fudo::sim::SurfaceHeights& heights)
+[[nodiscard]] inline FVector2f MakeHeights(const fudo::sim::WaterSurfaceHeights& heights)
 {
     // A height can be infinite, e.g. where a space is open to the sky. Far beyond any height, but still a finite number for the shader
     constexpr double Highest = 1.0e30;

@@ -20,20 +20,18 @@
 #include "World/FudoWater.h"
 #include "World/FudoWorldSubsystem.h"
 
-#include "fudo/sim/water/LowerWaterSurface.h"
+#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
 
 namespace
 {
-/** The columns that a plate goes past its chunk on each side: into the wall next to the water, and one more where it fades out. */
-constexpr int32 ColumnsPastChunk = 2;
-// The shader reads up to 2 columns away from a vertex
-static_assert(ColumnsPastChunk + 2 <= fudo::sim::LowerSurfaceBorder);
-
-/** A flat mesh with one vertex at the center of each column of a chunk and of ColumnsPastChunk around it. The middle of the chunk is at 0. */
+/**
+ * A flat mesh with one vertex at the center of each column of a chunk and of LowerWaterSurfaceWallColumns around it.
+ * The middle of the chunk is at 0.
+ */
 UStaticMesh* CreatePlateMesh(UObject* owner, int32 chunkColumns, double columnSize)
 {
     const FName slotName(TEXT("Water"));
-    const int32 verticesPerSide = chunkColumns + 2 * ColumnsPastChunk;
+    const int32 verticesPerSide = chunkColumns + 2 * fudo::sim::LowerWaterSurfaceWallColumns;
 
     FMeshDescription description;
     FStaticMeshAttributes attributes(description);

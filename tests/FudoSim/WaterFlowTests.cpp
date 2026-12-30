@@ -145,7 +145,7 @@ TEST_CASE("The velocity is the average flow through the water of the column", "[
     CHECK(velocity.Y == -2.0f);
 
     // A nearly dry column has none, instead of a huge speed
-    const float shallow = fudo::sim::MinVelocityDepth * 0.5f;
+    const float shallow = fudo::sim::MinWaterVelocityDepth * 0.5f;
     const WaterVelocity dry = fudo::sim::water::GetVelocity(ColumnFlows{ 1.0f, 1.0f, 1.0f, 1.0f }, shallow, 1.0f);
     CHECK(dry.X == 0.0f);
     CHECK(dry.Y == 0.0f);

@@ -14,11 +14,11 @@ namespace fudo::sim
 // The top layer is the one on the ground height of the column. It is open to the sky.
 
 /**
- * The ground heights, and the floors and ceilings of the lower layers, are from -MaxGroundHeight to MaxGroundHeight (m).
+ * The ground heights, and the floors and ceilings of the lower layers, are from -MaxWaterGroundHeight to MaxWaterGroundHeight (m).
  * Far beyond any real use, and far below the largest float, so nothing overflows in the calculation,
  * not even in a difference or a product of the values.
  */
-inline constexpr float MaxGroundHeight = 1.0e6f;
+inline constexpr float MaxWaterGroundHeight = 1.0e6f;
 
 /**
  * @struct LowerWaterLayer

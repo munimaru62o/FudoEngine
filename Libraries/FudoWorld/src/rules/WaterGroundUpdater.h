@@ -21,12 +21,12 @@
 namespace fudo::world::rules
 {
 /**
- * A height of the terrain (m) as one that the water accepts: from WaterAreaDesc::FloorHeight to sim::MaxGroundHeight.
+ * A height of the terrain (m) as one that the water accepts: from WaterAreaDesc::FloorHeight to sim::MaxWaterGroundHeight.
  * The terrain can be lower or higher than that.
  */
 [[nodiscard]] inline float ToWaterHeight(const WaterAreaDesc& area, double height)
 {
-    return static_cast<float>(std::clamp(height, static_cast<double>(area.FloorHeight), static_cast<double>(sim::MaxGroundHeight)));
+    return static_cast<float>(std::clamp(height, static_cast<double>(area.FloorHeight), static_cast<double>(sim::MaxWaterGroundHeight)));
 }
 
 /**
