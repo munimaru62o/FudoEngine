@@ -32,14 +32,11 @@ namespace
  */
 struct SurfaceLayer
 {
-    /** std::nullopt in a wall. */
+    /** The top layer where the water of the surface goes on in the open. std::nullopt if no layer is open to the surface, e.g. in a wall. */
     std::optional<LayerId> Id;
 
     /** Whether this surface draws the water of the layer. If not, it only needs the values, and another surface draws it. */
     bool IsDrawn = false;
-
-    /** Whether the water of the surface goes on in the top layer here. Also where that is dry, so Id is reset (see SetWater). */
-    bool IsOpenGround = false;
 };
 
 /**
@@ -319,7 +316,7 @@ class SurfaceFinder
                 if (!FoundLayers[GetFoundIndex(index, layer)])
                 {
                     FindSurface(index, layer);
-                    fn(std::span<SurfaceLayer>(Surface));
+                    fn(std::span<const SurfaceLayer>(Surface));
                 }
             }
         }
@@ -368,7 +365,7 @@ class SurfaceFinder
 
     void Add(int32_t index, const LayerId& id, bool isDrawn)
     {
-        Surface[static_cast<std::size_t>(index)] = SurfaceLayer{ id, isDrawn, id.Layer == TopLayer };
+        Surface[static_cast<std::size_t>(index)] = SurfaceLayer{ id, isDrawn };
         FoundColumns.push_back(index);
     }
 
@@ -420,11 +417,14 @@ class SurfaceFinder
 
 /**
  * Sets the water of the columns from their layers.
- * Dry ground next to the open water becomes a wall in surface: it can be a hill over a passage, far above the level to go on flat at.
+ *
+ * @return The columns that have the level of their layer. All others count as walls, and get their level from FillWallLevels.
+ *         That is also dry ground next to the open water: it can be a hill over a passage, far above the level to go on flat at.
  */
-void SetWater(std::span<SurfaceLayer> surface, std::vector<LowerSurfaceColumn>& columns, core::FunctionRef<WaterLayer(const LayerId&)> getLayer)
+std::vector<bool> SetWater(
+    std::span<const SurfaceLayer> surface, std::span<LowerSurfaceColumn> columns, core::FunctionRef<WaterLayer(const LayerId&)> getLayer)
 {
-    columns.assign(surface.size(), LowerSurfaceColumn{});
+    std::vector<bool> leveledColumns(surface.size());
     for (std::size_t i = 0; i < surface.size(); ++i)
     {
         if (!surface[i].Id.has_value())
@@ -432,16 +432,18 @@ void SetWater(std::span<SurfaceLayer> surface, std::vector<LowerSurfaceColumn>& 
             continue;
         }
         const WaterLayer water = getLayer(*surface[i].Id);
-        if (surface[i].Id->Layer == TopLayer && !IsWet(water.Depth))
+        const bool isDryGround = surface[i].Id->Layer == TopLayer && !IsWet(water.Depth);
+        if (isDryGround)
         {
-            surface[i].Id.reset();
             continue;
         }
         const float depth = GetFilledHeight(water);
         columns[i].Level = water.Floor + depth;
         columns[i].Depth = depth;
         columns[i].Velocity = water.Velocity;
+        leveledColumns[i] = true;
     }
+    return leveledColumns;
 }
 
 /** Whether there is water in a column that the surface draws, or right around one, where it still fades out. */
@@ -463,16 +465,15 @@ bool HasWaterToDraw(const SurfaceArea& area, std::span<const SurfaceLayer> surfa
     return false;
 }
 
-/** Gives the columns in walls a level from the columns around them, so the surface goes on flat into the walls. */
-void FillWallLevels(const SurfaceArea& area, std::span<const SurfaceLayer> surface, std::span<LowerSurfaceColumn> columns)
+/**
+ * Gives the columns in walls a level from the columns around them, so the surface goes on flat into the walls.
+ *
+ * @param leveledColumns From SetWater. A copy, since the columns that get a level are added to it.
+ */
+void FillWallLevels(const SurfaceArea& area, std::vector<bool> leveledColumns, std::span<LowerSurfaceColumn> columns)
 {
     // A mesh fades out over the 2 columns next to the water. The others are not seen
     constexpr int32_t FilledColumns = 2;
-    std::vector<bool> leveledColumns(surface.size());
-    for (std::size_t i = 0; i < surface.size(); ++i)
-    {
-        leveledColumns[i] = surface[i].Id.has_value();
-    }
     std::vector<std::pair<int32_t, float>> filled;
     for (int32_t i = 0; i < FilledColumns; ++i)
     {
@@ -543,9 +544,12 @@ std::vector<bool> FindColumnsNearLower(const SurfaceArea& area, std::span<const 
 /**
  * Sets the heights that other surfaces draw at in each column. The levels must be set already, also in the walls.
  * OwnHeights are only those of the layer, and in a wall only the level. DivideOwnHeights adds the ground around them.
+ *
+ * @param openColumns    See FindOpenColumns.
+ * @param leveledColumns From SetWater.
  */
 void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area, const std::vector<bool>& openColumns,
-    std::span<const SurfaceLayer> surface, std::span<LowerSurfaceColumn> columns)
+    std::span<const SurfaceLayer> surface, const std::vector<bool>& leveledColumns, std::span<LowerSurfaceColumn> columns)
 {
     const std::vector<bool> nearColumns = FindColumnsNearLower(area, surface);
     for (int32_t index = 0; index < area.GetCount(); ++index)
@@ -559,13 +563,12 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const Surfac
         LowerSurfaceColumn& column = columns[static_cast<std::size_t>(index)];
         if (layer.IsDrawn)
         {
-            // Only dry open ground has no layer here (see SetWater)
-            const HeightRange own = layers.GetSpace(grids, layer.Id.value_or(*top));
+            const HeightRange own = layers.GetSpace(grids, *layer.Id);
             column.OwnHeights = SurfaceHeights{ own.Floor, own.Ceiling };
             continue;
         }
         // Only if this surface is open to it: a cave deep under an entrance has walls there
-        const bool isOpenGround = layer.IsOpenGround && openColumns[static_cast<std::size_t>(index)];
+        const bool isOpenGround = layer.Id.has_value() && layer.Id->Layer == TopLayer && openColumns[static_cast<std::size_t>(index)];
         if (isOpenGround || !nearColumns[static_cast<std::size_t>(index)])
         {
             // Not a wall of the passage, but the open ground. Another surface goes on flat into it, also where it is dry (e.g. a rock in a river)
@@ -573,10 +576,11 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const Surfac
             continue;
         }
         // Behind a thin wall, there can be another space at the height of this surface
-        const LayerId other = layer.Id.has_value() ? *layer.Id : layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level));
+        const bool isWall = !leveledColumns[static_cast<std::size_t>(index)];
+        const LayerId other = isWall ? layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level)) : *layer.Id;
         const HeightRange space = layers.GetSpace(grids, other);
         column.OtherHeights = SurfaceHeights{ space.Floor, space.Ceiling };
-        if (!layer.Id.has_value())
+        if (isWall)
         {
             column.OwnHeights = SurfaceHeights{ column.Level, column.Level };
         }
@@ -678,15 +682,15 @@ void ForEachLowerSurface(const WaterGrids& grids, const LowerLayers& layers, int
     }
     std::vector<std::vector<LowerSurfaceColumn>> surfaces;
     SurfaceFinder finder(grids, layers, area);
-    finder.ForEachSurface([&](std::span<SurfaceLayer> surface) {
-        std::vector<LowerSurfaceColumn> columns;
-        SetWater(surface, columns, getLayer);
+    finder.ForEachSurface([&](std::span<const SurfaceLayer> surface) {
+        std::vector<LowerSurfaceColumn> columns(surface.size());
+        const std::vector<bool> leveledColumns = SetWater(surface, columns, getLayer);
         if (!HasWaterToDraw(area, surface, columns))
         {
             return;
         }
-        FillWallLevels(area, surface, columns);
-        SetHeights(grids, layers, area, finder.GetOpenColumns(), surface, columns);
+        FillWallLevels(area, leveledColumns, columns);
+        SetHeights(grids, layers, area, finder.GetOpenColumns(), surface, leveledColumns, columns);
         surfaces.push_back(std::move(columns));
     });
     DivideOwnHeights(grids, layers, area, surfaces);

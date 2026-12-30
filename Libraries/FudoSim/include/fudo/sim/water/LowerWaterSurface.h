@@ -52,6 +52,7 @@ struct LowerSurfaceColumn
     /**
      * The height of the water surface (m), at most up to the ceiling. The floor where it is dry.
      * In a wall, about the level of the columns next to it, so the surface goes on flat into the wall.
+     * Behind a thin wall, that can be in another space, e.g. a cave. OtherHeights keeps the surface from being drawn there.
      */
     float Level = 0.0f;
 
