@@ -126,9 +126,9 @@ class Water
      * Fails with ErrorCode::AlreadyExists if the chunk exists, or ErrorCode::InvalidArgument for wrong heights or layers.
      *
      * @param groundHeights The height of the ground in each column (m), in the order of LocalToIndex. They are copied.
-     *                      There must be GetCellsPerChunk(GetSpace()) of them, each within MaxGroundHeight.
+     *                      There must be GetCellsPerChunk(GetSpace()) of them, each within MaxWaterGroundHeight.
      * @param lowerLayers   The spaces for water under the ground heights, in the order of their columns,
-     *                      and from the highest to the lowest in a column. They are copied. Each must be within MaxGroundHeight,
+     *                      and from the highest to the lowest in a column. They are copied. Each must be within MaxWaterGroundHeight,
      *                      and under the ground height and the floor of the layer over it.
      */
     [[nodiscard]] core::ValidationResult CreateChunk(
@@ -161,10 +161,10 @@ class Water
      *
      * Fails (and queues nothing):
      * - AddWaterCommand: with ErrorCode::OutOfRange if the position is not in a chunk of the water,
-     *   or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedDepth on the column.
+     *   or ErrorCode::InvalidArgument if the volume is not more than 0 or is deeper than MaxAddedWaterDepth on the column.
      * - SetWaterSourceCommand and SetWaterDrainCommand: with ErrorCode::OutOfRange if a column of the box is in no chunk of the water,
      *   or ErrorCode::InvalidArgument if the box has no column center inside or its bottom is above its top,
-     *   or for a source if the volume per second is not more than 0 or one step of it is deeper than MaxAddedDepth on its columns.
+     *   or for a source if the volume per second is not more than 0 or one step of it is deeper than MaxAddedWaterDepth on its columns.
      * - The commands that remove never fail.
      */
     [[nodiscard]] core::ValidationResult Enqueue(const WaterCommand& command);
@@ -242,7 +242,7 @@ class Water
     /**
      * Writes the velocity of the top layer in each column of the i-th chunk, in the order of LocalToIndex, e.g. to draw how it flows.
      * It is the average of the flows on the two sides of the column along each axis, divided by the area of the water they pass through.
-     * Columns shallower than MinVelocityDepth have none.
+     * Columns shallower than MinWaterVelocityDepth have none.
      *
      * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      */

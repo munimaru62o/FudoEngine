@@ -343,7 +343,7 @@ TEST_CASE("Terrain above the limit of the water is ground at the limit", "[world
     constexpr int32_t LastCell = std::numeric_limits<int32_t>::max();
     REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, LastCell }, Stone }).IsSuccess());
     world.Step();
-    CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == fudo::sim::MaxGroundHeight);
+    CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == fudo::sim::MaxWaterGroundHeight);
     CHECK(GetSpaces(world, ColumnCoord{ 0, 0 }).size() == 1);
 
     // The spaces under it are cut at the limit too: one reaches over it, and one is completely above it
@@ -352,7 +352,7 @@ TEST_CASE("Terrain above the limit of the water is ground at the limit", "[world
     world.Step();
     const std::vector<Space> spaces = GetSpaces(world, ColumnCoord{ 0, 0 });
     REQUIRE(spaces.size() == 2);
-    CHECK(spaces[1] == Space{ CellHeight, fudo::sim::MaxGroundHeight });
+    CHECK(spaces[1] == Space{ CellHeight, fudo::sim::MaxWaterGroundHeight });
 }
 
 TEST_CASE("The ground and the layers match the terrain for any sizes of the cells and chunks", "[world][water]")

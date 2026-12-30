@@ -106,10 +106,10 @@ core::ValidationResult LowerLayers::Validate(std::span<const float> groundHeight
             return core::MakeError(core::ErrorCode::InvalidArgument, "the lower water layers must be in the order of their columns");
         }
         // Written so that NaN fails too
-        if (!(layer.Floor >= -MaxGroundHeight && layer.Ceiling <= MaxGroundHeight && layer.Floor < layer.Ceiling))
+        if (!(layer.Floor >= -MaxWaterGroundHeight && layer.Ceiling <= MaxWaterGroundHeight && layer.Floor < layer.Ceiling))
         {
             return core::MakeError(
-                core::ErrorCode::InvalidArgument, "the floor of a lower water layer must be under its ceiling, and both within MaxGroundHeight");
+                core::ErrorCode::InvalidArgument, "the floor of a lower water layer must be under its ceiling, and both within MaxWaterGroundHeight");
         }
         const bool isHighest = i == 0 || layers[i - 1].ColumnIndex != layer.ColumnIndex;
         const float floorAbove = isHighest ? groundHeights[static_cast<std::size_t>(layer.ColumnIndex)] : layers[i - 1].Floor;

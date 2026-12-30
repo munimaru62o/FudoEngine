@@ -44,7 +44,7 @@ using fudo::sim::LowerWaterLayer;
 using fudo::sim::LowerWaterSurfaceBorder;
 using fudo::sim::LowerWaterSurfaceColumn;
 using fudo::sim::LowerWaterSurfaceWallColumns;
-using fudo::sim::MaxGroundHeight;
+using fudo::sim::MaxWaterGroundHeight;
 using fudo::sim::RemoveWaterDrainCommand;
 using fudo::sim::SetWaterDrainCommand;
 using fudo::sim::SetWaterSourceCommand;
@@ -1268,7 +1268,7 @@ TEST_CASE("Wrong lower layers are rejected and create nothing", "[sim][water][la
         std::vector{ LowerWaterLayer{ 0, -1.0f, -1.0f } },                                     // Without a height
         std::vector{ LowerWaterLayer{ 0, NaN, -1.0f } },
         std::vector{ LowerWaterLayer{ 0, -2.0f, NaN } },
-        std::vector{ LowerWaterLayer{ 0, -2.0f * MaxGroundHeight, -1.0f } });
+        std::vector{ LowerWaterLayer{ 0, -2.0f * MaxWaterGroundHeight, -1.0f } });
     Water water = MakeWater(ValidDesc);
     CHECK(water.CreateChunk(ColumnChunkCoord{ 0, 0 }, ground, layers).GetError().Code == ErrorCode::InvalidArgument);
     CHECK(water.GetChunkCount() == 0);

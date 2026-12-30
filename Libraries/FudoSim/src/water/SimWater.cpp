@@ -116,10 +116,10 @@ core::ValidationResult Water::ValidateGround(std::span<const float> groundHeight
         return core::MakeError(core::ErrorCode::InvalidArgument, "a water chunk needs one ground height for each of its columns");
     }
     // False for NaN too
-    const auto isInRange = [](float height) { return std::abs(height) <= MaxGroundHeight; };
+    const auto isInRange = [](float height) { return std::abs(height) <= MaxWaterGroundHeight; };
     if (!std::all_of(groundHeights.begin(), groundHeights.end(), isInRange))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxGroundHeight");
+        return core::MakeError(core::ErrorCode::InvalidArgument, "the ground heights must be within MaxWaterGroundHeight");
     }
     return water::LowerLayers::Validate(groundHeights, lowerLayers);
 }
@@ -165,9 +165,10 @@ core::ValidationResult Water::ValidateCommand(const AddWaterCommand& command) co
         return core::MakeError(core::ErrorCode::OutOfRange, "there is no water chunk at the position");
     }
     // Written so that NaN fails too
-    if (!(command.Volume > 0.0f && GetAddedDepth(command, Desc) <= MaxAddedDepth))
+    if (!(command.Volume > 0.0f && GetAddedDepth(command, Desc) <= MaxAddedWaterDepth))
     {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not deeper than MaxAddedDepth");
+        return core::MakeError(
+            core::ErrorCode::InvalidArgument, "AddWaterCommand::Volume must be more than 0 and not deeper than MaxAddedWaterDepth");
     }
     return core::MakeSuccess();
 }
@@ -190,10 +191,10 @@ core::ValidationResult Water::ValidateCommand(const SetWaterSourceCommand& comma
         return core::Unexpected{ columns.GetError() };
     }
     // Written so that NaN fails too
-    if (!(command.VolumePerSecond > 0.0f && GetStepDepth(command, *columns, Desc) <= MaxAddedDepth))
+    if (!(command.VolumePerSecond > 0.0f && GetStepDepth(command, *columns, Desc) <= MaxAddedWaterDepth))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument,
-            "SetWaterSourceCommand::VolumePerSecond must be more than 0, and one step of it not deeper than MaxAddedDepth");
+            "SetWaterSourceCommand::VolumePerSecond must be more than 0, and one step of it not deeper than MaxAddedWaterDepth");
     }
     return core::MakeSuccess();
 }

@@ -21,5 +21,5 @@ using WaterVelocity = core::Vec2<WaterVelocityTag, float>;
  * Columns shallower than this have no velocity (m).
  * The flows through a nearly dry column, divided by its tiny depth, would give speeds that mean nothing.
  */
-inline constexpr float MinVelocityDepth = 0.001f;
+inline constexpr float MinWaterVelocityDepth = 0.001f;
 } // namespace fudo::sim

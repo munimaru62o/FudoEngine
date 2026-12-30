@@ -47,7 +47,7 @@ struct WaterAreaDesc
     core::ColumnChunkCoord MaxChunk{ -1, -1 };
 
     /**
-     * The lowest height of the ground (m), within sim::MaxGroundHeight.
+     * The lowest height of the ground (m), within sim::MaxWaterGroundHeight.
      * It is the ground where the terrain has nothing solid above this height, e.g. where nothing was placed or everything was dug away.
      * There is no water below it, also not in a cave or a tunnel of the terrain.
      */
