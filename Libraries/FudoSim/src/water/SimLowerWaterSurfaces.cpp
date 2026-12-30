@@ -27,6 +27,16 @@ namespace fudo::sim::water
 {
 namespace
 {
+/** All heights of a column, without an end above or below. */
+constexpr WaterSurfaceHeights WholeColumnHeights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+
+/** The heights that a layer is open at. */
+WaterSurfaceHeights GetLayerHeights(const WaterGrids& grids, const LowerLayers& layers, const LayerId& id)
+{
+    const HeightRange space = layers.GetSpace(grids, id);
+    return WaterSurfaceHeights{ space.Floor, space.Ceiling };
+}
+
 /** Whether a chunk or one that its area reaches into has lower layers. If not, it has no lower surface. */
 bool HasLayersInArea(const WaterGrids& grids, const LowerLayers& layers, int32_t chunk)
 {
@@ -53,20 +63,25 @@ bool HasLayersInArea(const WaterGrids& grids, const LowerLayers& layers, int32_t
     return false;
 }
 
+/** Whether there is water in any layer of a column. */
+bool HasWaterInColumn(const WaterGrids& grids, const LowerLayers& layers, int32_t chunk, int32_t column)
+{
+    const LayerRange range = GetLayerRange(layers.GetChunk(chunk), column);
+    bool hasWater = false;
+    ForEachLayerUpward(range, [&](int32_t layer) {
+        const float depth = layers.GetDepth(grids, LayerId{ chunk, column, layer });
+        hasWater = hasWater || IsWet(depth);
+    });
+    return hasWater;
+}
+
 /** Whether there is water anywhere in the area. */
 bool HasWater(const WaterGrids& grids, const LowerLayers& layers, const LowerWaterSurfaceArea& area)
 {
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
         const std::optional<LayerId>& top = area.GetTop(index);
-        if (!top.has_value())
-        {
-            continue;
-        }
-        bool isWet = false;
-        ForEachLayerUpward(GetLayerRange(layers.GetChunk(top->Chunk), top->Column),
-            [&](int32_t layer) { isWet = isWet || IsWet(layers.GetDepth(grids, LayerId{ top->Chunk, top->Column, layer })); });
-        if (isWet)
+        if (top.has_value() && HasWaterInColumn(grids, layers, top->Chunk, top->Column))
         {
             return true;
         }
@@ -116,7 +131,10 @@ bool HasWaterToDraw(
             continue;
         }
         bool isWet = false;
-        area.ForEachAround(index, [&](int32_t around) { isWet = isWet || IsWet(columns[static_cast<std::size_t>(around)].Depth); });
+        area.ForEachAround(index, [&](int32_t around) {
+            const float depth = columns[static_cast<std::size_t>(around)].Depth;
+            isWet = isWet || IsWet(depth);
+        });
         if (isWet)
         {
             return true;
@@ -223,8 +241,7 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const LowerW
         LowerWaterSurfaceColumn& column = columns[static_cast<std::size_t>(index)];
         if (layer.IsDrawn)
         {
-            const HeightRange own = layers.GetSpace(grids, *layer.Id);
-            column.OwnHeights = WaterSurfaceHeights{ own.Floor, own.Ceiling };
+            column.OwnHeights = GetLayerHeights(grids, layers, *layer.Id);
             continue;
         }
         // Only if this surface is open to it: a cave deep under an entrance has walls there
@@ -232,14 +249,13 @@ void SetHeights(const WaterGrids& grids, const LowerLayers& layers, const LowerW
         if (isOpenGround || !nearColumns[static_cast<std::size_t>(index)])
         {
             // Not a wall of the passage, but the open ground. Another surface goes on flat into it, also where it is dry (e.g. a rock in a river)
-            column.OtherHeights = WaterSurfaceHeights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+            column.OtherHeights = WholeColumnHeights;
             continue;
         }
         // Behind a thin wall, there can be another space at the height of this surface
         const bool isWall = !leveledColumns[static_cast<std::size_t>(index)];
         const LayerId other = isWall ? layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level)) : *layer.Id;
-        const HeightRange space = layers.GetSpace(grids, other);
-        column.OtherHeights = WaterSurfaceHeights{ space.Floor, space.Ceiling };
+        column.OtherHeights = GetLayerHeights(grids, layers, other);
         if (isWall)
         {
             column.OwnHeights = WaterSurfaceHeights{ column.Level, column.Level };
@@ -266,7 +282,7 @@ WaterSurfaceHeights GetNearestHeights(const WaterSurfaceHeights& own, std::span<
     {
         return WaterSurfaceHeights{};
     }
-    WaterSurfaceHeights nearest{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+    WaterSurfaceHeights nearest = WholeColumnHeights;
     for (const std::span<const WaterSurfaceHeights> others : { layers, surfaces })
     {
         for (const WaterSurfaceHeights& other : others)
@@ -315,9 +331,10 @@ void DivideOwnHeights(
         }
         const LayerId& top = *area.GetTop(index);
         layerHeights.clear();
-        ForEachLayerUpward(GetLayerRange(layers.GetChunk(top.Chunk), top.Column), [&](int32_t layer) {
-            const HeightRange space = layers.GetSpace(grids, LayerId{ top.Chunk, top.Column, layer });
-            layerHeights.push_back(WaterSurfaceHeights{ space.Floor, space.Ceiling });
+        const LayerRange range = GetLayerRange(layers.GetChunk(top.Chunk), top.Column);
+        ForEachLayerUpward(range, [&](int32_t layer) {
+            const LayerId id{ top.Chunk, top.Column, layer };
+            layerHeights.push_back(GetLayerHeights(grids, layers, id));
         });
         for (std::size_t i = 0; i < ownHeights.size(); ++i)
         {
@@ -393,7 +410,7 @@ bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerLayers& layers, 
         if (drawnOpenColumns[static_cast<std::size_t>(index)])
         {
             // The whole column, also below the ground, where the surface goes on flat into the shore
-            result = WaterSurfaceHeights{ -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity() };
+            result = WholeColumnHeights;
             hasHeights = true;
             continue;
         }
