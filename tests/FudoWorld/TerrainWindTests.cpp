@@ -22,12 +22,12 @@
 #include "fudo/core/space/GridOverlap.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/water/Water.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindCommand.h"
-#include "fudo/sim/wind/WindVelocity.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Serialization.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindCommand.h"
+#include "fudo/wind/WindVelocity.h"
 #include "fudo/world/World.h"
 
 // The wind in a world, and how the terrain blocks it
@@ -44,10 +44,7 @@ using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
 using fudo::core::MaterialId;
-using fudo::sim::SetAmbientWindCommand;
 using fudo::sim::WaterDesc;
-using fudo::sim::WindDesc;
-using fudo::sim::WindVelocity;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
@@ -57,6 +54,9 @@ using fudo::tests::MakeWorld;
 using fudo::tests::MakeWorldDesc;
 using fudo::tests::RunSteps;
 using fudo::tests::Stone;
+using fudo::wind::SetAmbientWindCommand;
+using fudo::wind::WindDesc;
+using fudo::wind::WindVelocity;
 using fudo::world::WaterAreaDesc;
 using fudo::world::WindAreaDesc;
 using fudo::world::World;
@@ -405,7 +405,7 @@ TEST_CASE("The solid shares and the open faces match the terrain for any sizes o
     Fill(world, CellBox{ CellCoord{ -4, -3, -4 }, CellCoord{ -4, -3, -3 } }, EmptyMaterialId);
     world.Step();
 
-    const fudo::sim::Wind& windModule = *world.GetWind();
+    const fudo::wind::Wind& windModule = *world.GetWind();
     const fudo::core::MaterialRegistry& materials = world.GetMaterials();
     const CellCoord first = fudo::core::ChunkToCell(wind.Space, area.MinChunk);
     const int32_t lastLocal = fudo::core::GetChunkSizeInCells(wind.Space) - 1;

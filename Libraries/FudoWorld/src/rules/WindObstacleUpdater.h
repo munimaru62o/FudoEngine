@@ -11,9 +11,9 @@
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindObstacle.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindObstacle.h"
 #include "fudo/world/World.h"
 
 namespace fudo::world::rules
@@ -67,7 +67,7 @@ class WindObstacleUpdater
      * for the cells and faces over the terrain that changed since the last call.
      * The modules must be the same ones at every call.
      */
-    void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Wind& wind);
+    void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, wind::Wind& wind);
 
   private:
     /** Notes the wind cells of the area over a terrain chunk, and the cells before them, whose faces toward + reach into it. */
@@ -78,7 +78,7 @@ class WindObstacleUpdater
 
     /** Calculates the obstacles of a box of wind cells, and gives them to the wind. */
     void UpdateObstacles(
-        const core::CellBox& windCells, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Wind& wind);
+        const core::CellBox& windCells, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, wind::Wind& wind);
 
   private:
     core::GridSpace TerrainSpace;
@@ -100,6 +100,6 @@ class WindObstacleUpdater
     std::vector<core::CellBox> ChangedWindCells;
 
     /** The obstacles of one box of wind cells, along X first, then Y, then Z. */
-    std::vector<sim::WindObstacle> Obstacles;
+    std::vector<wind::WindObstacle> Obstacles;
 };
 } // namespace fudo::world::rules

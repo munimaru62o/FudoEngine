@@ -1,7 +1,7 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-#include "fudo/sim/wind/Wind.h"
+#include "fudo/wind/Wind.h"
 
 #include <algorithm>
 #include <array>
@@ -22,7 +22,7 @@
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/GridBlend.h"
 
-namespace fudo::sim
+namespace fudo::wind
 {
 namespace
 {
@@ -77,7 +77,7 @@ class OpenShareReader
     [[nodiscard]] float ToBefore(const core::CellCoord& local, int32_t axis) const
     {
         const float* before = OpenShares[axis].TryGetBefore(local, axis);
-        return before != nullptr ? *before : wind::GetEdgeFaceOpenShare(SolidShares.Get(local));
+        return before != nullptr ? *before : GetEdgeFaceOpenShare(SolidShares.Get(local));
     }
 
     [[nodiscard]] float ToNext(const core::CellCoord& local, int32_t axis) const { return OpenShares[axis].Get(local); }
@@ -293,7 +293,7 @@ class FaceSampler
         }
         const float* solidShare = Obstacles.SolidShares->TryGet(
             core::CellCoord{ static_cast<int32_t>(beyond[0]), static_cast<int32_t>(beyond[1]), static_cast<int32_t>(beyond[2]) });
-        return solidShare != nullptr ? Outside * wind::GetEdgeFaceOpenShare(*solidShare) : Outside;
+        return solidShare != nullptr ? Outside * GetEdgeFaceOpenShare(*solidShare) : Outside;
     }
 
     /** The faces of a chunk, empty if it does not exist. Looked up only if it is not the last chunk. */
@@ -677,7 +677,7 @@ void Wind::SetFixedFaces()
                 {
                     Velocities[axis].GetChunkData(i)[index] = 0.0f;
                 }
-                else if (wind::IsAmbientFace(isInterior, next != nullptr && *next != 0, ambientWind))
+                else if (IsAmbientFace(isInterior, next != nullptr && *next != 0, ambientWind))
                 {
                     Velocities[axis].GetChunkData(i)[index] = ambientWind;
                 }
@@ -710,7 +710,7 @@ void Wind::UpdateDivergences()
                 flowsIn[axis] = openShares.ToBefore(local, axis) * *velocities[axis].TryGetBefore(local, axis);
                 flowsOut[axis] = openShares.ToNext(local, axis) * velocities[axis].Get(local);
             }
-            divergences[index] = wind::GetDivergence(flowsOut, flowsIn, cellSize);
+            divergences[index] = GetDivergence(flowsOut, flowsIn, cellSize);
         });
     }
 }
@@ -732,11 +732,11 @@ void Wind::UpdatePressureWeights()
                 for (int32_t axis = 0; axis < AxisCount; ++axis)
                 {
                     const float ambientWind = AmbientWind[axis];
-                    if (!wind::IsAmbientFace(*interiors.TryGetBefore(local, axis) != 0, true, ambientWind))
+                    if (!IsAmbientFace(*interiors.TryGetBefore(local, axis) != 0, true, ambientWind))
                     {
                         cellWeights.Befores[axis] = openShares.ToBefore(local, axis);
                     }
-                    if (!wind::IsAmbientFace(true, *interiors.TryGetNext(local, axis) != 0, ambientWind))
+                    if (!IsAmbientFace(true, *interiors.TryGetNext(local, axis) != 0, ambientWind))
                     {
                         cellWeights.Nexts[axis] = openShares.ToNext(local, axis);
                     }
@@ -796,7 +796,7 @@ void Wind::SolvePressures()
                             openNeighborPressureSum += cellWeights.Nexts[axis] * *pressures.TryGetNext(local, axis);
                         }
                     }
-                    refinedPressures[index] = wind::RelaxPressure(openNeighborPressureSum, cellWeights.Sum, divergences[index], cellSize);
+                    refinedPressures[index] = RelaxPressure(openNeighborPressureSum, cellWeights.Sum, divergences[index], cellSize);
                 });
             }
         }
@@ -820,7 +820,7 @@ void Wind::SubtractPressureGradients()
                 // The closed faces and the faces that hold the ambient wind are not changed (see SetFixedFaces)
                 if (nextPressure == nullptr
                     || openShares.ToNext(local, axis) <= 0.0f
-                    || wind::IsAmbientFace(isInterior, *interiors.TryGetNext(local, axis) != 0, AmbientWind[axis]))
+                    || IsAmbientFace(isInterior, *interiors.TryGetNext(local, axis) != 0, AmbientWind[axis]))
                 {
                     continue;
                 }
@@ -881,4 +881,4 @@ WindVelocity Wind::FindVelocity(const core::WorldPos& pos) const
     };
     return WindVelocity{ sample(core::AxisX), sample(core::AxisY), sample(core::AxisZ) };
 }
-} // namespace fudo::sim
+} // namespace fudo::wind

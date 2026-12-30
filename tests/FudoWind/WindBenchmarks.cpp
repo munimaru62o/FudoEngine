@@ -13,8 +13,8 @@
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindVelocity.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindVelocity.h"
 
 // How long a step of the wind takes, in a region the size of a small level.
 // Hidden, since it takes a while and only means something in an optimized build. Run it with:
@@ -25,9 +25,9 @@ using fudo::core::CellCoord;
 using fudo::core::ChunkCoord;
 using fudo::core::GridSpace;
 using fudo::core::Result;
-using fudo::sim::Wind;
-using fudo::sim::WindDesc;
-using fudo::sim::WindVelocity;
+using fudo::wind::Wind;
+using fudo::wind::WindDesc;
+using fudo::wind::WindVelocity;
 
 namespace
 {
@@ -42,7 +42,7 @@ constexpr int32_t RegionFirstZ = -1;
 constexpr int32_t RegionLastZ = 1;
 } // namespace
 
-TEST_CASE("A step of the wind in a region the size of a small level", "[.][benchmark][sim][wind]")
+TEST_CASE("A step of the wind in a region the size of a small level", "[.][benchmark][wind]")
 {
     Result<Wind> created = Wind::Create(LevelDesc);
     REQUIRE(created.HasValue());

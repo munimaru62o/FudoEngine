@@ -5,7 +5,7 @@
 
 #include <array>
 
-namespace fudo::sim::wind
+namespace fudo::wind
 {
 // The calculations of the wind for one cell or one face.
 // They only use their arguments. Wind applies them to every cell.
@@ -66,4 +66,4 @@ namespace fudo::sim::wind
 {
     return (!isLowerInterior && !isUpperInterior) || IsInflowFace(isLowerInterior, isUpperInterior, ambientWind);
 }
-} // namespace fudo::sim::wind
+} // namespace fudo::wind

@@ -5,23 +5,23 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "wind/WindMath.h"
+#include "WindMath.h"
 
 using Catch::Approx;
-using fudo::sim::wind::GetDivergence;
-using fudo::sim::wind::GetEdgeFaceOpenShare;
-using fudo::sim::wind::IsAmbientFace;
-using fudo::sim::wind::IsInflowFace;
-using fudo::sim::wind::RelaxPressure;
+using fudo::wind::GetDivergence;
+using fudo::wind::GetEdgeFaceOpenShare;
+using fudo::wind::IsAmbientFace;
+using fudo::wind::IsInflowFace;
+using fudo::wind::RelaxPressure;
 
-TEST_CASE("GetEdgeFaceOpenShare leaves a face at the edge as open as the cell is", "[sim][wind]")
+TEST_CASE("GetEdgeFaceOpenShare leaves a face at the edge as open as the cell is", "[wind]")
 {
     CHECK(GetEdgeFaceOpenShare(0.0f) == 1.0f);
     CHECK(GetEdgeFaceOpenShare(0.25f) == 0.75f);
     CHECK(GetEdgeFaceOpenShare(1.0f) == 0.0f);
 }
 
-TEST_CASE("GetDivergence is how much more flows out of a cell than in", "[sim][wind]")
+TEST_CASE("GetDivergence is how much more flows out of a cell than in", "[wind]")
 {
     constexpr float CellSize = 2.0f;
     CHECK(GetDivergence({ 3.0f, -1.0f, 2.0f }, { 3.0f, -1.0f, 2.0f }, CellSize) == 0.0f);
@@ -29,7 +29,7 @@ TEST_CASE("GetDivergence is how much more flows out of a cell than in", "[sim][w
     CHECK(GetDivergence({ 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 3.0f }, CellSize) == Approx(-1.0f));
 }
 
-TEST_CASE("RelaxPressure gives the pressure that makes the divergence 0 if the neighbors stay", "[sim][wind]")
+TEST_CASE("RelaxPressure gives the pressure that makes the divergence 0 if the neighbors stay", "[wind]")
 {
     constexpr float CellSize = 0.5f;
     constexpr float OpenNeighborPressureSum = 3.0f;
@@ -43,7 +43,7 @@ TEST_CASE("RelaxPressure gives the pressure that makes the divergence 0 if the n
     CHECK(removedDivergence == Approx(Divergence));
 }
 
-TEST_CASE("IsInflowFace is true where the ambient wind blows from the edge into the interior", "[sim][wind]")
+TEST_CASE("IsInflowFace is true where the ambient wind blows from the edge into the interior", "[wind]")
 {
     // The edge toward - of the interior
     CHECK(IsInflowFace(false, true, 1.0f));
@@ -57,7 +57,7 @@ TEST_CASE("IsInflowFace is true where the ambient wind blows from the edge into 
     CHECK_FALSE(IsInflowFace(false, false, 1.0f));
 }
 
-TEST_CASE("IsAmbientFace is true between edge cells and on inflow faces", "[sim][wind]")
+TEST_CASE("IsAmbientFace is true between edge cells and on inflow faces", "[wind]")
 {
     CHECK(IsAmbientFace(false, false, 0.0f));
     CHECK(IsAmbientFace(false, true, 1.0f));

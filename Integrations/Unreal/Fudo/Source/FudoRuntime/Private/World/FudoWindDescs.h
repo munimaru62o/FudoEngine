@@ -5,7 +5,7 @@
 
 #include "CoreMinimal.h"
 
-#include "fudo/sim/wind/Wind.h"
+#include "fudo/wind/Wind.h"
 #include "fudo/world/World.h"
 
 class UFudoSettings;
@@ -17,7 +17,7 @@ class UWorld;
  */
 struct FWindDescs
 {
-    fudo::sim::WindDesc Wind;
+    fudo::wind::WindDesc Wind;
     fudo::world::WindAreaDesc Area;
 };
 

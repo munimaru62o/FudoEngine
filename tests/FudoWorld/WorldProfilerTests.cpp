@@ -16,9 +16,9 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/sim/water/Water.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindVelocity.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindVelocity.h"
 #include "fudo/world/World.h"
 
 using fudo::core::ChunkCoord;
@@ -28,11 +28,11 @@ using fudo::core::EmptyMaterialId;
 using fudo::core::GridSpace;
 using fudo::core::MaterialDef;
 using fudo::sim::WaterDesc;
-using fudo::sim::WindDesc;
-using fudo::sim::WindVelocity;
 using fudo::terrain::TerrainDesc;
 using fudo::tests::EarthGravity;
 using fudo::tests::ProfilerSpy;
+using fudo::wind::WindDesc;
+using fudo::wind::WindVelocity;
 using fudo::world::WaterAreaDesc;
 using fudo::world::WindAreaDesc;
 using fudo::world::World;

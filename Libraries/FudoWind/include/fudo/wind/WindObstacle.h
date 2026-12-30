@@ -5,7 +5,7 @@
 
 #include <array>
 
-namespace fudo::sim
+namespace fudo::wind
 {
 /**
  * @struct WindObstacle
@@ -27,4 +27,4 @@ struct WindObstacle
      */
     std::array<float, 3> NextOpenShares{ 1.0f, 1.0f, 1.0f };
 };
-} // namespace fudo::sim
+} // namespace fudo::wind

@@ -15,12 +15,12 @@
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/Api.h"
-#include "fudo/sim/wind/WindCommand.h"
-#include "fudo/sim/wind/WindObstacle.h"
-#include "fudo/sim/wind/WindVelocity.h"
+#include "fudo/wind/Api.h"
+#include "fudo/wind/WindCommand.h"
+#include "fudo/wind/WindObstacle.h"
+#include "fudo/wind/WindVelocity.h"
 
-namespace fudo::sim
+namespace fudo::wind
 {
 /**
  * The fastest wind, along each axis (m/s). Far beyond any real wind,
@@ -78,7 +78,7 @@ struct WindDesc
 };
 
 /** Fails with ErrorCode::InvalidArgument if a value breaks its rule, including a cell size outside MinWindCellSize to MaxWindCellSize. */
-[[nodiscard]] FUDO_SIM_API core::ValidationResult Validate(const WindDesc& desc);
+[[nodiscard]] FUDO_WIND_API core::ValidationResult Validate(const WindDesc& desc);
 
 /**
  * @class Wind
@@ -126,7 +126,7 @@ class Wind
 
     /**
      * @struct CellPressureWeights
-     * @brief How much the pressure of each neighbor of a cell counts when the pressure of the cell is refined (see wind::RelaxPressure).
+     * @brief How much the pressure of each neighbor of a cell counts when the pressure of the cell is refined (see RelaxPressure).
      *
      * They depend only on what is solid and on which faces hold the ambient wind, so they are worked out once per Step,
      * and not in every iteration.
@@ -251,7 +251,7 @@ class Wind
      *
      * @note In a cell that is partly solid, it is blended as anywhere else. It drops to 0 at the side of a solid cell.
      */
-    [[nodiscard]] FUDO_SIM_API WindVelocity FindVelocity(const core::WorldPos& pos) const;
+    [[nodiscard]] FUDO_WIND_API WindVelocity FindVelocity(const core::WorldPos& pos) const;
 
     // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the wind.
 
@@ -266,7 +266,7 @@ class Wind
      *
      * @param velocities Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      */
-    FUDO_SIM_API void GetVelocities(int32_t index, std::span<WindVelocity> velocities) const;
+    FUDO_WIND_API void GetVelocities(int32_t index, std::span<WindVelocity> velocities) const;
 
   private:
     // The parts of a Step, in order. Each visits every cell (ApplyForces only the cells of the forces),
@@ -341,4 +341,4 @@ class Wind
      */
     FlagGrid Interiors;
 };
-} // namespace fudo::sim
+} // namespace fudo::wind

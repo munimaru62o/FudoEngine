@@ -53,9 +53,9 @@ core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterArea
 }
 
 /** Creates the wind with every chunk of the area. */
-core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc& area)
+core::Result<wind::Wind> CreateWind(const wind::WindDesc& desc, const WindAreaDesc& area)
 {
-    core::Result<sim::Wind> wind = sim::Wind::Create(desc);
+    core::Result<wind::Wind> wind = wind::Wind::Create(desc);
     if (wind.HasError())
     {
         return wind;
@@ -90,7 +90,7 @@ core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc
  * How many Steps of the world one step of the wind lasts: windStepSeconds / worldStepSeconds, which must be a whole number.
  *
  * @param worldStepSeconds More than 0.
- * @param windStepSeconds  Has passed sim::Validate.
+ * @param windStepSeconds  Has passed wind::Validate.
  */
 core::Result<int32_t> GetWindStepInterval(double worldStepSeconds, double windStepSeconds)
 {
@@ -157,15 +157,15 @@ core::Result<World> World::Create(const WorldDesc& desc)
         waterModule = std::make_unique<sim::Water>(std::move(*created));
     }
 
-    std::unique_ptr<sim::Wind> windModule;
+    std::unique_ptr<wind::Wind> windModule;
     if (desc.Wind != nullptr)
     {
-        core::Result<sim::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
+        core::Result<wind::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };
         }
-        windModule = std::make_unique<sim::Wind>(std::move(*created));
+        windModule = std::make_unique<wind::Wind>(std::move(*created));
     }
     // Checked after the wind, whose StepSeconds CreateWind has validated
     int32_t windStepInterval = 1;
@@ -214,7 +214,7 @@ core::Result<World> World::Create(const WorldDesc& desc)
 }
 
 World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
-    std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
+    std::unique_ptr<wind::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
     std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval, const core::Profiler& profiler)
     : Materials(std::move(materials))
     , Terrain(std::move(terrainModule))
@@ -306,7 +306,7 @@ core::ValidationResult World::Enqueue(const sim::WaterCommand& command)
     return Water->Enqueue(command);
 }
 
-core::ValidationResult World::Enqueue(const sim::WindCommand& command)
+core::ValidationResult World::Enqueue(const wind::WindCommand& command)
 {
     if (Wind == nullptr)
     {

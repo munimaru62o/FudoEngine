@@ -16,10 +16,11 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(FudoCompileOptions)
 include(FudoTargets)
 
-# Libraries (dependencies always point downward: Core <- Sim / Terrain <- World)
+# Libraries (dependencies always point downward: Core <- Sim / Terrain / Wind <- World)
 add_subdirectory(Libraries/FudoCore)
 add_subdirectory(Libraries/FudoSim)
 add_subdirectory(Libraries/FudoTerrain)
+add_subdirectory(Libraries/FudoWind)
 add_subdirectory(Libraries/FudoWorld)
 
 if(FUDO_BUILD_TESTS)

@@ -73,7 +73,7 @@ WindObstacleUpdater::WindObstacleUpdater(const core::GridSpace& terrainSpace, co
 {
 }
 
-void WindObstacleUpdater::Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Wind& wind)
+void WindObstacleUpdater::Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, wind::Wind& wind)
 {
     ChangedWindCells.clear();
     const core::ChangeReadResult result =
@@ -134,14 +134,14 @@ void WindObstacleUpdater::NoteAllWindCells()
 }
 
 void WindObstacleUpdater::UpdateObstacles(
-    const core::CellBox& windCells, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Wind& wind)
+    const core::CellBox& windCells, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, wind::Wind& wind)
 {
     Obstacles.clear();
     // In the order SetObstacles takes them: X first, then Y, then Z
     core::ForEachCellInBox(windCells, [&](const core::CellCoord& windCell) {
         // Create checked that the terrain cells of the area, and of one wind cell beyond it, fit in int32_t
         const core::CellBox terrainCells = core::GetCellsInCell(WindSpace, windCell, TerrainSpace);
-        sim::WindObstacle obstacle{ static_cast<float>(terrainModule.GetSolidShare(terrainCells, materials)) };
+        wind::WindObstacle obstacle{ static_cast<float>(terrainModule.GetSolidShare(terrainCells, materials)) };
         for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
         {
             const core::CellBox faceCells = GetFaceTerrainCells(terrainCells, axis);

@@ -7,6 +7,8 @@
     { "from": "Libraries/FudoSim/src", "to": "Source/FudoEngine/FudoSim/src" },
     { "from": "Libraries/FudoTerrain/include", "to": "Source/FudoEngine/FudoTerrain/include" },
     { "from": "Libraries/FudoTerrain/src", "to": "Source/FudoEngine/FudoTerrain/src" },
+    { "from": "Libraries/FudoWind/include", "to": "Source/FudoEngine/FudoWind/include" },
+    { "from": "Libraries/FudoWind/src", "to": "Source/FudoEngine/FudoWind/src" },
     { "from": "Libraries/FudoWorld/include", "to": "Source/FudoEngine/FudoWorld/include" },
     { "from": "Libraries/FudoWorld/src", "to": "Source/FudoEngine/FudoWorld/src" },
     { "from": "LICENSE", "to": "LICENSE" }

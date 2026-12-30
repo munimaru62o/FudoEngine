@@ -5,7 +5,7 @@
 
 #include "fudo/core/space/Coord.h"
 
-namespace fudo::sim
+namespace fudo::wind
 {
 /** The tag of WindVelocity. Never defined; only a name. */
 struct WindVelocityTag;
@@ -16,4 +16,4 @@ struct WindVelocityTag;
  * In its own file, since both Wind.h and WindCommand.h use it, and Wind.h includes WindCommand.h.
  */
 using WindVelocity = core::Vec3<WindVelocityTag, float>;
-} // namespace fudo::sim
+} // namespace fudo::wind

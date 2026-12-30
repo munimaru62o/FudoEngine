@@ -26,8 +26,8 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/sim/water/Water.h"
-#include "fudo/sim/wind/Wind.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/wind/Wind.h"
 
 void UFudoWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {

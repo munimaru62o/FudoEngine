@@ -12,8 +12,8 @@
 #include "Support/CellBoxes.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindObstacle.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindObstacle.h"
 
 namespace fudo::tests
 {
@@ -23,7 +23,7 @@ namespace fudo::tests
  * so the faces of the cells next to the box toward it are set too.
  * The cells must be in chunks of the wind (the cells next to the box may be in none).
  */
-inline void SetSolidBox(sim::Wind& wind, const core::CellBox& box, float share)
+inline void SetSolidBox(wind::Wind& wind, const core::CellBox& box, float share)
 {
     // The solid share of a cell after the change, or nullptr if it is in no chunk
     const auto findSolidShare = [&](const core::CellCoord& cell) -> const float* {
@@ -41,11 +41,11 @@ inline void SetSolidBox(sim::Wind& wind, const core::CellBox& box, float share)
             changed.Min[axis] = before[axis];
         }
     }
-    std::vector<sim::WindObstacle> obstacles;
+    std::vector<wind::WindObstacle> obstacles;
     core::ForEachCellInBox(changed, [&](const core::CellCoord& cell) {
         const float* solidShare = findSolidShare(cell);
         REQUIRE(solidShare != nullptr);
-        sim::WindObstacle obstacle{ *solidShare };
+        wind::WindObstacle obstacle{ *solidShare };
         for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
         {
             core::CellCoord next = cell;

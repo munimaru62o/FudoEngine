@@ -1,6 +1,6 @@
 # Compiler settings for the FudoEngine core libraries.
 #
-# - Exceptions and RTTI are disabled ONLY on the core targets (FudoCore / FudoSim / FudoTerrain / FudoWorld).
+# - Exceptions and RTTI are disabled ONLY on the core targets (FudoCore / FudoSim / FudoTerrain / FudoWind / FudoWorld).
 #   Catch2 and the test executables keep them enabled.
 # - FUDO_UE_COMPAT=ON adds the UE 5.8 compatible settings on top.
 

@@ -7,9 +7,9 @@
 #include <variant>
 
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/wind/WindVelocity.h"
+#include "fudo/wind/WindVelocity.h"
 
-namespace fudo::sim
+namespace fudo::wind
 {
 /**
  * @struct SetAmbientWindCommand
@@ -64,4 +64,4 @@ struct RemoveWindForceCommand
 
 /** Any change of the wind, as Wind queues it. */
 using WindCommand = std::variant<SetAmbientWindCommand, SetWindForceCommand, RemoveWindForceCommand>;
-} // namespace fudo::sim
+} // namespace fudo::wind

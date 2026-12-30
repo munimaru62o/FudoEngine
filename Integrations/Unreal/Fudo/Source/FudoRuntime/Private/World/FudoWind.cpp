@@ -17,16 +17,16 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindCommand.h"
-#include "fudo/sim/wind/WindVelocity.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindCommand.h"
+#include "fudo/wind/WindVelocity.h"
 
 namespace
 {
 void EnqueueRemoveForce(fudo::world::World& world, uint32_t id)
 {
     // Removing never fails
-    verify(!world.Enqueue(fudo::sim::RemoveWindForceCommand{ id }).HasError());
+    verify(!world.Enqueue(fudo::wind::RemoveWindForceCommand{ id }).HasError());
 }
 } // namespace
 
@@ -37,7 +37,7 @@ bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
         UE_LOG(LogFudo, Warning, TEXT("EnqueueSetAmbientWind: the Fudo world of this wind has ended"));
         return false;
     }
-    const fudo::sim::SetAmbientWindCommand command{ FudoConversion::ToFudoWindVelocity(Velocity) };
+    const fudo::wind::SetAmbientWindCommand command{ FudoConversion::ToFudoWindVelocity(Velocity) };
     if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
     {
         LogFudoError(TEXT("EnqueueSetAmbientWind"), result.GetError());
@@ -49,7 +49,7 @@ bool UFudoWind::EnqueueSetAmbientWind(const FVector& Velocity)
 int32 UFudoWind::AddForce(UObject* Owner, const FBox& Box, const FVector& Velocity, float Rate)
 {
     return Forces.Place(TEXT("AddForce"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t id) {
-        return world.Enqueue(fudo::sim::SetWindForceCommand{
+        return world.Enqueue(fudo::wind::SetWindForceCommand{
             id,
             FudoConversion::ToFudo(Box.Min),
             FudoConversion::ToFudo(Box.Max),
@@ -75,7 +75,7 @@ bool UFudoWind::IsInArea(const FVector& Location) const
     {
         return false;
     }
-    const fudo::sim::Wind& wind = *FudoWorld->GetWind();
+    const fudo::wind::Wind& wind = *FudoWorld->GetWind();
     const fudo::core::Result<fudo::core::CellCoord> cell = fudo::core::TryWorldToCell(wind.GetSpace(), FudoConversion::ToFudo(Location));
     return cell.HasValue() && wind.TryGetSolidShare(*cell) != nullptr;
 }
@@ -127,7 +127,7 @@ void UFudoWind::Connect(fudo::world::World& world)
     FudoWorld = &world;
 
     // --- The area of the wind: the box around its chunks ---
-    const fudo::sim::Wind& wind = *world.GetWind();
+    const fudo::wind::Wind& wind = *world.GetWind();
     if (wind.GetChunkCount() == 0)
     {
         return;
@@ -176,7 +176,7 @@ void UFudoWind::Update()
 void UFudoWind::WriteVelocityTexture()
 {
     check(VelocityTexture != nullptr && FudoWorld != nullptr);
-    const fudo::sim::Wind& wind = *FudoWorld->GetWind();
+    const fudo::wind::Wind& wind = *FudoWorld->GetWind();
     TextureRevision = wind.GetRevision();
     FTextureResource* resource = VelocityTexture->GetResource();
     if (resource == nullptr)
@@ -194,11 +194,11 @@ void UFudoWind::WriteVelocityTexture()
     // Cells without a chunk stay 0 (the area is a box around the chunks)
     TArray<FLinearColor> texels;
     texels.SetNumZeroed(sizeX * sizeY * sizeZ);
-    TArray<fudo::sim::WindVelocity> velocities;
+    TArray<fudo::wind::WindVelocity> velocities;
     velocities.SetNum(cellsPerChunk);
     for (int32 i = 0; i < wind.GetChunkCount(); ++i)
     {
-        wind.GetVelocities(i, std::span<fudo::sim::WindVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
+        wind.GetVelocities(i, std::span<fudo::wind::WindVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
         const fudo::core::CellCoord firstCellOfChunk = fudo::core::ChunkToCell(space, wind.GetChunkCoord(i));
         for (int32 index = 0; index < cellsPerChunk; ++index)
         {

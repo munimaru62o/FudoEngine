@@ -12,8 +12,8 @@
 
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/wind/Wind.h"
-#include "fudo/sim/wind/WindVelocity.h"
+#include "fudo/wind/Wind.h"
+#include "fudo/wind/WindVelocity.h"
 #include "fudo/world/World.h"
 
 AFudoDebugWindView::AFudoDebugWindView()
@@ -29,11 +29,11 @@ void AFudoDebugWindView::Update(const UFudoWorldSubsystem& subsystem)
     {
         return;
     }
-    const fudo::sim::Wind& wind = *world->GetWind();
+    const fudo::wind::Wind& wind = *world->GetWind();
     const fudo::core::GridSpace space = wind.GetSpace();
     FFudoDebugArrows arrows(FudoConversion::FromFudoLength(space.CellSize), FudoConversion::FromFudoWindVelocity(wind.GetAmbientWind()).Length());
 
-    std::vector<fudo::sim::WindVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));
+    std::vector<fudo::wind::WindVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));
     for (int32 chunkIndex = 0; chunkIndex < wind.GetChunkCount(); ++chunkIndex)
     {
         wind.GetVelocities(chunkIndex, velocities);

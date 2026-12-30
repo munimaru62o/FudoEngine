@@ -93,7 +93,7 @@ TOptional<FWindDescs> MakeWindDescs(const UFudoSettings& settings, UWorld& level
     descs.Wind.PressureIterations = settings.WindPressureIterations;
     descs.Wind.AmbientWind = FudoConversion::ToFudoWindVelocity(area->GetAmbientWind());
     // World::Create checks this too, but the area can only be converted with a valid size of the cells
-    if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Wind); valid.HasError())
+    if (const fudo::core::ValidationResult valid = fudo::wind::Validate(descs.Wind); valid.HasError())
     {
         LogFudoError(TEXT("The wind settings in Project Settings > Plugins > Fudo, or the ambient wind of the wind area, are not valid, so the level "
                           "has no wind"),
