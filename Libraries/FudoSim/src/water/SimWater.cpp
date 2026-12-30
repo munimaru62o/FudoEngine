@@ -18,8 +18,8 @@
 
 #include "ChunkActivity.h"
 #include "LowerLayers.h"
-#include "LowerSurfaces.h"
 #include "LowerWater.h"
+#include "LowerWaterSurfaces.h"
 #include "TopWater.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
@@ -394,12 +394,12 @@ void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::
     });
 }
 
-void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerSurfaceColumn>)> fn) const
+void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const
 {
     water::ForEachLowerSurface(GetTopGrids(), GetLower().GetLayers(), index, [this](const water::LayerId& id) { return GetLayer(id); }, fn);
 }
 
-bool Water::GetLowerSurfaceHeights(int32_t index, std::span<SurfaceHeights> heights) const
+bool Water::GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const
 {
     const bool hasRightSize = heights.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
     FUDO_ASSERT_MSG(hasRightSize, "heights must have one element for each column of a chunk");

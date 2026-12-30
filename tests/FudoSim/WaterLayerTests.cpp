@@ -24,7 +24,7 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/LowerWaterSurface.h"
+#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
 #include "fudo/sim/water/Water.h"
 #include "fudo/sim/water/WaterCommand.h"
 #include "fudo/sim/water/WaterLayer.h"
@@ -39,20 +39,20 @@ using fudo::core::ErrorCode;
 using fudo::core::Result;
 using fudo::core::WorldPos;
 using fudo::sim::AddWaterCommand;
-using fudo::sim::GetLowerSurfaceSize;
-using fudo::sim::LowerSurfaceBorder;
-using fudo::sim::LowerSurfaceColumn;
-using fudo::sim::LowerSurfaceWallColumns;
+using fudo::sim::GetLowerWaterSurfaceSize;
 using fudo::sim::LowerWaterLayer;
+using fudo::sim::LowerWaterSurfaceBorder;
+using fudo::sim::LowerWaterSurfaceColumn;
+using fudo::sim::LowerWaterSurfaceWallColumns;
 using fudo::sim::MaxGroundHeight;
 using fudo::sim::RemoveWaterDrainCommand;
 using fudo::sim::SetWaterDrainCommand;
 using fudo::sim::SetWaterSourceCommand;
-using fudo::sim::SurfaceHeights;
 using fudo::sim::Water;
 using fudo::sim::WaterDesc;
 using fudo::sim::WaterLayer;
 using fudo::sim::WaterSurface;
+using fudo::sim::WaterSurfaceHeights;
 using fudo::sim::WaterVelocity;
 using fudo::tests::EarthGravity;
 using fudo::tests::RunSteps;
@@ -1295,7 +1295,7 @@ namespace
  */
 struct LowerSurface
 {
-    [[nodiscard]] const LowerSurfaceColumn& Get(const ColumnCoord& column) const
+    [[nodiscard]] const LowerWaterSurfaceColumn& Get(const ColumnCoord& column) const
     {
         const ColumnCoord offset = column - First;
         return Columns[static_cast<std::size_t>(offset.Y * Size + offset.X)];
@@ -1304,7 +1304,7 @@ struct LowerSurface
     /** The first column with the border. */
     ColumnCoord First;
     int32_t Size;
-    std::vector<LowerSurfaceColumn> Columns;
+    std::vector<LowerWaterSurfaceColumn> Columns;
 };
 
 /** The surfaces of the chunk that a column is in. */
@@ -1319,9 +1319,9 @@ std::vector<LowerSurface> GetLowerSurfaces(const Water& water, const ColumnCoord
         {
             continue;
         }
-        const ColumnCoord first = ChunkToCell(space, chunk) - ColumnCoord{ LowerSurfaceBorder, LowerSurfaceBorder };
-        water.ForEachLowerSurface(i, [&](std::span<const LowerSurfaceColumn> columns) {
-            const int32_t size = GetLowerSurfaceSize(space);
+        const ColumnCoord first = ChunkToCell(space, chunk) - ColumnCoord{ LowerWaterSurfaceBorder, LowerWaterSurfaceBorder };
+        water.ForEachLowerSurface(i, [&](std::span<const LowerWaterSurfaceColumn> columns) {
+            const int32_t size = GetLowerWaterSurfaceSize(space);
             REQUIRE(columns.size() == static_cast<std::size_t>(size * size));
             surfaces.push_back(LowerSurface{ first, size, { columns.begin(), columns.end() } });
         });
@@ -1330,13 +1330,13 @@ std::vector<LowerSurface> GetLowerSurfaces(const Water& water, const ColumnCoord
 }
 
 /** Whether another surface draws the water at a height in a column of a surface. */
-bool IsDrawnByOther(const LowerSurfaceColumn& column, float height)
+bool IsDrawnByOther(const LowerWaterSurfaceColumn& column, float height)
 {
     return column.OtherHeights.Floor <= height && height <= column.OtherHeights.Ceiling;
 }
 
 /** Whether a place at a height in a column gets its water from the surface. */
-bool IsOwnHeight(const LowerSurfaceColumn& column, float height)
+bool IsOwnHeight(const LowerWaterSurfaceColumn& column, float height)
 {
     return column.OwnHeights.Floor <= height && height <= column.OwnHeights.Ceiling;
 }
@@ -1360,13 +1360,13 @@ Column BridgeOverShaft(const ColumnCoord& column)
 bool IsTopDrawnByOther(const Water& water, const ColumnCoord& column, float height)
 {
     const ColumnSpace& space = water.GetSpace();
-    std::vector<SurfaceHeights> heights(static_cast<std::size_t>(GetCellsPerChunk(space)));
+    std::vector<WaterSurfaceHeights> heights(static_cast<std::size_t>(GetCellsPerChunk(space)));
     for (int32_t i = 0; i < water.GetChunkCount(); ++i)
     {
         if (water.GetDepthView(i).GetCoord() == CellToChunk(space, column))
         {
             const bool hasHeights = water.GetLowerSurfaceHeights(i, heights);
-            const SurfaceHeights& found = heights[static_cast<std::size_t>(LocalToIndex(space, CellToLocal(space, column)))];
+            const WaterSurfaceHeights& found = heights[static_cast<std::size_t>(LocalToIndex(space, CellToLocal(space, column)))];
             const bool isDrawn = found.Floor <= height && height <= found.Ceiling;
             CHECK((hasHeights || !isDrawn));
             return isDrawn;
@@ -1460,7 +1460,7 @@ TEST_CASE("The surface in a tunnel goes on flat into its walls", "[sim][water][l
     for (const int32_t y : { -1, 0, 2, 3 })
     {
         CAPTURE(y);
-        const LowerSurfaceColumn& wall = surfaces[0].Get(ColumnCoord{ 1, y });
+        const LowerWaterSurfaceColumn& wall = surfaces[0].Get(ColumnCoord{ 1, y });
         CHECK(wall.Level == Approx(level).margin(0.001));
         CHECK(wall.Depth == 0.0f);
         CHECK_FALSE(IsDrawnByOther(wall, wall.Level));
@@ -1558,7 +1558,7 @@ TEST_CASE("All water is drawn by exactly one surface", "[sim][water][layers][sur
         }
         for (const LowerSurface& surface : GetLowerSurfaces(water, column))
         {
-            const LowerSurfaceColumn& value = surface.Get(column);
+            const LowerWaterSurfaceColumn& value = surface.Get(column);
             if (value.Depth > 0.0f && !IsDrawnByOther(value, value.Level))
             {
                 drawn.push_back(value.Level);
@@ -1639,7 +1639,7 @@ TEST_CASE("The places in the walls of a tunnel get the water of the tunnel, but 
     for (const int32_t y : { -1, 0, 2, 3 })
     {
         CAPTURE(y);
-        const LowerSurfaceColumn& wall = surfaces[0].Get(ColumnCoord{ 1, y });
+        const LowerWaterSurfaceColumn& wall = surfaces[0].Get(ColumnCoord{ 1, y });
         CHECK(IsOwnHeight(wall, wall.Level));
         CHECK_FALSE(IsOwnHeight(wall, 4.9f)); // The hill is 5 m high
     }
@@ -1664,7 +1664,7 @@ TEST_CASE("No place belongs to two surfaces, also in the walls between them", "[
         std::vector<float> heights;
         for (const LowerSurface& surface : surfaces)
         {
-            const SurfaceHeights& own = surface.Get(column).OwnHeights;
+            const WaterSurfaceHeights& own = surface.Get(column).OwnHeights;
             if (own.Floor <= own.Ceiling)
             {
                 // Around both ends, but not right at them, where two surfaces are divided
@@ -1696,8 +1696,8 @@ TEST_CASE("The places in the walls of two tunnels over each other get the water 
     const std::vector<LowerSurface> surfaces = GetLowerSurfaces(water, ColumnCoord{ 0, 1 });
     REQUIRE(surfaces.size() == 2);
     const bool isFirstLower = surfaces[0].Get(ColumnCoord{ 1, 1 }).Level < surfaces[1].Get(ColumnCoord{ 1, 1 }).Level;
-    const LowerSurfaceColumn& lower = surfaces[isFirstLower ? 0 : 1].Get(ColumnCoord{ 1, 2 });
-    const LowerSurfaceColumn& upper = surfaces[isFirstLower ? 1 : 0].Get(ColumnCoord{ 1, 2 });
+    const LowerWaterSurfaceColumn& lower = surfaces[isFirstLower ? 0 : 1].Get(ColumnCoord{ 1, 2 });
+    const LowerWaterSurfaceColumn& upper = surfaces[isFirstLower ? 1 : 0].Get(ColumnCoord{ 1, 2 });
     CHECK(IsOwnHeight(lower, lower.Level));
     CHECK(IsOwnHeight(lower, 2.0f));
     CHECK_FALSE(IsOwnHeight(lower, 5.0f));
@@ -1748,18 +1748,18 @@ TEST_CASE("The dry columns next to the water are drawn by exactly one surface", 
         const ColumnCoord rock{ rockX, y };
         CAPTURE(rock);
         int32_t drawnCount = IsTopDrawnByOther(water, rock, 1.0f) ? 0 : 1;
-        // Also the surfaces of the chunks beside it, whose meshes go up to LowerSurfaceWallColumns past them
+        // Also the surfaces of the chunks beside it, whose meshes go up to LowerWaterSurfaceWallColumns past them
         for (const int32_t chunkOffset : { -1, 0, 1 })
         {
             const ColumnCoord inChunk{ rockX + chunkOffset * chunkSize, y };
             const int32_t first = CellToChunk(water.GetSpace(), inChunk).X * chunkSize;
-            if (rockX < first - LowerSurfaceWallColumns || rockX >= first + chunkSize + LowerSurfaceWallColumns)
+            if (rockX < first - LowerWaterSurfaceWallColumns || rockX >= first + chunkSize + LowerWaterSurfaceWallColumns)
             {
                 continue;
             }
             for (const LowerSurface& surface : GetLowerSurfaces(water, inChunk))
             {
-                const LowerSurfaceColumn& value = surface.Get(rock);
+                const LowerWaterSurfaceColumn& value = surface.Get(rock);
                 CHECK(value.Depth == 0.0f);
                 drawnCount += IsDrawnByOther(value, 1.0f) ? 0 : 1;
             }

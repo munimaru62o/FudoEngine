@@ -15,7 +15,7 @@ class UTexture2D;
 namespace fudo::sim
 {
 class Water;
-struct LowerSurfaceColumn;
+struct LowerWaterSurfaceColumn;
 } // namespace fudo::sim
 
 /**
@@ -60,7 +60,7 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
     /**
      * Heights in the same columns (cm, as 32-bit floats). A range whose lower end is above its upper end is empty.
      * R to G is where another surface draws the water, like UFudoWater::GetOtherHeightsTexture.
-     * B to A is where the places are that get their water from this column (see fudo::sim::LowerSurfaceColumn::OwnHeights).
+     * B to A is where the places are that get their water from this column (see fudo::sim::LowerWaterSurfaceColumn::OwnHeights).
      */
     UTexture2D* GetHeightsTexture() const { return HeightsTexture; }
 
@@ -106,7 +106,7 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
     int32 FindOrAddTile(const FIntVector& surface);
 
     /** Writes a surface into the pixels of a tile. */
-    void WriteTile(int32 index, std::span<const fudo::sim::LowerSurfaceColumn> columns);
+    void WriteTile(int32 index, std::span<const fudo::sim::LowerWaterSurfaceColumn> columns);
 
     /** Writes the pixels into the textures. Makes larger ones first if there are more tiles than fit. */
     void WriteTextures();

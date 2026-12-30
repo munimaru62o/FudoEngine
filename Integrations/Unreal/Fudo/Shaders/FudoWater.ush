@@ -124,7 +124,7 @@ float FudoWaterGetLevelToDraw(Texture2D surface, SamplerState surfaceSampler, fl
  * The vertices are meant to be at the centers of columns (one for each column, or every few columns),
  * where the texture has the values of the columns themselves.
  * The level is from FudoWaterGetLevelToDraw, and the slope from the levels to draw at the columns on both sides.
- * So it reads up to 2 columns away. If that changes, LowerSurfaceReadColumns of LowerWaterSurface.h has to change too.
+ * So it reads up to 2 columns away. If that changes, LowerWaterSurfaceReadColumns of LowerWaterSurfaceColumn.h has to change too.
  *
  * @param location The vertex, seen from above (cm), without the offset this gives it.
  * @param fullyWetDepth FudoWaterFullyWetDepth.

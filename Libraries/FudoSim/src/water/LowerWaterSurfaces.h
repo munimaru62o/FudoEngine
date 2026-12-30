@@ -9,7 +9,7 @@
 #include "LowerLayers.h"
 #include "WaterGrids.h"
 #include "fudo/core/base/FunctionRef.h"
-#include "fudo/sim/water/LowerWaterSurface.h"
+#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
 #include "fudo/sim/water/WaterLayer.h"
 
 namespace fudo::sim::water
@@ -23,8 +23,8 @@ namespace fudo::sim::water
  * @param getLayer Gives the water in a layer.
  */
 void ForEachLowerSurface(const WaterGrids& grids, const LowerLayers& layers, int32_t chunk, core::FunctionRef<WaterLayer(const LayerId&)> getLayer,
-    core::FunctionRef<void(std::span<const LowerSurfaceColumn>)> fn);
+    core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn);
 
 /** Writes where the surfaces of the lower layers are drawn in a chunk, as Water::GetLowerSurfaceHeights describes. */
-bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerLayers& layers, int32_t chunk, std::span<SurfaceHeights> heights);
+bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerLayers& layers, int32_t chunk, std::span<WaterSurfaceHeights> heights);
 } // namespace fudo::sim::water

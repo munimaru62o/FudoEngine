@@ -19,7 +19,7 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/sim/Api.h"
-#include "fudo/sim/water/LowerWaterSurface.h"
+#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
 #include "fudo/sim/water/WaterCommand.h"
 #include "fudo/sim/water/WaterDesc.h"
 #include "fudo/sim/water/WaterLayer.h"
@@ -262,17 +262,17 @@ class Water
      * Calls fn for each surface of the water under the top layer in the i-th chunk, to draw it, e.g. under bridges and in caves.
      * A surface is made of the layers that water can pass between, one for each column.
      * Where a passage goes over itself, or passages are not joined in the chunk or near it, there are several.
-     * In front of an entrance, it also has the first LowerSurfaceOpenColumns columns of the open water,
+     * In front of an entrance, it also has the first LowerWaterSurfaceOpenColumns columns of the open water,
      * so a chunk without lower layers next to one with them can have surfaces too.
      * A surface with no water in or right next to it is left out. A chunk far from lower layers costs almost nothing.
      *
-     * fn gets the columns of the chunk and LowerSurfaceBorder columns around it, along X first, then Y:
-     * GetLowerSurfaceSize(GetSpace()) on each side. The border has the water that the surface goes on in, also where that is the top layer,
+     * fn gets the columns of the chunk and LowerWaterSurfaceBorder columns around it, along X first, then Y:
+     * GetLowerWaterSurfaceSize(GetSpace()) on each side. The border has the water that the surface goes on in, also where that is the top layer,
      * so the surfaces of neighboring chunks meet at the same levels.
      *
      * @warning The columns are valid only during the call.
      */
-    FUDO_SIM_API void ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerSurfaceColumn>)> fn) const;
+    FUDO_SIM_API void ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const;
 
     /**
      * Writes the heights in each column of the i-th chunk where the surfaces of ForEachLowerSurface are drawn,
@@ -282,7 +282,7 @@ class Water
      * @param heights Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      * @return Whether there are any such heights in the chunk.
      */
-    FUDO_SIM_API bool GetLowerSurfaceHeights(int32_t index, std::span<SurfaceHeights> heights) const;
+    FUDO_SIM_API bool GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const;
 
     /** Goes up each time the ground or the layers of a chunk are set (CreateChunk, SetGroundHeights). Never goes down. */
     [[nodiscard]] uint64_t GetGroundRevision() const { return GroundRevision; }
