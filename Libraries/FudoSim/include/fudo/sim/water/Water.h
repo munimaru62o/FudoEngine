@@ -120,7 +120,6 @@ class Water
     [[nodiscard]] const core::ColumnSpace& GetSpace() const { return Desc.Space; }
 
     // --- The ground ---
-
     /**
      * Adds a chunk without water. From the next Step, water flows between it and the chunks next to it.
      *
@@ -157,7 +156,6 @@ class Water
         const core::ColumnChunkCoord& chunk, std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers = {});
 
     // --- Changing the water ---
-
     /**
      * Queues a command. It changes nothing until the next Step.
      *
@@ -180,9 +178,8 @@ class Water
     /** Tells profiler where the time of each Step goes, from the next Step. Nothing is told by default. */
     void SetProfiler(const core::Profiler& profiler) { Profiler = profiler; }
 
-    // --- Reading ---
-
-    // By a position: its height chooses the layer (see FindLayer)
+    // --- Reading at a position ---
+    // The height of the position chooses the layer (see FindLayer)
 
     /**
      * The water in the layer that a position belongs to: the lowest layer of its column whose ceiling is above it.
@@ -213,8 +210,7 @@ class Water
      */
     [[nodiscard]] FUDO_SIM_API std::optional<WaterSurface> FindSurface(const core::WorldPos& pos) const;
 
-    // By a column or a chunk. Except for ForEachLayer, ForEachLowerLayer and the functions for lower surfaces, only the top layer is read
-
+    // --- Reading a column ---
     /** Calls fn for every layer of water in a column, also dry ones, from the top layer to the lowest. Nothing if its chunk does not exist. */
     FUDO_SIM_API void ForEachLayer(const core::ColumnCoord& column, core::FunctionRef<void(const WaterLayer&)> fn) const;
 
@@ -224,13 +220,13 @@ class Water
     /** The height of the ground in a column (m), or nullptr if its chunk does not exist. */
     [[nodiscard]] FUDO_SIM_API const float* TryGetGroundHeight(const core::ColumnCoord& column) const;
 
-    // Every chunk at once, for i in [0, GetChunkCount()), e.g. to draw the water.
-    // The i-th view of the depths and of the ground heights are of the same chunk.
+    // --- Reading a chunk ---
+    // For i in [0, GetChunkCount()), e.g. to read all of the water. The i-th view of the depths and of the ground heights are of the same chunk
 
     [[nodiscard]] FUDO_SIM_API int32_t GetChunkCount() const;
 
     /**
-     * The depths of the i-th chunk (m).
+     * The depths of the top layer in the i-th chunk (m).
      *
      * @warning Valid only until the water is changed (CreateChunk, SetGroundHeights, Step) or destroyed.
      */
@@ -244,7 +240,7 @@ class Water
     [[nodiscard]] FUDO_SIM_API core::ChunkView<float, core::ColumnSpace> GetGroundHeightView(int32_t index) const;
 
     /**
-     * Writes the velocity of the water in each column of the i-th chunk, in the order of LocalToIndex, e.g. to draw how it flows.
+     * Writes the velocity of the top layer in each column of the i-th chunk, in the order of LocalToIndex, e.g. to draw how it flows.
      * It is the average of the flows on the two sides of the column along each axis, divided by the area of the water they pass through.
      * Columns shallower than MinVelocityDepth have none.
      *
@@ -258,6 +254,7 @@ class Water
      */
     FUDO_SIM_API void ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const;
 
+    // --- Drawing the surfaces under the top layer ---
     /**
      * Calls fn for each surface of the water under the top layer in the i-th chunk, to draw it, e.g. under bridges and in caves.
      * A surface is made of the layers that water can pass between, one for each column.
@@ -284,6 +281,7 @@ class Water
      */
     FUDO_SIM_API bool GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const;
 
+    // --- What has changed ---
     /** Goes up each time the ground or the layers of a chunk are set (CreateChunk, SetGroundHeights). Never goes down. */
     [[nodiscard]] uint64_t GetGroundRevision() const { return GroundRevision; }
 
