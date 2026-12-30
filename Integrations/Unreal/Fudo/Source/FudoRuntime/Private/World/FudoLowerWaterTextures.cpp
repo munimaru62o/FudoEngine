@@ -257,7 +257,7 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
         const FIntPoint firstPixel = GetFirstPixel(index);
         const FIntPoint firstPlace = GetFirstColumn(*Tiles[index].Surface) - FirstColumn;
         // Not the outermost columns, since blending also reads those next to a column.
-        // The walls up to 2 columns past the chunk are the furthest that have heights of their own
+        // The walls up to LowerSurfaceWallColumns past the chunk are the furthest that have heights of their own
         for (int32 y = 1; y + 1 < TileColumns; ++y)
         {
             for (int32 x = 1; x + 1 < TileColumns; ++x)

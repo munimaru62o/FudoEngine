@@ -175,7 +175,7 @@ bool HasLayersInArea(const WaterGrids& grids, const LowerLayers& layers, int32_t
 
 /**
  * The columns of the open water in front of the entrances, that the lower surfaces have to draw (see LowerSurfaceOpenColumns).
- * Only the ones in the chunk of the area and up to 2 columns past it are complete.
+ * Only the ones in the chunk of the area and up to LowerSurfaceWallColumns past it are complete.
  */
 std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerLayers& layers, const SurfaceArea& area)
 {
@@ -343,8 +343,8 @@ class SurfaceFinder
         }
 
         // --- The open water that it draws, and the layers around that for their values only ---
-        // A vertex next to the last drawn column reads up to 2 columns further
-        constexpr int32_t RingCount = LowerSurfaceOpenColumns + 3;
+        // The last vertex is in the column next to the last drawn one, and reads further from there
+        constexpr int32_t RingCount = LowerSurfaceOpenColumns + 1 + LowerSurfaceReadColumns;
         std::size_t first = 0;
         for (int32_t ring = 0; ring < RingCount; ++ring)
         {
@@ -472,10 +472,9 @@ bool HasWaterToDraw(const SurfaceArea& area, std::span<const SurfaceLayer> surfa
  */
 void FillWallLevels(const SurfaceArea& area, std::vector<bool> leveledColumns, std::span<LowerSurfaceColumn> columns)
 {
-    // A mesh fades out over the 2 columns next to the water. The others are not seen
-    constexpr int32_t FilledColumns = 2;
     std::vector<std::pair<int32_t, float>> filled;
-    for (int32_t i = 0; i < FilledColumns; ++i)
+    // The surface is not seen further in the walls
+    for (int32_t i = 0; i < LowerSurfaceWallColumns; ++i)
     {
         filled.clear();
         for (int32_t index = 0; index < area.GetCount(); ++index)
@@ -507,10 +506,9 @@ void FillWallLevels(const SurfaceArea& area, std::vector<bool> leveledColumns, s
     }
 }
 
-/** The columns with a lower layer that the surface draws, and up to 2 columns around them: how far the surface goes on into the walls. */
+/** The columns with a lower layer that the surface draws, and those around them that it goes on into (see LowerSurfaceWallColumns). */
 std::vector<bool> FindColumnsNearLower(const SurfaceArea& area, std::span<const SurfaceLayer> surface)
 {
-    constexpr int32_t ColumnsIntoWall = 2;
     std::vector<bool> nearColumns(surface.size());
     std::vector<int32_t> found;
     for (int32_t index = 0; index < area.GetCount(); ++index)
@@ -524,7 +522,7 @@ std::vector<bool> FindColumnsNearLower(const SurfaceArea& area, std::span<const 
     }
     // Only from the columns that the last round added, so each one is gone around once
     std::size_t first = 0;
-    for (int32_t i = 0; i < ColumnsIntoWall; ++i)
+    for (int32_t i = 0; i < LowerSurfaceWallColumns; ++i)
     {
         const std::size_t end = found.size();
         for (; first < end; ++first)

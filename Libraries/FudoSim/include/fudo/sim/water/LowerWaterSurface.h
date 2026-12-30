@@ -12,11 +12,19 @@
 namespace fudo::sim
 {
 /**
- * How many columns around its chunk a surface from Water::ForEachLowerSurface has on each side.
- * A mesh drawn for the chunk goes 2 columns past it, into the walls,
- * and FudoWater.ush reads up to 2 columns away from a vertex.
+ * How many columns a surface from Water::ForEachLowerSurface goes on into the walls: the one next to the water, and one more where it fades out.
+ * A mesh drawn for a chunk goes this far past it on each side, since the wall can be in the next chunk.
  */
-inline constexpr int32_t LowerSurfaceBorder = 4;
+inline constexpr int32_t LowerSurfaceWallColumns = 2;
+
+/**
+ * How many columns away from a vertex FudoWaterGetVertex of FudoWater.ush reads the water:
+ * the slope needs the levels of the columns next to the vertex, and each of those levels needs the columns around it.
+ */
+inline constexpr int32_t LowerSurfaceReadColumns = 2;
+
+/** How many columns around its chunk a surface from Water::ForEachLowerSurface has on each side: all that the vertices of its mesh read. */
+inline constexpr int32_t LowerSurfaceBorder = LowerSurfaceWallColumns + LowerSurfaceReadColumns;
 
 /** The number of columns along one side of a surface from Water::ForEachLowerSurface. */
 [[nodiscard]] inline int32_t GetLowerSurfaceSize(const core::ColumnSpace& space)
@@ -28,10 +36,10 @@ inline constexpr int32_t LowerSurfaceBorder = 4;
  * How many columns of the open water in front of an entrance the lower surface draws, instead of the surface of the top layer.
  * The two meet there, where both have the same values. At the entrance itself, the surface of the top layer would fade out toward the dry deck.
  *
- * 3 is the least that keeps the deck out of the surface of the top layer:
- * a triangle over the place where they meet has a vertex in the first of these columns, and FudoWater.ush reads 2 columns further from there.
+ * This is the least that keeps the deck out of the surface of the top layer:
+ * a triangle over the place where they meet has a vertex in the first of these columns, and the shader reads further from there.
  */
-inline constexpr int32_t LowerSurfaceOpenColumns = 3;
+inline constexpr int32_t LowerSurfaceOpenColumns = 1 + LowerSurfaceReadColumns;
 
 /**
  * @struct SurfaceHeights

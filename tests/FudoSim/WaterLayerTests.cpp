@@ -42,6 +42,7 @@ using fudo::sim::AddWaterCommand;
 using fudo::sim::GetLowerSurfaceSize;
 using fudo::sim::LowerSurfaceBorder;
 using fudo::sim::LowerSurfaceColumn;
+using fudo::sim::LowerSurfaceWallColumns;
 using fudo::sim::LowerWaterLayer;
 using fudo::sim::MaxGroundHeight;
 using fudo::sim::RemoveWaterDrainCommand;
@@ -1747,12 +1748,12 @@ TEST_CASE("The dry columns next to the water are drawn by exactly one surface", 
         const ColumnCoord rock{ rockX, y };
         CAPTURE(rock);
         int32_t drawnCount = IsTopDrawnByOther(water, rock, 1.0f) ? 0 : 1;
-        // Also the surfaces of the chunks beside it, whose meshes go up to 2 columns past them
+        // Also the surfaces of the chunks beside it, whose meshes go up to LowerSurfaceWallColumns past them
         for (const int32_t chunkOffset : { -1, 0, 1 })
         {
             const ColumnCoord inChunk{ rockX + chunkOffset * chunkSize, y };
             const int32_t first = CellToChunk(water.GetSpace(), inChunk).X * chunkSize;
-            if (rockX < first - 2 || rockX >= first + chunkSize + 2)
+            if (rockX < first - LowerSurfaceWallColumns || rockX >= first + chunkSize + LowerSurfaceWallColumns)
             {
                 continue;
             }
