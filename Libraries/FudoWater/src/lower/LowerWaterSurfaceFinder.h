@@ -26,7 +26,7 @@ namespace fudo::water
  */
 inline constexpr int32_t LowerWaterSurfaceRingCount = LowerWaterSurfaceOpenColumns + 1 + LowerWaterSurfaceReadColumns;
 
-/** How many columns around its chunk LowerWaterSurfaceFinder::GetHighGroundColumns depends on: the passages near the columns of the border too. */
+/** How many columns around its chunk LowerWaterSurfaceShapes depends on: also the passages near the columns of the border, for the high ground. */
 inline constexpr int32_t LowerWaterHighGroundReach = LowerWaterSurfaceBorder + LowerWaterSurfaceRingCount;
 
 /**
@@ -136,22 +136,18 @@ class LowerWaterSurfaceArea
 };
 
 /**
- * @class LowerWaterSurfaceFinder
- * @brief Finds the layers of the surfaces in an area, one surface after the other.
+ * @struct LowerWaterSurfaceShapes
+ * @brief Everything about the surfaces of a chunk that depends only on the ground, and not on the water.
  */
-class LowerWaterSurfaceFinder
+struct LowerWaterSurfaceShapes
 {
-  public:
-    LowerWaterSurfaceFinder(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area);
-
-  public:
-    [[nodiscard]] const LowerWaterSurfaceArea& GetArea() const { return Area; }
+    LowerWaterSurfaceArea Area;
 
     /**
      * The columns of the open water in front of the entrances, that the lower surfaces have to draw (see LowerWaterSurfaceOpenColumns).
      * Only the ones in the chunk of the area and up to LowerWaterSurfaceWallColumns past it are complete.
      */
-    [[nodiscard]] const std::vector<bool>& GetOpenColumns() const { return OpenColumns; }
+    std::vector<bool> OpenColumns;
 
     /**
      * The columns whose ground is at the ceilings of the passages with an entrance near them or higher,
@@ -161,8 +157,26 @@ class LowerWaterSurfaceFinder
      *
      * Passages outside of the area count too (see LowerWaterHighGroundReach), so a column is the same in the areas of all chunks.
      */
-    [[nodiscard]] const std::vector<bool>& GetHighGroundColumns() const { return HighGroundColumns; }
+    std::vector<bool> HighGroundColumns;
 
+    /** For each surface that draws something in the chunk, its layer in each column of the area. */
+    std::vector<std::vector<LowerWaterSurfaceLayer>> Surfaces;
+};
+
+[[nodiscard]] LowerWaterSurfaceShapes FindLowerWaterSurfaceShapes(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk);
+
+/**
+ * @class LowerWaterSurfaceFinder
+ * @brief Finds the layers of the surfaces in an area, one surface after the other. It is the part of FindLowerWaterSurfaceShapes for them.
+ */
+class LowerWaterSurfaceFinder
+{
+  public:
+    /** @param openColumns See LowerWaterSurfaceShapes::OpenColumns. */
+    LowerWaterSurfaceFinder(
+        const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area, const std::vector<bool>& openColumns);
+
+  public:
     /** Calls fn(surface) for each surface that draws something in the chunk of the area, with a LowerWaterSurfaceLayer for each column. */
     void ForEachSurface(core::FunctionRef<void(std::span<const LowerWaterSurfaceLayer>)> fn);
 
@@ -190,9 +204,6 @@ class LowerWaterSurfaceFinder
     const WaterGrids& Grids;
     const LowerWaterLayers& Layers;
     const LowerWaterSurfaceArea& Area;
-
-    std::vector<bool> OpenColumns;
-    std::vector<bool> HighGroundColumns;
 
     /** The open columns of the chunk that no surface draws yet. */
     std::vector<bool> UndrawnOpenColumns;

@@ -29,6 +29,7 @@
 namespace fudo::water
 {
 class LowerWater;
+class LowerWaterSurfaces;
 class TopWater;
 struct ColumnWater;
 struct LayerId;
@@ -265,6 +266,8 @@ class Water
      * so the surfaces of neighboring chunks meet at the same levels.
      *
      * @warning The columns are valid only during the call.
+     * @warning It can keep what it finds about the ground of the chunk for the next call, also in a const Water.
+     *          Several threads can call this and GetLowerSurfaceHeights for different chunks at once, but not for the same chunk.
      */
     FUDO_WATER_API void ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const;
 
@@ -275,6 +278,7 @@ class Water
      *
      * @param heights Exactly GetCellsPerChunk(GetSpace()) of them. Another size is a bug (asserts), and nothing is written then.
      * @return Whether there are any such heights in the chunk.
+     * @warning The same as for ForEachLowerSurface: not from several threads at once for the same chunk.
      */
     FUDO_WATER_API bool GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const;
 
@@ -314,10 +318,10 @@ class Water
     [[nodiscard]] core::ValidationResult ValidateGround(std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers) const;
 
     /**
-     * Updates the revisions of the i-th chunk and the chunks next to it, after it was created or its ground was set:
-     * water that is pushed out can go into those next to it, and the layers of both can be joined in another way.
+     * Updates everything that depends on the ground, after the i-th chunk was created or its ground was set.
+     * The revisions of the chunks next to it too: water that is pushed out can go into them, and the layers of both can be joined in another way.
      */
-    void MarkChunkAndNeighborsChanged(int32_t index);
+    void MarkGroundChanged(int32_t index);
 
     /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
     [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
@@ -371,5 +375,7 @@ class Water
 
     std::unique_ptr<TopWater> Top;
     std::unique_ptr<LowerWater> Lower;
+    /** It reads Top and Lower, which stay at the same place when the water is moved. */
+    std::unique_ptr<LowerWaterSurfaces> LowerSurfaces;
 };
 } // namespace fudo::water

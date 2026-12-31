@@ -42,7 +42,7 @@ bool IsJoinedToLower(const LowerWaterLayers& layers, const LowerWaterSurfaceArea
     return top.has_value() && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column);
 }
 
-/** See LowerWaterSurfaceFinder::GetOpenColumns. */
+/** See LowerWaterSurfaceShapes::OpenColumns. */
 std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area)
 {
     std::vector<bool> openColumns(static_cast<std::size_t>(area.GetCount()));
@@ -85,7 +85,7 @@ std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayer
     return openColumns;
 }
 
-/** See LowerWaterSurfaceFinder::GetHighGroundColumns. */
+/** See LowerWaterSurfaceShapes::HighGroundColumns. */
 std::vector<bool> FindHighGroundColumns(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area)
 {
     // --- The highest ceiling of the passages near each column ---
@@ -161,13 +161,22 @@ LowerWaterSurfaceArea::LowerWaterSurfaceArea(const WaterGrids& grids, int32_t ch
     }
 }
 
-LowerWaterSurfaceFinder::LowerWaterSurfaceFinder(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area)
+LowerWaterSurfaceShapes FindLowerWaterSurfaceShapes(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk)
+{
+    const LowerWaterSurfaceArea area(grids, chunk);
+    LowerWaterSurfaceShapes shapes{ area, FindOpenColumns(grids, layers, area), FindHighGroundColumns(grids, layers, area), {} };
+    LowerWaterSurfaceFinder finder(grids, layers, area, shapes.OpenColumns);
+    finder.ForEachSurface(
+        [&shapes](std::span<const LowerWaterSurfaceLayer> surface) { shapes.Surfaces.emplace_back(surface.begin(), surface.end()); });
+    return shapes;
+}
+
+LowerWaterSurfaceFinder::LowerWaterSurfaceFinder(
+    const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area, const std::vector<bool>& openColumns)
     : Grids(grids)
     , Layers(layers)
     , Area(area)
-    , OpenColumns(FindOpenColumns(grids, layers, area))
-    , HighGroundColumns(FindHighGroundColumns(grids, layers, area))
-    , UndrawnOpenColumns(OpenColumns)
+    , UndrawnOpenColumns(openColumns)
     , FirstLayers(static_cast<std::size_t>(area.GetCount()))
 {
     int32_t layerCount = 0;

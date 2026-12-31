@@ -61,10 +61,11 @@ Water::Water(const WaterDesc& desc, double gravity)
     , Gravity(gravity)
     , Top(std::make_unique<TopWater>(desc.Space))
     , Lower(std::make_unique<LowerWater>())
+    , LowerSurfaces(std::make_unique<LowerWaterSurfaces>(Top->GetGrids(), Lower->GetLayers()))
 {
 }
 
-// Here, where TopWater and LowerWater are complete
+// Here, where TopWater, LowerWater and LowerWaterSurfaces are complete
 Water::Water(Water&&) noexcept = default;
 Water::~Water() = default;
 Water& Water::operator=(Water&&) noexcept = default;
@@ -83,10 +84,9 @@ core::ValidationResult Water::CreateChunk(
 
     Top->CreateChunk(chunk, groundHeights);
     Lower->CreateChunk(Top->GetGrids(), lowerLayers);
-    ++GroundRevision;
     // Its revision is set right after, together with those of the chunks next to it
     ChunkRevisions.push_back(0);
-    MarkChunkAndNeighborsChanged(GetChunkCount() - 1);
+    MarkGroundChanged(GetChunkCount() - 1);
     return core::MakeSuccess();
 }
 
@@ -103,8 +103,7 @@ core::ValidationResult Water::SetGroundHeights(
         return valid;
     }
     Lower->SetGround(*Top, *index, groundHeights, lowerLayers);
-    MarkChunkAndNeighborsChanged(*index);
-    ++GroundRevision;
+    MarkGroundChanged(*index);
     return core::MakeSuccess();
 }
 
@@ -123,8 +122,11 @@ core::ValidationResult Water::ValidateGround(std::span<const float> groundHeight
     return LowerWaterLayers::Validate(groundHeights, lowerLayers);
 }
 
-void Water::MarkChunkAndNeighborsChanged(int32_t index)
+void Water::MarkGroundChanged(int32_t index)
 {
+    ++GroundRevision;
+    LowerSurfaces->RemoveShapesAround(index);
+
     ++Revision;
     ChunkRevisions[static_cast<std::size_t>(index)] = Revision;
 
@@ -503,18 +505,18 @@ void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::
 
 void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const
 {
-    LowerWaterSurfaces(GetTopGrids(), GetLower().GetLayers()).ForEachSurface(index, [this](const LayerId& id) { return GetLayer(id); }, fn);
+    LowerSurfaces->ForEachSurface(index, [this](const LayerId& id) { return GetLayer(id); }, fn);
 }
 
 bool Water::GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const
 {
     const bool hasRightSize = heights.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
     FUDO_ASSERT_MSG(hasRightSize, "heights must have one element for each column of a chunk");
-    return hasRightSize && LowerWaterSurfaces(GetTopGrids(), GetLower().GetLayers()).GetHeights(index, heights);
+    return hasRightSize && LowerSurfaces->GetHeights(index, heights);
 }
 
 uint64_t Water::GetLowerSurfaceRevision(int32_t index) const
 {
-    return LowerWaterSurfaces(GetTopGrids(), GetLower().GetLayers()).GetRevision(index, ChunkRevisions);
+    return LowerSurfaces->GetRevision(index, ChunkRevisions);
 }
 } // namespace fudo::water
