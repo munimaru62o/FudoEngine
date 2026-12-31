@@ -113,11 +113,11 @@ int2 FudoWaterGetLowerPixel(float pixel, float2 textureSize)
  */
 float FudoWaterChooseLowerPixel(float4 pixels, float4 firstHeights, float4 secondHeights, float4 thirdHeights, float height)
 {
-    const bool isFirst = pixels.y >= 0.0 && height >= firstHeights.z && height <= firstHeights.w;
-    const bool isSecond = pixels.z >= 0.0 && height >= secondHeights.z && height <= secondHeights.w;
-    const bool isThird = pixels.w >= 0.0 && height >= thirdHeights.z && height <= thirdHeights.w;
-    const float other = height <= pixels.x ? FUDO_WATER_DRY_PIXEL : FUDO_WATER_TOP_PIXEL;
-    return isFirst ? pixels.y : (isSecond ? pixels.z : (isThird ? pixels.w : other));
+    const bool isFirst = pixels.g >= 0.0 && height >= firstHeights.b && height <= firstHeights.a;
+    const bool isSecond = pixels.b >= 0.0 && height >= secondHeights.b && height <= secondHeights.a;
+    const bool isThird = pixels.a >= 0.0 && height >= thirdHeights.b && height <= thirdHeights.a;
+    const float other = height <= pixels.r ? FUDO_WATER_DRY_PIXEL : FUDO_WATER_TOP_PIXEL;
+    return isFirst ? pixels.g : (isSecond ? pixels.b : (isThird ? pixels.a : other));
 }
 
 /**
@@ -158,22 +158,22 @@ float4 FudoWaterChooseColumn(float pixel, float4 top, float4 lower)
  * Each column is a pixel of the surface texture as it is: R the level, G the depth, B and A the velocity.
  * Read them at the centers of the columns from FudoWaterGetColumnsAround, where the texture has the values of the columns themselves.
  *
- * @param first The column at FirstUV. next is one column further along X, above one further along Y, and diagonal both.
+ * @param first The column at FirstUV. nextX is one column further along X, nextY one further along Y, and nextXY both.
  * @param fullyWetDepth The depth from which a column counts as fully wet (cm): FudoWaterFullyWetDepth.
  */
-FFudoWaterColumn FudoWaterBlendOnSurface(float4 first, float4 next, float4 above, float4 diagonal, float2 fraction, float fullyWetDepth)
+FFudoWaterColumn FudoWaterBlendOnSurface(float4 first, float4 nextX, float4 nextY, float4 nextXY, float2 fraction, float fullyWetDepth)
 {
     const float2 rest = 1.0 - fraction;
     const float4 weights = float4(rest.x * rest.y, fraction.x * rest.y, rest.x * fraction.y, fraction.x * fraction.y);
-    const float4 blended = weights.x * first + weights.y * next + weights.z * above + weights.w * diagonal;
+    const float4 blended = weights.x * first + weights.y * nextX + weights.z * nextY + weights.w * nextXY;
     const float4 wetnesses = float4(
         FudoWaterGetWetness(first.g, fullyWetDepth),
-        FudoWaterGetWetness(next.g, fullyWetDepth),
-        FudoWaterGetWetness(above.g, fullyWetDepth),
-        FudoWaterGetWetness(diagonal.g, fullyWetDepth));
+        FudoWaterGetWetness(nextX.g, fullyWetDepth),
+        FudoWaterGetWetness(nextY.g, fullyWetDepth),
+        FudoWaterGetWetness(nextXY.g, fullyWetDepth));
     const float4 wetWeights = weights * wetnesses;
     const float totalWetWeight = dot(wetWeights, 1.0);
-    const float weightedLevels = dot(wetWeights, float4(first.r, next.r, above.r, diagonal.r));
+    const float weightedLevels = dot(wetWeights, float4(first.r, nextX.r, nextY.r, nextXY.r));
     const float ownWeight = 1.0 - saturate(dot(wetnesses, 1.0));
 
     FFudoWaterColumn column;

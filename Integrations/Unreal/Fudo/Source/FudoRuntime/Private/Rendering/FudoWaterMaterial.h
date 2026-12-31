@@ -13,6 +13,7 @@
 #include "World/FudoWater.h"
 
 #include "fudo/water/LowerWaterSurfaceColumn.h"
+#include "fudo/water/WaterVelocity.h"
 
 /** Gives the water to a material that reads it with FudoWater.ush, with the parameters that UFudoWaterParametersComponent describes. */
 namespace FudoWaterMaterial
@@ -38,6 +39,20 @@ inline void SetParameters(UMaterialInstanceDynamic& material, UTexture* surface,
     material.SetVectorParameterValue(
         UFudoWaterParametersComponent::BoundsParameterName, FLinearColor(bounds.Min.X, bounds.Min.Y, bounds.GetSize().X, bounds.GetSize().Y));
     material.SetScalarParameterValue(UFudoWaterParametersComponent::FullyWetDepthParameterName, UFudoWater::GetFullyWetDepth());
+}
+
+/**
+ * The water of a column for a texture with the channels of UFudoWater::GetSurfaceTexture.
+ *
+ * @param level In double, so a small depth on high ground is not rounded away.
+ */
+[[nodiscard]] inline FLinearColor MakeSurfacePixel(double level, float depth, const fudo::water::WaterVelocity& velocity)
+{
+    const FVector converted = FudoConversion::FromFudoWaterVelocity(velocity);
+    return FLinearColor(static_cast<float>(FudoConversion::FromFudoLength(level)),
+        static_cast<float>(FudoConversion::FromFudoLength(depth)),
+        static_cast<float>(converted.X),
+        static_cast<float>(converted.Y));
 }
 
 /** A range of heights for a texture (cm): X the lowest, Y the highest. */

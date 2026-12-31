@@ -26,7 +26,8 @@ namespace
 constexpr int32 PreferredTilesPerRow = 16;
 
 /**
- * The most surfaces that the textures have. About as many as can be found in real time: 1000 take almost a whole step of 1/30 s.
+ * The most surfaces that the textures have. About as many as can be made in real time:
+ * when all of 1000 change, they take more than half of a step of 1/30 s.
  * A level that needs more most likely has far more wet passages than intended.
  */
 constexpr int32 MaxTiles = 1024;
@@ -199,20 +200,16 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water
         for (int32 x = 0; x < TileColumns; ++x)
         {
             const fudo::water::LowerWaterSurfaceColumn& column = columns[y * TileColumns + x];
-            const FVector velocity = FudoConversion::FromFudoWaterVelocity(column.Velocity);
-            const float level = static_cast<float>(FudoConversion::FromFudoLength(column.Level));
             const FVector2f otherHeights = FudoWaterMaterial::MakeHeights(column.OtherHeights);
             const FVector2f ownHeights = FudoWaterMaterial::MakeHeights(column.OwnHeights);
             const int32 pixel = (firstPixel.Y + y) * width + firstPixel.X + x;
-            SurfacePixels[pixel] = FLinearColor(level,
-                static_cast<float>(FudoConversion::FromFudoLength(column.Depth)),
-                static_cast<float>(velocity.X),
-                static_cast<float>(velocity.Y));
+            SurfacePixels[pixel] = FudoWaterMaterial::MakeSurfacePixel(column.Level, column.Depth, column.Velocity);
             const bool hadPlaces = HasPlaces(HeightsPixels[pixel]);
             HeightsPixels[pixel] = FLinearColor(otherHeights.X, otherHeights.Y, ownHeights.X, ownHeights.Y);
             HavePlacesChanged = HavePlacesChanged || HasPlaces(HeightsPixels[pixel]) != hadPlaces;
-            if (column.Depth > 0.0f)
+            if (fudo::water::IsWet(column.Depth))
             {
+                const float level = SurfacePixels[pixel].R;
                 lowest = std::min(lowest, level);
                 highest = std::max(highest, level);
             }
