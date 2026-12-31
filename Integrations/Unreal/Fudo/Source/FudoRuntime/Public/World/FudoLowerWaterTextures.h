@@ -30,9 +30,6 @@ struct FFudoLowerWaterTile
     /** The lowest and the highest level of the water in it (cm). */
     float LowestLevel = 0.0f;
     float HighestLevel = 0.0f;
-
-    /** Whether its surface was found in the last update. */
-    bool IsFound = false;
 };
 
 /**
@@ -99,11 +96,14 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
      */
     bool SetUp(const fudo::water::Water& water, const FIntPoint& firstColumn, const FIntPoint& columnCounts);
 
-    /** Brings the textures up to date with the water. */
+    /** Brings the textures up to date with the water. Only the surfaces that have changed are made again. */
     void Update(const fudo::water::Water& water);
 
     /** The tile of a surface, or an unused one that has it from now on. INDEX_NONE if there is no more room in the textures. */
     int32 FindOrAddTile(const FIntVector& surface);
+
+    /** Frees the tiles of a surface and of those after it in the same chunk, if they have any. */
+    void RemoveTilesFrom(FIntVector surface);
 
     /** Writes a surface into the pixels of a tile. */
     void WriteTile(int32 index, std::span<const fudo::water::LowerWaterSurfaceColumn> columns);
@@ -144,6 +144,9 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
 
     TArray<FLinearColor> SurfacePixels;
     TArray<FLinearColor> HeightsPixels;
+
+    /** The revision of the water that the tiles are from. */
+    uint64 SurfacesRevision = 0;
 
     /** The R of the pixels texture. */
     TArray<float> Ceilings;

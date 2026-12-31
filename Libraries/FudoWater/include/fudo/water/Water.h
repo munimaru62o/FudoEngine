@@ -293,6 +293,12 @@ class Water
      */
     [[nodiscard]] uint64_t GetChunkRevision(int32_t index) const { return ChunkRevisions[static_cast<std::size_t>(index)]; }
 
+    /**
+     * Like GetChunkRevision, for the surfaces that ForEachLowerSurface gives for the i-th chunk.
+     * They also have the water of columns around the chunk, so it goes up with the chunks of those too.
+     */
+    [[nodiscard]] FUDO_WATER_API uint64_t GetLowerSurfaceRevision(int32_t index) const;
+
   private:
     // The checks of Enqueue for each command
     [[nodiscard]] core::ValidationResult ValidateCommand(const AddWaterCommand& command) const;
@@ -308,8 +314,8 @@ class Water
     [[nodiscard]] core::ValidationResult ValidateGround(std::span<const float> groundHeights, std::span<const LowerWaterLayer> lowerLayers) const;
 
     /**
-     * Updates the revisions of the i-th chunk and the chunks next to it, after its ground was set:
-     * water that is pushed out can go into those next to it, and the flows between them can change.
+     * Updates the revisions of the i-th chunk and the chunks next to it, after it was created or its ground was set:
+     * water that is pushed out can go into those next to it, and the layers of both can be joined in another way.
      */
     void MarkChunkAndNeighborsChanged(int32_t index);
 

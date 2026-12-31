@@ -102,38 +102,31 @@ bool UFudoLowerWaterTextures::SetUp(const fudo::water::Water& water, const FIntP
 
 void UFudoLowerWaterTextures::Update(const fudo::water::Water& water)
 {
-    // --- The surfaces that there are now ---
+    // --- The surfaces that have changed ---
     HavePlacesChanged = false;
-    for (FFudoLowerWaterTile& tile : Tiles)
-    {
-        tile.IsFound = false;
-    }
+    bool haveTilesChanged = false;
     for (int32 i = 0; i < water.GetChunkCount(); ++i)
     {
+        if (water.GetLowerSurfaceRevision(i) <= SurfacesRevision)
+        {
+            continue;
+        }
         const fudo::core::ColumnChunkCoord chunk = water.GetDepthView(i).GetCoord();
         int32 number = 0;
         water.ForEachLowerSurface(i, [&](std::span<const fudo::water::LowerWaterSurfaceColumn> columns) {
             if (const int32 index = FindOrAddTile(FIntVector(chunk.X, chunk.Y, number)); index != INDEX_NONE)
             {
                 WriteTile(index, columns);
+                haveTilesChanged = true;
             }
             ++number;
         });
+        RemoveTilesFrom(FIntVector(chunk.X, chunk.Y, number));
     }
-
-    // --- The ones that are gone ---
-    for (FFudoLowerWaterTile& tile : Tiles)
-    {
-        if (tile.Surface.IsSet() && !tile.IsFound)
-        {
-            TilesBySurface.Remove(*tile.Surface);
-            tile.Surface.Reset();
-            HavePlacesChanged = true;
-        }
-    }
+    SurfacesRevision = water.GetRevision();
 
     // --- The textures ---
-    if (!TilesBySurface.IsEmpty())
+    if (haveTilesChanged)
     {
         WriteTextures();
     }
@@ -183,6 +176,18 @@ int32 UFudoLowerWaterTextures::FindOrAddTile(const FIntVector& surface)
     return index;
 }
 
+void UFudoLowerWaterTextures::RemoveTilesFrom(FIntVector surface)
+{
+    // The surfaces of a chunk that have a tile are always the first ones, also after there was no more room
+    int32 index = INDEX_NONE;
+    while (TilesBySurface.RemoveAndCopyValue(surface, index))
+    {
+        Tiles[index].Surface.Reset();
+        HavePlacesChanged = true;
+        ++surface.Z;
+    }
+}
+
 void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water::LowerWaterSurfaceColumn> columns)
 {
     const FIntPoint firstPixel = GetFirstPixel(index);
@@ -216,7 +221,6 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water
     FFudoLowerWaterTile& tile = Tiles[index];
     tile.LowestLevel = lowest;
     tile.HighestLevel = highest;
-    tile.IsFound = true;
 }
 
 void UFudoLowerWaterTextures::WriteTextures()
