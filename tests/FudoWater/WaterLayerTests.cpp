@@ -1905,6 +1905,61 @@ TEST_CASE("The surfaces change with a tunnel three chunks away that has an entra
     }
 }
 
+namespace
+{
+/** A channel in front of a low tunnel, and a higher tunnel up to X -10. The hill of 5 m is higher than the low tunnel only. */
+Column ChannelAndFarTunnel(const ColumnCoord& column, float highCeiling)
+{
+    if (column.X < -9)
+    {
+        return column.Y == 1 ? Column{ 10.0f, { Gap{ 0.0f, highCeiling } } } : Column{ 10.0f, {} };
+    }
+    // The open ground in front of each of the tunnels
+    if ((column.X == -9 && column.Y == 1) || (column.X > -9 && column.X <= 0 && column.Y == 0))
+    {
+        return Column{};
+    }
+    return column.X > 0 && column.Y == 0 ? Column{ 5.0f, { Gap{ 0.0f, 2.0f } } } : Column{ 5.0f, {} };
+}
+} // namespace
+
+TEST_CASE("The surfaces change with a tunnel beyond a missing chunk", "[water][layers][surface]")
+{
+    Water water = MakeWater(ValidDesc);
+    const ColumnChunkCoord highTunnel{ -3, 0 };
+    // Not the one from X -8, next to the high tunnel
+    for (const ColumnChunkCoord& chunk : { highTunnel, ColumnChunkCoord{ -1, 0 }, ColumnChunkCoord{ 0, 0 }, ColumnChunkCoord{ 1, 0 } })
+    {
+        CreateChunk(water, chunk, [](const ColumnCoord& column) { return ChannelAndFarTunnel(column, 8.0f); });
+    }
+    // In the border of the chunk from X 0
+    const ColumnCoord hill{ -4, 1 };
+    const ColumnCoord inChunk{ 0, 0 };
+    for (int32_t x = -4; x <= 0; ++x)
+    {
+        Add(water, ColumnCoord{ x, 0 }, 0.0, 1.0f);
+        Add(water, ColumnCoord{ x, 1 }, 5.0, 1.0f);
+    }
+    water.Step();
+    const std::vector<LowerSurface> before = GetLowerSurfaces(water, inChunk);
+    REQUIRE(before.size() == 1);
+
+    const uint64_t lastSeen = water.GetRevision();
+    const ChunkGround lowered = GetGround(ValidDesc.Space, highTunnel, [](const ColumnCoord& column) { return ChannelAndFarTunnel(column, 2.0f); });
+    REQUIRE(water.SetGroundHeights(highTunnel, lowered.GroundHeights, lowered.LowerLayers).IsSuccess());
+
+    const std::vector<LowerSurface> after = GetLowerSurfaces(water, inChunk);
+    REQUIRE(after.size() == 1);
+    CHECK(after[0].Get(hill).Level != before[0].Get(hill).Level);
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        if (water.GetDepthView(i).GetCoord() == CellToChunk(ValidDesc.Space, inChunk))
+        {
+            CHECK(water.GetLowerSurfaceRevision(i) > lastSeen);
+        }
+    }
+}
+
 TEST_CASE("Water on the hill makes no surface in a dry tunnel", "[water][layers][surface]")
 {
     Water water = MakeArea(ValidDesc, Tunnel);
@@ -2095,6 +2150,13 @@ TEST_CASE("Only the surfaces with a new revision have changed", "[water][layers]
         }
     }
 
+    // --- Water under a bridge, too far away to change with the ground that is dug out below ---
+    const ColumnCoord farBridge{ 20, 0 };
+    CreateChunk(water, CellToChunk(desc.Space, farBridge), [](const ColumnCoord&) { return Column{ 4.0f, { Gap{ 0.0f, 3.0f } } }; });
+    Add(water, farBridge, 0.0, 1.0f);
+    water.Step();
+    check();
+
     // --- The water runs, is dug out, and is drained away ---
     RunSteps(water, 10);
     check();
@@ -2103,6 +2165,9 @@ TEST_CASE("Only the surfaces with a new revision have changed", "[water][layers]
     REQUIRE(water.SetGroundHeights(dug, ground.GroundHeights, ground.LowerLayers).IsSuccess());
     check();
     REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, -100.0 }, WorldPos{ 8.0, 8.0, 100.0 } }).IsSuccess());
+    const WorldPos farMin{ static_cast<double>(farBridge.X), 0.0, -100.0 };
+    const WorldPos farMax{ farMin.X + chunkSize, static_cast<double>(chunkSize), 100.0 };
+    REQUIRE(water.Enqueue(SetWaterDrainCommand{ 1, farMin, farMax }).IsSuccess());
     for (int32_t i = 0; i < 3; ++i)
     {
         water.Step();
@@ -2110,6 +2175,7 @@ TEST_CASE("Only the surfaces with a new revision have changed", "[water][layers]
     }
     REQUIRE(GetTotalDepth(water) == 0.0);
     REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 0 }).IsSuccess());
+    REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 1 }).IsSuccess());
 
     // --- It comes back in one place ---
     Add(water, ColumnCoord{ -7, 1 }, 0.0, 10.0f);

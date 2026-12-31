@@ -496,11 +496,8 @@ bool LowerWaterSurfaces::GetHeights(int32_t chunk, std::span<WaterSurfaceHeights
 uint64_t LowerWaterSurfaces::GetRevision(int32_t chunk, std::span<const uint64_t> chunkRevisions) const
 {
     uint64_t newest = 0;
-    // The high ground depends on the ground further away than the area.
-    // One chunk less is enough for it, since a change of the ground also marks the chunks next to it
-    const int32_t chunkSize = core::GetChunkSizeInCells(Grids.Depths.GetSpace());
-    const int32_t distance = std::max(LowerWaterSurfaceBorder, LowerWaterHighGroundReach - chunkSize);
-    Grids.Depths.ForEachChunkAround(Grids.Depths.GetChunkCoord(chunk), distance, [&](int32_t index) {
+    // Further than the area, since the high ground depends on the passages there too
+    Grids.Depths.ForEachChunkAround(Grids.Depths.GetChunkCoord(chunk), LowerWaterHighGroundReach, [&](int32_t index) {
         newest = std::max(newest, chunkRevisions[static_cast<std::size_t>(index)]);
     });
     return newest;
