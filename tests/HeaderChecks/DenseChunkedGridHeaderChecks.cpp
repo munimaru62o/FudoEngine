@@ -40,5 +40,13 @@ static_assert(std::is_same_v<decltype(std::declval<const Grid&>().GetCellPlace(C
 // Views are read-only, and a missing chunk is std::nullopt
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().GetChunkView(0)), ChunkView<float>>);
 static_assert(std::is_same_v<decltype(std::declval<Grid&>().FindChunkView(ChunkCoord{})), std::optional<ChunkView<float>>>);
+
+// ForEachChunkAround is a template that is only compiled where it is called, so it is called here too
+[[maybe_unused]] int32_t CountChunksAround(const Grid& grid, const ChunkCoord& chunk)
+{
+    int32_t count = 0;
+    grid.ForEachChunkAround(chunk, 1, [&count](int32_t) { ++count; });
+    return count;
+}
 } // namespace
 } // namespace fudo::core

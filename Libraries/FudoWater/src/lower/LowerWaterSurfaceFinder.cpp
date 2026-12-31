@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -34,6 +35,13 @@ std::optional<LayerId> FindNextLayer(
     return layers.FindLayerOpenTo(grids, from, top->Chunk, top->Column, static_cast<double>(layers.GetSpace(grids, from).Floor));
 }
 
+/** Whether a lower layer is open to the top layer of a column. */
+bool IsJoinedToLower(const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area, int32_t index)
+{
+    const std::optional<LayerId>& top = area.GetTop(index);
+    return top.has_value() && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column);
+}
+
 /** See LowerWaterSurfaceFinder::GetOpenColumns. */
 std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area)
 {
@@ -47,8 +55,7 @@ std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayer
     // --- The ones that a lower layer is open to ---
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
-        const std::optional<LayerId>& top = area.GetTop(index);
-        if (top.has_value() && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column))
+        if (IsJoinedToLower(layers, area, index))
         {
             add(index);
         }
@@ -77,10 +84,53 @@ std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayer
     }
     return openColumns;
 }
+
+/** See LowerWaterSurfaceFinder::GetHighGroundColumns. */
+std::vector<bool> FindHighGroundColumns(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area)
+{
+    // --- The highest ceiling of the passages near each column ---
+    constexpr float NoPassage = -std::numeric_limits<float>::infinity();
+    std::vector<float> ceilings(static_cast<std::size_t>(area.GetCount()), NoPassage);
+    const core::ColumnChunkCoord middle = grids.Depths.GetChunkCoord(area.GetChunk());
+    grids.Depths.ForEachChunkAround(middle, LowerWaterHighGroundReach, [&](int32_t chunk) {
+        for (const Pipe& pipe : layers.GetChunk(chunk).Pipes)
+        {
+            const bool isFromTop = pipe.From.Layer == TopLayer;
+            const bool isToTop = pipe.To.Layer == TopLayer;
+            // Only the pipes of an entrance, between the top layer and a lower one
+            if (isFromTop == isToTop)
+            {
+                continue;
+            }
+            const LayerId& open = isFromTop ? pipe.From : pipe.To;
+            const LayerId& passage = isFromTop ? pipe.To : pipe.From;
+            const float ceiling = layers.GetSpace(grids, passage).Ceiling;
+            area.ForEachWithin(grids, open, LowerWaterSurfaceRingCount - 1, [&](int32_t index) {
+                float& highest = ceilings[static_cast<std::size_t>(index)];
+                highest = std::max(highest, ceiling);
+            });
+        }
+    });
+
+    std::vector<bool> highGroundColumns(ceilings.size());
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        const std::optional<LayerId>& top = area.GetTop(index);
+        const float ceiling = ceilings[static_cast<std::size_t>(index)];
+        if (!top.has_value() || ceiling == NoPassage)
+        {
+            continue;
+        }
+        const float ground = layers.GetSpace(grids, *top).Floor;
+        highGroundColumns[static_cast<std::size_t>(index)] = ground >= ceiling;
+    }
+    return highGroundColumns;
+}
 } // namespace
 
 LowerWaterSurfaceArea::LowerWaterSurfaceArea(const WaterGrids& grids, int32_t chunk)
-    : Size(GetLowerWaterSurfaceSize(grids.Depths.GetSpace()))
+    : Chunk(chunk)
+    , Size(GetLowerWaterSurfaceSize(grids.Depths.GetSpace()))
     , Tops(static_cast<std::size_t>(Size) * static_cast<std::size_t>(Size))
 {
     const core::ColumnSpace& space = grids.Depths.GetSpace();
@@ -116,6 +166,7 @@ LowerWaterSurfaceFinder::LowerWaterSurfaceFinder(const WaterGrids& grids, const 
     , Layers(layers)
     , Area(area)
     , OpenColumns(FindOpenColumns(grids, layers, area))
+    , HighGroundColumns(FindHighGroundColumns(grids, layers, area))
     , UndrawnOpenColumns(OpenColumns)
     , FirstLayers(static_cast<std::size_t>(area.GetCount()))
 {
@@ -194,10 +245,8 @@ void LowerWaterSurfaceFinder::FindSurface(int32_t start, int32_t startLayer)
     }
 
     // --- The open water that it draws, and the layers around that for their values only ---
-    // The last vertex is in the column next to the last drawn one, and reads further from there
-    constexpr int32_t RingCount = LowerWaterSurfaceOpenColumns + 1 + LowerWaterSurfaceReadColumns;
     std::size_t first = 0;
-    for (int32_t ring = 0; ring < RingCount; ++ring)
+    for (int32_t ring = 0; ring < LowerWaterSurfaceRingCount; ++ring)
     {
         const std::size_t end = FoundColumns.size();
         for (; first < end; ++first)

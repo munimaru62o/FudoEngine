@@ -2,11 +2,13 @@
 // See the LICENSE file for the license terms.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <span>
@@ -291,6 +293,65 @@ TEST_CASE("There are no neighbors past the end of the chunk coordinates", "[core
     CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, ColumnChunkCoord::AxisCount>{});
 }
 
+TEST_CASE("ForEachChunkAround gives the chunks with a cell within the distance", "[core][dense-chunked-grid]")
+{
+    // All chunks from -3 to 3 along each axis, but one next to the middle
+    const ChunkCoord missing{ 1, 0, 0 };
+    DenseChunkedGrid<float> grid(WaterSpace);
+    for (int32_t z = -3; z <= 3; ++z)
+    {
+        for (int32_t y = -3; y <= 3; ++y)
+        {
+            for (int32_t x = -3; x <= 3; ++x)
+            {
+                if (const ChunkCoord chunk{ x, y, z }; chunk != missing)
+                {
+                    (void)grid.CreateChunk(chunk, 0.0f);
+                }
+            }
+        }
+    }
+
+    // A chunk has 8 cells, so 9 cells reach into the second chunk
+    const int32_t distance = GENERATE(0, 1, 8, 9, 16);
+    CAPTURE(distance);
+    const int32_t reach = distance == 0 ? 0 : distance <= 8 ? 1 : 2;
+    // The chunks were created along X first, then Y, then Z, the order they are given in
+    std::vector<ChunkCoord> expected;
+    for (const ChunkCoord& chunk : ChunkOrder(grid))
+    {
+        if (std::max({ std::abs(chunk.X), std::abs(chunk.Y), std::abs(chunk.Z) }) <= reach)
+        {
+            expected.push_back(chunk);
+        }
+    }
+    std::vector<ChunkCoord> found;
+    grid.ForEachChunkAround(ChunkCoord{ 0, 0, 0 }, distance, [&](int32_t index) { found.push_back(grid.GetChunkCoord(index)); });
+    CHECK(found == expected);
+}
+
+TEST_CASE("ForEachChunkAround also works around a chunk that does not exist", "[core][dense-chunked-grid]")
+{
+    DenseChunkedGrid<float, ColumnSpace> grid(ColumnSpace{ 1.0, 3 });
+    (void)grid.CreateChunk(ColumnChunkCoord{ 1, 1 }, 0.0f);
+    (void)grid.CreateChunk(ColumnChunkCoord{ -1, 0 }, 0.0f);
+    std::vector<int32_t> found;
+    grid.ForEachChunkAround(ColumnChunkCoord{ 0, 0 }, 1, [&](int32_t index) { found.push_back(index); });
+    CHECK(found == std::vector<int32_t>{ 1, 0 });
+}
+
+TEST_CASE("ForEachChunkAround ends at the ends of the range of chunk coordinates", "[core][dense-chunked-grid]")
+{
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+    DenseChunkedGrid<float, ColumnSpace> grid(ColumnSpace{ 1.0, 0 });
+    (void)grid.CreateChunk(ColumnChunkCoord{ Lowest, Highest }, 0.0f);
+    (void)grid.CreateChunk(ColumnChunkCoord{ Highest, Highest }, 0.0f);
+    std::vector<int32_t> found;
+    grid.ForEachChunkAround(ColumnChunkCoord{ Lowest, Highest }, 2, [&](int32_t index) { found.push_back(index); });
+    CHECK(found == std::vector<int32_t>{ 0 });
+}
+
 TEST_CASE("The same CreateChunk / RemoveChunk calls give the same order", "[core][dense-chunked-grid]")
 {
     const auto build = [] {
@@ -352,6 +413,14 @@ TEST_CASE("Misusing chunks is caught by FUDO_ASSERT and changes nothing", "[core
     const std::span<const float> data = grid.CreateChunk(ChunkCoord{ 0, 0, 0 }, 1.0f);
 
     const fudo::tests::ScopedAssertSpy spy;
+
+    SECTION("ForEachChunkAround calls nothing for a negative distance")
+    {
+        int32_t count = 0;
+        grid.ForEachChunkAround(ChunkCoord{ 0, 0, 0 }, -100, [&count](int32_t) { ++count; });
+        CHECK(spy.GetFailureCount() == 1);
+        CHECK(count == 0);
+    }
 
     SECTION("Creating a chunk twice returns the existing chunk")
     {

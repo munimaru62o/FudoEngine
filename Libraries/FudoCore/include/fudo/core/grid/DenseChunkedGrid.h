@@ -3,9 +3,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -177,29 +181,43 @@ class DenseChunkedGrid
         {
             return true;
         }
-        const ChunkCoordType first = CellToChunk(Space, cells.Min);
-        const ChunkCoordType last = CellToChunk(Space, cells.Max);
-        // Counts through the chunks like an odometer, X first, so one loop serves both 2 and 3 axes.
-        // An axis is stepped only while it is below last, so no coordinate goes past the int32_t range.
-        ChunkCoordType chunk = first;
-        while (true)
+        return ForEachCoordWhile(
+            CellToChunk(Space, cells.Min), CellToChunk(Space, cells.Max), [this](const ChunkCoordType& chunk) { return HasChunk(chunk); });
+    }
+
+    /**
+     * Calls fn(index) for the chunks with a cell at most some cells away from a chunk along each axis, along X first, then Y (then Z).
+     * Also for the chunk itself. Chunks that do not exist, which the chunk itself may be one of, are left out.
+     *
+     * @param distance In cells. With 0, only the chunk itself.
+     * @warning A negative distance is a bug (asserts). Nothing is called then.
+     */
+    template <class Fn>
+        requires std::invocable<Fn&, int32_t>
+    void ForEachChunkAround(const ChunkCoordType& chunk, int32_t distance, Fn&& fn) const
+    {
+        FUDO_ASSERT_MSG(distance >= 0, "the distance must not be negative");
+        if (distance < 0)
         {
-            if (!HasChunk(chunk))
-            {
-                return false;
-            }
-            int32_t axis = 0;
-            while (axis < ChunkCoordType::AxisCount && chunk[axis] == last[axis])
-            {
-                chunk[axis] = first[axis];
-                ++axis;
-            }
-            if (axis == ChunkCoordType::AxisCount)
-            {
-                return true;
-            }
-            ++chunk[axis];
+            return;
         }
+        const int64_t chunkSize = GetChunkSizeInCells(Space);
+        const int64_t reach = (distance + chunkSize - 1) / chunkSize;
+        ChunkCoordType first = chunk;
+        ChunkCoordType last = chunk;
+        for (int32_t axis = 0; axis < ChunkCoordType::AxisCount; ++axis)
+        {
+            // There are no chunks past the range of coordinates
+            first[axis] = static_cast<int32_t>(std::max<int64_t>(chunk[axis] - reach, std::numeric_limits<int32_t>::min()));
+            last[axis] = static_cast<int32_t>(std::min<int64_t>(chunk[axis] + reach, std::numeric_limits<int32_t>::max()));
+        }
+        ForEachCoordWhile(first, last, [&](const ChunkCoordType& around) {
+            if (const std::optional<int32_t> index = FindChunkIndex(around); index.has_value())
+            {
+                std::invoke(fn, *index);
+            }
+            return true;
+        });
     }
 
     /**
@@ -357,6 +375,39 @@ class DenseChunkedGrid
     }
 
   private:
+    /**
+     * Calls fn(coord) for each chunk coordinate from first to last, whether the chunk exists or not, until fn returns false.
+     *
+     * @param last Not before first along any axis.
+     * @return Whether fn returned true for all of them.
+     */
+    template <class Fn>
+    static bool ForEachCoordWhile(const ChunkCoordType& first, const ChunkCoordType& last, Fn&& fn)
+    {
+        // Counts through the chunks like an odometer, X first, so one loop serves both 2 and 3 axes.
+        // An axis is stepped only while it is below last, so no coordinate goes past the int32_t range.
+        ChunkCoordType chunk = first;
+        const ChunkCoordType& current = chunk;
+        while (true)
+        {
+            if (!std::invoke(fn, current))
+            {
+                return false;
+            }
+            int32_t axis = 0;
+            while (axis < ChunkCoordType::AxisCount && chunk[axis] == last[axis])
+            {
+                chunk[axis] = first[axis];
+                ++axis;
+            }
+            if (axis == ChunkCoordType::AxisCount)
+            {
+                return true;
+            }
+            ++chunk[axis];
+        }
+    }
+
     // The const and non-const versions of a public function share one implementation below.
     // Self is DenseChunkedGrid or const DenseChunkedGrid, and the return type follows it
     // (Chunk& / T or const Chunk& / const T, see ValueOf), so no const_cast is needed.
