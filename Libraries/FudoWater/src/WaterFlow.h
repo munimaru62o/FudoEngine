@@ -189,15 +189,6 @@ struct ColumnFlows
     float ToNextY = 0.0f;
 };
 
-/**
- * Whether there is any water at a depth, however little.
- * Leaving out what is not wet changes no result, unlike with a limit such as FullyWetDepth or MinWaterVelocityDepth.
- */
-[[nodiscard]] inline bool IsWet(float depth)
-{
-    return depth > 0.0f;
-}
-
 /** Adds a flow that comes into a column from the one before it along an axis. */
 inline void AddFlowFromBefore(ColumnFlows& flows, int32_t axis, float flow)
 {

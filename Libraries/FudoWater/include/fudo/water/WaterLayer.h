@@ -57,6 +57,15 @@ struct WaterLayer
     WaterVelocity Velocity;
 };
 
+/**
+ * Whether there is any water at a depth, however little.
+ * Leaving out what is not wet changes no result, unlike with a limit such as FullyWetDepth or MinWaterVelocityDepth.
+ */
+[[nodiscard]] inline bool IsWet(float depth)
+{
+    return depth > 0.0f;
+}
+
 /** How high the water stands above the floor of its layer (m): its depth, but at most up to the ceiling when it is under pressure. */
 [[nodiscard]] inline float GetFilledHeight(const WaterLayer& layer)
 {

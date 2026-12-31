@@ -14,6 +14,7 @@
 #include "WaterGrids.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/water/WaterLayer.h"
 
 namespace fudo::water
 {
