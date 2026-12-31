@@ -4,8 +4,10 @@
 #include "lower/LowerWaterSurfaces.h"
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -37,8 +39,10 @@ WaterSurfaceHeights GetLayerHeights(const WaterGrids& grids, const LowerWaterLay
     return WaterSurfaceHeights{ space.Floor, space.Ceiling };
 }
 
-/** Whether a chunk or one that its area reaches into has lower layers. If not, it has no lower surface. */
-bool HasLayersInArea(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk)
+/** Calls fn(index) for a chunk and those that its area (LowerWaterSurfaceArea) reaches into. */
+template <class Fn>
+    requires std::invocable<Fn&, int32_t>
+void ForEachChunkInArea(const WaterGrids& grids, int32_t chunk, Fn&& fn)
 {
     const int32_t chunkSize = core::GetChunkSizeInCells(grids.Depths.GetSpace());
     const int32_t reach = (LowerWaterSurfaceBorder + chunkSize - 1) / chunkSize;
@@ -53,14 +57,20 @@ bool HasLayersInArea(const WaterGrids& grids, const LowerWaterLayers& layers, in
             {
                 continue;
             }
-            const std::optional<int32_t> found = grids.Depths.FindChunkIndex(*coord);
-            if (found.has_value() && !layers.GetChunk(*found).Layers.empty())
+            if (const std::optional<int32_t> found = grids.Depths.FindChunkIndex(*coord); found.has_value())
             {
-                return true;
+                std::invoke(fn, *found);
             }
         }
     }
-    return false;
+}
+
+/** Whether a chunk or one that its area reaches into has lower layers. If not, it has no lower surface. */
+bool HasLayersInArea(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk)
+{
+    bool hasLayers = false;
+    ForEachChunkInArea(grids, chunk, [&](int32_t index) { hasLayers = hasLayers || !layers.GetChunk(index).Layers.empty(); });
+    return hasLayers;
 }
 
 /** Whether there is water in any layer of a column. */
@@ -345,20 +355,26 @@ void DivideOwnHeights(const WaterGrids& grids, const LowerWaterLayers& layers, c
 }
 } // namespace
 
-void ForEachLowerSurface(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk,
-    core::FunctionRef<WaterLayer(const LayerId&)> getLayer, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn)
+LowerWaterSurfaces::LowerWaterSurfaces(const WaterGrids& grids, const LowerWaterLayers& layers)
+    : Grids(grids)
+    , Layers(layers)
 {
-    if (!HasLayersInArea(grids, layers, chunk))
+}
+
+void LowerWaterSurfaces::ForEachSurface(
+    int32_t chunk, core::FunctionRef<WaterLayer(const LayerId&)> getLayer, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const
+{
+    if (!HasLayersInArea(Grids, Layers, chunk))
     {
         return;
     }
-    const LowerWaterSurfaceArea area(grids, chunk);
-    if (!HasWater(grids, layers, area))
+    const LowerWaterSurfaceArea area(Grids, chunk);
+    if (!HasWater(Grids, Layers, area))
     {
         return;
     }
     std::vector<std::vector<LowerWaterSurfaceColumn>> surfaces;
-    LowerWaterSurfaceFinder finder(grids, layers, area);
+    LowerWaterSurfaceFinder finder(Grids, Layers, area);
     finder.ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
         std::vector<LowerWaterSurfaceColumn> columns(surface.size());
         const std::vector<bool> leveledColumns = SetWater(surface, columns, getLayer);
@@ -367,29 +383,29 @@ void ForEachLowerSurface(const WaterGrids& grids, const LowerWaterLayers& layers
             return;
         }
         FillWallLevels(area, leveledColumns, columns);
-        SetHeights(grids, layers, finder, surface, leveledColumns, columns);
+        SetHeights(Grids, Layers, finder, surface, leveledColumns, columns);
         surfaces.push_back(std::move(columns));
     });
-    DivideOwnHeights(grids, layers, area, surfaces);
+    DivideOwnHeights(Grids, Layers, area, surfaces);
     for (const std::vector<LowerWaterSurfaceColumn>& columns : surfaces)
     {
         fn(columns);
     }
 }
 
-bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk, std::span<WaterSurfaceHeights> heights)
+bool LowerWaterSurfaces::GetHeights(int32_t chunk, std::span<WaterSurfaceHeights> heights) const
 {
     std::ranges::fill(heights, WaterSurfaceHeights{});
-    if (!HasLayersInArea(grids, layers, chunk))
+    if (!HasLayersInArea(Grids, Layers, chunk))
     {
         return false;
     }
     bool hasHeights = false;
-    const LowerWaterSurfaceArea area(grids, chunk);
+    const LowerWaterSurfaceArea area(Grids, chunk);
     // From the surfaces themselves, so the top layer is left out only where one of them really draws it.
     // They can miss an open column: if a cave under it is joined to the passage, the surface of the passage has the cave there
     std::vector<bool> drawnOpenColumns(static_cast<std::size_t>(area.GetCount()));
-    LowerWaterSurfaceFinder(grids, layers, area).ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
+    LowerWaterSurfaceFinder(Grids, Layers, area).ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
         for (std::size_t i = 0; i < surface.size(); ++i)
         {
             if (surface[i].IsDrawn && surface[i].Id->Layer == TopLayer)
@@ -398,7 +414,7 @@ bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerWaterLayers& lay
             }
         }
     });
-    const ChunkLayers& chunkLayers = layers.GetChunk(chunk);
+    const ChunkLayers& chunkLayers = Layers.GetChunk(chunk);
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
         if (!area.IsInChunk(index))
@@ -424,5 +440,12 @@ bool GetLowerSurfaceHeights(const WaterGrids& grids, const LowerWaterLayers& lay
         }
     }
     return hasHeights;
+}
+
+uint64_t LowerWaterSurfaces::GetRevision(int32_t chunk, std::span<const uint64_t> chunkRevisions) const
+{
+    uint64_t newest = 0;
+    ForEachChunkInArea(Grids, chunk, [&](int32_t index) { newest = std::max(newest, chunkRevisions[static_cast<std::size_t>(index)]); });
+    return newest;
 }
 } // namespace fudo::water

@@ -1870,6 +1870,119 @@ TEST_CASE("Only the chunks with a new revision have changed", "[water][layers]")
     CHECK(unchangedCount > 0);
 }
 
+TEST_CASE("Only the surfaces with a new revision have changed", "[water][layers][surface]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(1, 2);
+    CAPTURE(desc.Space.ChunkShift);
+    const Scene scene = GENERATE(Scene(RandomLayers), Scene(Tunnel), Scene(Bridge));
+    Water water = MakeWater(desc);
+    /** Every value of the surfaces of a chunk. */
+    const auto readSurfaces = [&water](int32_t chunk) {
+        std::vector<float> values;
+        water.ForEachLowerSurface(chunk, [&values](std::span<const LowerWaterSurfaceColumn> columns) {
+            for (const LowerWaterSurfaceColumn& column : columns)
+            {
+                values.insert(values.end(), { column.Level, column.Depth, column.Velocity.X, column.Velocity.Y });
+                values.insert(values.end(), { column.OtherHeights.Floor, column.OtherHeights.Ceiling });
+                values.insert(values.end(), { column.OwnHeights.Floor, column.OwnHeights.Ceiling });
+            }
+        });
+        return values;
+    };
+    std::vector<std::vector<float>> lastValues;
+    uint64_t lastSeen = 0;
+    int32_t unchangedCount = 0;
+    int32_t unchangedWetCount = 0;
+    const auto check = [&] {
+        lastValues.resize(static_cast<std::size_t>(water.GetChunkCount()));
+        for (int32_t chunk = 0; chunk < water.GetChunkCount(); ++chunk)
+        {
+            std::vector<float> values = readSurfaces(chunk);
+            std::vector<float>& last = lastValues[static_cast<std::size_t>(chunk)];
+            if (water.GetLowerSurfaceRevision(chunk) <= lastSeen)
+            {
+                CAPTURE(chunk);
+                CHECK(values == last);
+                ++unchangedCount;
+                unchangedWetCount += values.empty() ? 0 : 1;
+            }
+            last = std::move(values);
+        }
+        lastSeen = water.GetRevision();
+    };
+
+    // --- Chunks that are added one after the other, next to ones with water ---
+    const int32_t chunkSize = GetChunkSizeInCells(desc.Space);
+    for (int32_t y = AreaFirst; y <= AreaLast; y += chunkSize)
+    {
+        for (int32_t x = AreaFirst; x <= AreaLast; x += chunkSize)
+        {
+            CreateChunk(water, CellToChunk(desc.Space, ColumnCoord{ x, y }), scene);
+            check();
+            Add(water, ColumnCoord{ x, y }, -100.0, 1.0f);
+            water.Step();
+            check();
+        }
+    }
+
+    // --- The water runs, is dug out, and is drained away ---
+    RunSteps(water, 10);
+    check();
+    const ColumnChunkCoord dug = CellToChunk(desc.Space, ColumnCoord{ 0, 1 });
+    const ChunkGround ground = GetGround(desc.Space, dug, [](const ColumnCoord&) { return Column{}; });
+    REQUIRE(water.SetGroundHeights(dug, ground.GroundHeights, ground.LowerLayers).IsSuccess());
+    check();
+    REQUIRE(water.Enqueue(SetWaterDrainCommand{ 0, WorldPos{ -8.0, -8.0, -100.0 }, WorldPos{ 8.0, 8.0, 100.0 } }).IsSuccess());
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        water.Step();
+        check();
+    }
+    REQUIRE(GetTotalDepth(water) == 0.0);
+    REQUIRE(water.Enqueue(RemoveWaterDrainCommand{ 0 }).IsSuccess());
+
+    // --- It comes back in one place ---
+    Add(water, ColumnCoord{ -7, 1 }, 0.0, 10.0f);
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        water.Step();
+        check();
+    }
+    CHECK(unchangedCount > 0);
+    CHECK(unchangedWetCount > 0);
+}
+
+TEST_CASE("A new chunk can change the surfaces of a chunk that does not read it", "[water][layers][surface]")
+{
+    // A tunnel to open ground in the next chunk, and a bridge in the one after that
+    const Scene scene = [](const ColumnCoord& column) {
+        if (column.X < 0)
+        {
+            return column.Y == 1 ? Column{ 4.0f, { Gap{ 0.0f, 3.0f } } } : Column{ 4.0f, {} };
+        }
+        return column.X < 4 ? Column{} : Column{ 4.0f, { Gap{ 0.0f, 3.0f } } };
+    };
+    Water water = MakeWater(ValidDesc);
+    CreateChunk(water, ColumnChunkCoord{ -1, 0 }, scene);
+    CreateChunk(water, ColumnChunkCoord{ 0, 0 }, scene);
+    Add(water, ColumnCoord{ -1, 1 }, 0.0, 10.0f);
+    RunSteps(water, 10);
+
+    // Near the exit of the tunnel, but only in front of the bridge
+    const ColumnCoord column{ 1, 3 };
+    const std::vector<LowerSurface> before = GetLowerSurfaces(water, ColumnCoord{ -1, 1 });
+    REQUIRE(before.size() == 1);
+    CHECK_FALSE(IsDrawnByOther(before[0].Get(column), -1.0f));
+    const uint64_t lastSeen = water.GetRevision();
+
+    CreateChunk(water, ColumnChunkCoord{ 1, 0 }, scene);
+    const std::vector<LowerSurface> after = GetLowerSurfaces(water, ColumnCoord{ -1, 1 });
+    REQUIRE(after.size() == 1);
+    CHECK(IsDrawnByOther(after[0].Get(column), -1.0f));
+    CHECK(water.GetLowerSurfaceRevision(0) > lastSeen);
+}
+
 TEST_CASE("The ground revision goes up when the ground is set", "[water][surface]")
 {
     Water water = MakeArea(ValidDesc, Bridge);
