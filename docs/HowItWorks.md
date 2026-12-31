@@ -54,18 +54,21 @@ flowchart TB
     subgraph Core["Core (C++20, no Unreal types)"]
         World["FudoWorld<br/>builds the world, orders the step, couples the modules"]
         Terrain["FudoTerrain<br/>cells of materials, edits, saving"]
-        Sim["FudoSim<br/>water, wind"]
+        Water["FudoWater<br/>water"]
+        Wind["FudoWind<br/>wind"]
         Base["FudoCore<br/>coordinates, grids, change tracking, commands, materials"]
     end
     Others --> Runtime
     Runtime --> World
     World --> Terrain
-    World --> Sim
+    World --> Water
+    World --> Wind
     Terrain --> Base
-    Sim --> Base
+    Water --> Base
+    Wind --> Base
 ```
 
-- Every dependency points down, one way. **FudoTerrain and FudoSim do not know each other**: only FudoWorld, above both, connects them.
+- Every dependency points down, one way. **FudoTerrain, FudoWater and FudoWind do not know each other**: only FudoWorld, above them, connects them.
   So each of them can be built and tested alone, and a new field can be added without changing the others.
 - The core works in meters, with the axes of Unreal Engine (Z up, X forward, Y right). The plugin converts centimeters to meters and back,
   so no Unreal types or units get into the core.
@@ -154,7 +157,7 @@ The modules do not read each other. The connections are **coupling rules** in Fu
 - The world creates a rule only when it has both of its modules. A world can have any of the modules: a world without terrain has water on a flat floor,
   and a world without water has no ground rule.
 
-This is how fields are meant to be added: a new field (for example heat) is a new module in FudoSim, which does not know the others,
+This is how fields are meant to be added: a new field (for example heat) is a new library next to FudoWater and FudoWind, which does not know the others,
 and its effects on them (warm air rises, fire burns the terrain) are new rules in FudoWorld.
 
 ## In Unreal Engine

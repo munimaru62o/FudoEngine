@@ -95,14 +95,15 @@ Run the MSVC presets from a Developer PowerShell, or open the folder in Visual S
 | Folder | Contents |
 |---|---|
 | `Libraries/FudoCore` | Coordinates, chunked grids, change tracking, command queue, materials |
-| `Libraries/FudoSim` | The simulations: water flowing on the surface, and wind |
 | `Libraries/FudoTerrain` | The terrain, its edit commands, and storing it as bytes |
+| `Libraries/FudoWater` | The water: how it flows on the ground, under bridges and in tunnels |
+| `Libraries/FudoWind` | The wind: how the air moves in a 3D grid |
 | `Libraries/FudoWorld` | The entry point for a host: creates the modules, advances them step by step, and passes changes between them |
 | `Integrations/Unreal/Fudo` | The Unreal Engine plugin |
 | `tests` | Tests of the core (Catch2) |
 | `docs` | Documentation: how to use each part, and how it works |
 
-Dependencies only go down: `FudoWorld` uses `FudoSim` and `FudoTerrain`, and all of them use `FudoCore`. `FudoSim` and `FudoTerrain` do not know each other.
+Dependencies only go down: `FudoWorld` uses `FudoTerrain`, `FudoWater` and `FudoWind`, and all of them use `FudoCore`. `FudoTerrain`, `FudoWater` and `FudoWind` do not know each other.
 
 ## Use of AI
 

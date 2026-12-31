@@ -23,7 +23,7 @@ Each can be turned on alone or together with the others.
 ![The water of a pool and the flow after its dam opened, as boxes colored by depth](images/water-depth.jpg)
 
 `Fudo.Debug.ShowWater`: the deeper, the darker the blue.
-Orange is water thinner than the depth from which a column counts as fully wet (`fudo::sim::FullyWetDepth`, 5 mm).
+Orange is water thinner than the depth from which a column counts as fully wet (`fudo::water::FullyWetDepth`, 5 mm).
 It shows where floating things will stop.
 
 ![The same water with arrows of its flow](images/water-flow.jpg)

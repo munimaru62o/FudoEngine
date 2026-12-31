@@ -33,7 +33,7 @@ flowchart TB
     subgraph Core["Fudo core (meters, no Unreal types)"]
         World["World (FudoWorld)<br/>builds the modules, orders the step"]
         Terrain["Terrain (FudoTerrain)<br/>cells of materials"]
-        Water["Water (FudoSim)<br/>columns of water"]
+        Water["Water (FudoWater)<br/>columns of water"]
         Updater["WaterGroundUpdater<br/>terrain to ground and open spaces"]
     end
     Subsystem --> World

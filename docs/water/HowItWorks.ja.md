@@ -33,7 +33,7 @@ flowchart TB
     subgraph Core["Fudo コア（メートル単位、Unreal 型なし）"]
         World["World (FudoWorld)<br/>モジュールを構築し、ステップの順序を制御"]
         Terrain["Terrain (FudoTerrain)<br/>マテリアルのセル"]
-        Water["Water (FudoSim)<br/>水のカラム"]
+        Water["Water (FudoWater)<br/>水のカラム"]
         Updater["WaterGroundUpdater<br/>地形から地面と空間を求める"]
     end
     Subsystem --> World
