@@ -14,9 +14,9 @@
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterLayer.h"
-#include "fudo/sim/water/WaterVelocity.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterLayer.h"
+#include "fudo/water/WaterVelocity.h"
 #include "fudo/world/World.h"
 
 AFudoDebugWaterFlowView::AFudoDebugWaterFlowView()
@@ -32,7 +32,7 @@ void AFudoDebugWaterFlowView::Update(const UFudoWorldSubsystem& subsystem)
     {
         return;
     }
-    const fudo::sim::Water& water = *world->GetWater();
+    const fudo::water::Water& water = *world->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
     FFudoDebugArrows arrows(FudoConversion::FromFudoLength(space.CellSize), ReferenceSpeed);
 
@@ -46,7 +46,7 @@ void AFudoDebugWaterFlowView::Update(const UFudoWorldSubsystem& subsystem)
         return FudoConversion::FromFudo(level) + FVector(0.0, 0.0, HeightAboveLevel);
     };
 
-    std::vector<fudo::sim::WaterVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));
+    std::vector<fudo::water::WaterVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));
     for (int32 chunkIndex = 0; chunkIndex < water.GetChunkCount(); ++chunkIndex)
     {
         const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(chunkIndex);
@@ -64,12 +64,12 @@ void AFudoDebugWaterFlowView::Update(const UFudoWorldSubsystem& subsystem)
             const FVector location = getLocation(column, groundHeights.GetAt(index), depth);
             arrows.Add(location, FudoConversion::FromFudoWaterVelocity(velocities[static_cast<size_t>(index)]));
         }
-        water.ForEachLowerLayer(chunkIndex, [&](const fudo::core::ColumnCoord& column, const fudo::sim::WaterLayer& layer) {
+        water.ForEachLowerLayer(chunkIndex, [&](const fudo::core::ColumnCoord& column, const fudo::water::WaterLayer& layer) {
             if (layer.Depth < AFudoDebugWaterView::MinVisibleDepth)
             {
                 return;
             }
-            const FVector location = getLocation(column, layer.Floor, fudo::sim::GetFilledHeight(layer));
+            const FVector location = getLocation(column, layer.Floor, fudo::water::GetFilledHeight(layer));
             arrows.Add(location, FudoConversion::FromFudoWaterVelocity(layer.Velocity), SDPG_Foreground);
         });
     }

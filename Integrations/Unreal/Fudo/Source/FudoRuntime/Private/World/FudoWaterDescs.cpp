@@ -86,7 +86,7 @@ TOptional<FWaterDescs> MakeWaterDescs(const UFudoSettings& settings, UWorld& lev
     descs.Water.FlowDamping = settings.WaterFlowDamping;
     descs.Water.BottomFriction = settings.WaterBottomFriction;
     // World::Create checks this too, but the area can only be converted with a valid size of the columns
-    if (const fudo::core::ValidationResult valid = fudo::sim::Validate(descs.Water, gravity); valid.HasError())
+    if (const fudo::core::ValidationResult valid = fudo::water::Validate(descs.Water, gravity); valid.HasError())
     {
         LogFudoError(TEXT("The water settings in Project Settings > Plugins > Fudo are not valid, so the level has no water"), valid.GetError());
         return {};

@@ -7,9 +7,9 @@
 
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/WaterVelocity.h"
-#include "fudo/sim/wind/WindVelocity.h"
 #include "fudo/terrain/TerrainCell.h"
+#include "fudo/water/WaterVelocity.h"
+#include "fudo/wind/WindVelocity.h"
 
 /**
  * Conversions between UE's values and the core's.
@@ -53,15 +53,15 @@ inline constexpr double CentimetersPerMeter = 100.0;
 }
 
 /** A water velocity from m/s to cm/s. The water flows only along X and Y, so Z is 0. */
-[[nodiscard]] inline FVector FromFudoWaterVelocity(const fudo::sim::WaterVelocity& velocity)
+[[nodiscard]] inline FVector FromFudoWaterVelocity(const fudo::water::WaterVelocity& velocity)
 {
     return FVector(FromFudoLength(velocity.X), FromFudoLength(velocity.Y), 0.0);
 }
 
 /** A wind velocity from cm/s to m/s. */
-[[nodiscard]] inline fudo::sim::WindVelocity ToFudoWindVelocity(const FVector& velocity)
+[[nodiscard]] inline fudo::wind::WindVelocity ToFudoWindVelocity(const FVector& velocity)
 {
-    return fudo::sim::WindVelocity{
+    return fudo::wind::WindVelocity{
         static_cast<float>(ToFudoLength(velocity.X)),
         static_cast<float>(ToFudoLength(velocity.Y)),
         static_cast<float>(ToFudoLength(velocity.Z)),
@@ -69,7 +69,7 @@ inline constexpr double CentimetersPerMeter = 100.0;
 }
 
 /** A wind velocity from m/s to cm/s. */
-[[nodiscard]] inline FVector FromFudoWindVelocity(const fudo::sim::WindVelocity& velocity)
+[[nodiscard]] inline FVector FromFudoWindVelocity(const fudo::wind::WindVelocity& velocity)
 {
     return FVector(FromFudoLength(velocity.X), FromFudoLength(velocity.Y), FromFudoLength(velocity.Z));
 }

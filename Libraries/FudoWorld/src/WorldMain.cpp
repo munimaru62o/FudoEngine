@@ -20,9 +20,9 @@ namespace fudo::world
 namespace
 {
 /** Creates the water with every chunk of the area, on a flat ground at the floor of the area. */
-core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterAreaDesc& area, double gravity)
+core::Result<water::Water> CreateWater(const water::WaterDesc& desc, const WaterAreaDesc& area, double gravity)
 {
-    core::Result<sim::Water> water = sim::Water::Create(desc, gravity);
+    core::Result<water::Water> water = water::Water::Create(desc, gravity);
     if (water.HasError())
     {
         return water;
@@ -53,9 +53,9 @@ core::Result<sim::Water> CreateWater(const sim::WaterDesc& desc, const WaterArea
 }
 
 /** Creates the wind with every chunk of the area. */
-core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc& area)
+core::Result<wind::Wind> CreateWind(const wind::WindDesc& desc, const WindAreaDesc& area)
 {
-    core::Result<sim::Wind> wind = sim::Wind::Create(desc);
+    core::Result<wind::Wind> wind = wind::Wind::Create(desc);
     if (wind.HasError())
     {
         return wind;
@@ -90,7 +90,7 @@ core::Result<sim::Wind> CreateWind(const sim::WindDesc& desc, const WindAreaDesc
  * How many Steps of the world one step of the wind lasts: windStepSeconds / worldStepSeconds, which must be a whole number.
  *
  * @param worldStepSeconds More than 0.
- * @param windStepSeconds  Has passed sim::Validate.
+ * @param windStepSeconds  Has passed wind::Validate.
  */
 core::Result<int32_t> GetWindStepInterval(double worldStepSeconds, double windStepSeconds)
 {
@@ -141,7 +141,7 @@ core::Result<World> World::Create(const WorldDesc& desc)
         return core::MakeError(core::ErrorCode::InvalidArgument, "WorldDesc::StepSeconds must be more than 0 in a world with water or wind");
     }
 
-    std::unique_ptr<sim::Water> waterModule;
+    std::unique_ptr<water::Water> waterModule;
     if (desc.Water != nullptr)
     {
         // The water advances at every Step
@@ -149,23 +149,23 @@ core::Result<World> World::Create(const WorldDesc& desc)
         {
             return core::MakeError(core::ErrorCode::InvalidArgument, "the StepSeconds of the water must be the same as the world's");
         }
-        core::Result<sim::Water> created = CreateWater(*desc.Water, desc.WaterArea, desc.Gravity);
+        core::Result<water::Water> created = CreateWater(*desc.Water, desc.WaterArea, desc.Gravity);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };
         }
-        waterModule = std::make_unique<sim::Water>(std::move(*created));
+        waterModule = std::make_unique<water::Water>(std::move(*created));
     }
 
-    std::unique_ptr<sim::Wind> windModule;
+    std::unique_ptr<wind::Wind> windModule;
     if (desc.Wind != nullptr)
     {
-        core::Result<sim::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
+        core::Result<wind::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };
         }
-        windModule = std::make_unique<sim::Wind>(std::move(*created));
+        windModule = std::make_unique<wind::Wind>(std::move(*created));
     }
     // Checked after the wind, whose StepSeconds CreateWind has validated
     int32_t windStepInterval = 1;
@@ -213,8 +213,8 @@ core::Result<World> World::Create(const WorldDesc& desc)
         desc.Profiler);
 }
 
-World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
-    std::unique_ptr<sim::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
+World::World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<water::Water> waterModule,
+    std::unique_ptr<wind::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
     std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval, const core::Profiler& profiler)
     : Materials(std::move(materials))
     , Terrain(std::move(terrainModule))
@@ -297,7 +297,7 @@ core::ValidationResult World::Enqueue(const terrain::EditCommand& command)
     return Terrain->Enqueue(command);
 }
 
-core::ValidationResult World::Enqueue(const sim::WaterCommand& command)
+core::ValidationResult World::Enqueue(const water::WaterCommand& command)
 {
     if (Water == nullptr)
     {
@@ -306,7 +306,7 @@ core::ValidationResult World::Enqueue(const sim::WaterCommand& command)
     return Water->Enqueue(command);
 }
 
-core::ValidationResult World::Enqueue(const sim::WindCommand& command)
+core::ValidationResult World::Enqueue(const wind::WindCommand& command)
 {
     if (Wind == nullptr)
     {

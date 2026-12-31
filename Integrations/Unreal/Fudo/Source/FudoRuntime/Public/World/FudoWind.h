@@ -149,7 +149,7 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /** Set by Connect. */
     FBox VelocityBounds = FBox(ForceInit);
 
-    /** The revision of the wind (fudo::sim::Wind::GetRevision) that the velocity texture was last written with. */
+    /** The revision of the wind (fudo::wind::Wind::GetRevision) that the velocity texture was last written with. */
     uint64 TextureRevision = 0;
 
     /** Null until GetVelocityTexture is called. Kept after the game world ends, with the last wind. */

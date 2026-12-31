@@ -1,16 +1,16 @@
 using System.IO;
 using UnrealBuildTool;
 
-// The host-independent core libraries (FudoCore / FudoSim / FudoTerrain / FudoWorld) as one module.
+// The host-independent core libraries (FudoCore / FudoTerrain / FudoWater / FudoWind / FudoWorld) as one module.
 // The sync script puts each library's include/ and src/ under this folder (<Library>/include, <Library>/src),
 // and UBT compiles every .cpp file under it.
 // The dependencies between the libraries are checked by the CMake build of the core, so they are not repeated here.
 public class FudoEngine : ModuleRules
 {
-	static readonly string[] Libraries = { "FudoCore", "FudoSim", "FudoTerrain", "FudoWorld" };
+	static readonly string[] Libraries = { "FudoCore", "FudoTerrain", "FudoWater", "FudoWind", "FudoWorld" };
 
 	// The export macro of each library (FUDO_CORE_API, ...), mapped to this module's macro below
-	static readonly string[] ApiMacros = { "FUDO_CORE_API", "FUDO_SIM_API", "FUDO_TERRAIN_API", "FUDO_WORLD_API" };
+	static readonly string[] ApiMacros = { "FUDO_CORE_API", "FUDO_TERRAIN_API", "FUDO_WATER_API", "FUDO_WIND_API", "FUDO_WORLD_API" };
 
 	public FudoEngine(ReadOnlyTargetRules Target) : base(Target)
 	{
@@ -42,6 +42,14 @@ public class FudoEngine : ModuleRules
 			if (Directory.Exists(includeDirectory))
 			{
 				PublicIncludePaths.Add(includeDirectory);
+			}
+
+			// The core includes its internal headers by their path from src/.
+			// With all libraries in one module, a name that two of them had would find the first one, so the names are unique in the core
+			string sourceDirectory = Path.Combine(ModuleDirectory, library, "src");
+			if (Directory.Exists(sourceDirectory))
+			{
+				PrivateIncludePaths.Add(sourceDirectory);
 			}
 		}
 

@@ -31,7 +31,7 @@ flowchart TB
     subgraph Core["Fudo コア（メートル単位、Unreal 型なし）"]
         World["World (FudoWorld)<br/>モジュールを構築し、ステップの順序を制御"]
         Terrain["Terrain (FudoTerrain)<br/>マテリアルのセル"]
-        Wind["Wind (FudoSim)<br/>空気の 3D グリッド"]
+        Wind["Wind (FudoWind)<br/>空気の 3D グリッド"]
         Updater["WindObstacleUpdater<br/>地形から障害物へ変換"]
     end
     Subsystem --> World

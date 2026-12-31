@@ -20,9 +20,9 @@
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterCommand.h"
-#include "fudo/sim/water/WaterLayer.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterCommand.h"
+#include "fudo/water/WaterLayer.h"
 
 namespace
 {
@@ -30,12 +30,12 @@ namespace
 
 void EnqueueRemoveSource(fudo::world::World& world, uint32_t id)
 {
-    verify(!world.Enqueue(fudo::sim::RemoveWaterSourceCommand{ id }).HasError());
+    verify(!world.Enqueue(fudo::water::RemoveWaterSourceCommand{ id }).HasError());
 }
 
 void EnqueueRemoveDrain(fudo::world::World& world, uint32_t id)
 {
-    verify(!world.Enqueue(fudo::sim::RemoveWaterDrainCommand{ id }).HasError());
+    verify(!world.Enqueue(fudo::water::RemoveWaterDrainCommand{ id }).HasError());
 }
 } // namespace
 
@@ -46,7 +46,7 @@ bool UFudoWater::EnqueueAdd(const FVector& Location, float CubicMeters)
         UE_LOG(LogFudo, Warning, TEXT("EnqueueAdd: the Fudo world of this water has ended"));
         return false;
     }
-    const fudo::sim::AddWaterCommand command{ FudoConversion::ToFudo(Location), CubicMeters };
+    const fudo::water::AddWaterCommand command{ FudoConversion::ToFudo(Location), CubicMeters };
     if (const fudo::core::ValidationResult result = FudoWorld->Enqueue(command); result.HasError())
     {
         LogFudoError(TEXT("EnqueueAdd"), result.GetError());
@@ -59,7 +59,7 @@ int32 UFudoWater::AddSource(UObject* Owner, const FBox& Box, float CubicMetersPe
 {
     return Sources.Place(TEXT("AddSource"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t id) {
         return world.Enqueue(
-            fudo::sim::SetWaterSourceCommand{ id, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max), CubicMetersPerSecond });
+            fudo::water::SetWaterSourceCommand{ id, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max), CubicMetersPerSecond });
     });
 }
 
@@ -71,7 +71,7 @@ bool UFudoWater::RemoveSource(int32 SourceId)
 int32 UFudoWater::AddDrain(UObject* Owner, const FBox& Box)
 {
     return Drains.Place(TEXT("AddDrain"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t id) {
-        return world.Enqueue(fudo::sim::SetWaterDrainCommand{ id, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max) });
+        return world.Enqueue(fudo::water::SetWaterDrainCommand{ id, FudoConversion::ToFudo(Box.Min), FudoConversion::ToFudo(Box.Max) });
     });
 }
 
@@ -86,7 +86,7 @@ bool UFudoWater::IsInArea(const FVector& Location) const
     {
         return false;
     }
-    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::water::Water& water = *FudoWorld->GetWater();
     const fudo::core::Result<fudo::core::ColumnCoord> column = fudo::core::TryWorldToCell(water.GetSpace(), FudoConversion::ToFudo(Location));
     return column.HasValue() && water.TryGetGroundHeight(*column) != nullptr;
 }
@@ -97,7 +97,7 @@ double UFudoWater::GetDepth(const FVector& Location) const
     {
         return 0.0;
     }
-    const std::optional<fudo::sim::WaterLayer> layer = FudoWorld->GetWater()->FindLayer(FudoConversion::ToFudo(Location));
+    const std::optional<fudo::water::WaterLayer> layer = FudoWorld->GetWater()->FindLayer(FudoConversion::ToFudo(Location));
     return layer.has_value() ? FudoConversion::FromFudoLength(layer->Depth) : 0.0;
 }
 
@@ -112,7 +112,7 @@ bool UFudoWater::FindSurface(const FVector& Location, FFudoWaterSurface& OutSurf
     {
         return false;
     }
-    const std::optional<fudo::sim::WaterSurface> surface = FudoWorld->GetWater()->FindSurface(FudoConversion::ToFudo(Location));
+    const std::optional<fudo::water::WaterSurface> surface = FudoWorld->GetWater()->FindSurface(FudoConversion::ToFudo(Location));
     if (!surface.has_value())
     {
         return false;
@@ -144,7 +144,7 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
     SurfaceTexture = FudoFloatTexture::Create(
         FIntPoint(static_cast<int32>(ColumnCounts.X), static_cast<int32>(ColumnCounts.Y)), PF_A32B32G32R32F, TF_Bilinear, TEXT("FudoWaterSurface"));
 
-    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::water::Water& water = *FudoWorld->GetWater();
     const int32 chunkSize = fudo::core::GetChunkSizeInCells(water.GetSpace());
     const FIntPoint chunkCounts = FIntPoint(SurfaceTexture->GetSizeX(), SurfaceTexture->GetSizeY()) / chunkSize;
     ChunkIndices.Init(INDEX_NONE, chunkCounts.X * chunkCounts.Y);
@@ -198,7 +198,7 @@ UFudoLowerWaterTextures* UFudoWater::GetLowerTextures()
 
 float UFudoWater::GetFullyWetDepth()
 {
-    return static_cast<float>(FudoConversion::FromFudoLength(fudo::sim::FullyWetDepth));
+    return static_cast<float>(FudoConversion::FromFudoLength(fudo::water::FullyWetDepth));
 }
 
 void UFudoWater::Connect(fudo::world::World& world)
@@ -207,7 +207,7 @@ void UFudoWater::Connect(fudo::world::World& world)
     FudoWorld = &world;
 
     // --- The area of the water: the box around its chunks ---
-    const fudo::sim::Water& water = *world.GetWater();
+    const fudo::water::Water& water = *world.GetWater();
     if (water.GetChunkCount() == 0)
     {
         return;
@@ -269,14 +269,14 @@ void UFudoWater::UpdateSurfaceTexture()
     {
         return;
     }
-    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::water::Water& water = *FudoWorld->GetWater();
     const int32 chunkSize = fudo::core::GetChunkSizeInCells(water.GetSpace());
     // The texture exists, so GetSurfaceTexture has checked that the size fits in int32
     const FIntPoint chunkCounts(static_cast<int32>(ColumnCounts.X / chunkSize), static_cast<int32>(ColumnCounts.Y / chunkSize));
     // A new texture has no values yet, also not where there is no chunk
     const bool isTextureNew = SurfaceRevision == 0;
 
-    TArray<fudo::sim::WaterVelocity> velocities;
+    TArray<fudo::water::WaterVelocity> velocities;
     velocities.SetNum(fudo::core::GetCellsPerChunk(water.GetSpace()));
     for (int32 y = 0; y < chunkCounts.Y; ++y)
     {
@@ -308,13 +308,13 @@ void UFudoWater::UpdateSurfaceTexture()
 }
 
 void UFudoWater::WriteSurfacePixels(
-    int32 chunk, const FIntPoint& firstColumn, int32 width, TArrayView<FLinearColor> pixels, TArrayView<fudo::sim::WaterVelocity> velocities) const
+    int32 chunk, const FIntPoint& firstColumn, int32 width, TArrayView<FLinearColor> pixels, TArrayView<fudo::water::WaterVelocity> velocities) const
 {
-    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::water::Water& water = *FudoWorld->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
     const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(chunk);
     const fudo::core::ChunkView<float, fudo::core::ColumnSpace> groundHeights = water.GetGroundHeightView(chunk);
-    water.GetVelocities(chunk, std::span<fudo::sim::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
+    water.GetVelocities(chunk, std::span<fudo::water::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
     const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, depths.GetCoord());
     for (int32 index = 0; index < velocities.Num(); ++index)
     {
@@ -337,18 +337,18 @@ void UFudoWater::WriteOtherHeightsTexture()
     {
         return;
     }
-    const fudo::sim::Water& water = *FudoWorld->GetWater();
+    const fudo::water::Water& water = *FudoWorld->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
     const int32 width = OtherHeightsTexture->GetSizeX();
     TArray<FVector2f> pixels;
-    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::sim::WaterSurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
-    TArray<fudo::sim::WaterSurfaceHeights> heights;
+    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::water::WaterSurfaceHeights{}), width * OtherHeightsTexture->GetSizeY());
+    TArray<fudo::water::WaterSurfaceHeights> heights;
     heights.SetNum(fudo::core::GetCellsPerChunk(space));
     // Without anything that draws the lower surfaces, the one on top of the ground goes on up to the entrances
     const int32 chunkCount = IsLowerSurfaceDrawn ? water.GetChunkCount() : 0;
     for (int32 i = 0; i < chunkCount; ++i)
     {
-        if (!water.GetLowerSurfaceHeights(i, std::span<fudo::sim::WaterSurfaceHeights>(heights.GetData(), static_cast<std::size_t>(heights.Num()))))
+        if (!water.GetLowerSurfaceHeights(i, std::span<fudo::water::WaterSurfaceHeights>(heights.GetData(), static_cast<std::size_t>(heights.Num()))))
         {
             continue;
         }

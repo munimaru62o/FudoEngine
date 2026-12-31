@@ -13,20 +13,20 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterLayer.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterLayer.h"
 #include "fudo/world/World.h"
 
 namespace fudo::world::rules
 {
 /**
- * A height of the terrain (m) as one that the water accepts: from WaterAreaDesc::FloorHeight to sim::MaxWaterGroundHeight.
+ * A height of the terrain (m) as one that the water accepts: from WaterAreaDesc::FloorHeight to water::MaxWaterGroundHeight.
  * The terrain can be lower or higher than that.
  */
 [[nodiscard]] inline float ToWaterHeight(const WaterAreaDesc& area, double height)
 {
-    return static_cast<float>(std::clamp(height, static_cast<double>(area.FloorHeight), static_cast<double>(sim::MaxWaterGroundHeight)));
+    return static_cast<float>(std::clamp(height, static_cast<double>(area.FloorHeight), static_cast<double>(water::MaxWaterGroundHeight)));
 }
 
 /**
@@ -78,7 +78,7 @@ class WaterGroundUpdater
      * Gives the water the new ground and lower layers of its chunks over the terrain that changed since the last call.
      * The modules must be the same ones at every call.
      */
-    void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Water& water);
+    void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, water::Water& water);
 
   private:
     /** Notes the water chunks of the area over a terrain chunk. */
@@ -113,6 +113,6 @@ class WaterGroundUpdater
     std::vector<float> GroundHeights;
 
     /** The lower layers of the same chunk, in the order that Water::SetGroundHeights takes them. */
-    std::vector<sim::LowerWaterLayer> LowerLayers;
+    std::vector<water::LowerWaterLayer> LowerLayers;
 };
 } // namespace fudo::world::rules

@@ -8,7 +8,7 @@
 
 #include "World/FudoPlacements.h"
 
-#include "fudo/sim/water/WaterVelocity.h"
+#include "fudo/water/WaterVelocity.h"
 #include "fudo/world/World.h"
 
 #include "FudoWater.generated.h"
@@ -189,7 +189,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
     FBox2D GetSurfaceBounds() const { return SurfaceBounds; }
 
     /**
-     * The depth (cm) from which a column counts fully as wet near the shore (fudo::sim::FullyWetDepth).
+     * The depth (cm) from which a column counts fully as wet near the shore (fudo::water::FullyWetDepth).
      * For the functions of FudoWater.ush that take a fullyWetDepth.
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
@@ -220,7 +220,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
      * @param velocities Only to not allocate them for each chunk: one for each column of a chunk.
      */
     void WriteSurfacePixels(int32 chunk, const FIntPoint& firstColumn, int32 width, TArrayView<FLinearColor> pixels,
-        TArrayView<fudo::sim::WaterVelocity> velocities) const;
+        TArrayView<fudo::water::WaterVelocity> velocities) const;
 
     /** Writes the heights that the lower surfaces are drawn at into their texture, if it was created. */
     void WriteOtherHeightsTexture();

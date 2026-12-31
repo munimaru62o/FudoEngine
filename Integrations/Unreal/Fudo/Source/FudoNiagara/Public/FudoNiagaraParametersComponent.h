@@ -22,7 +22,7 @@ class UTexture2D;
  * - FudoWaterSurface (Texture): the surface texture of the water (UFudoWater::GetSurfaceTexture), for a Texture Sample data interface.
  * - FudoWaterBoundsMin (Position, with Z 0) and FudoWaterBoundsSize (Vector 2D): the area the texture covers, seen from above
  *   (cm, UFudoWater::GetSurfaceBounds). The UV of a particle is (Particles.Position.XY - FudoWaterBoundsMin.XY) / FudoWaterBoundsSize.
- * - FudoWaterFullyWetDepth (Float): the depth (cm) from which a column counts fully as wet near the shore (fudo::sim::FullyWetDepth).
+ * - FudoWaterFullyWetDepth (Float): the depth (cm) from which a column counts fully as wet near the shore (fudo::water::FullyWetDepth).
  *
  * The surface texture only has the water on top of the ground. A system that also has the user parameter FudoWaterLowerPixels
  * gets the water under bridges, in tunnels and in caves too, which FudoWaterChooseLowerPixel of FudoWaterColumns.ush explains how to read:

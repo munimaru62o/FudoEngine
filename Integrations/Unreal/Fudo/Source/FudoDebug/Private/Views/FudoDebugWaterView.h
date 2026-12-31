@@ -19,7 +19,7 @@ class UMaterialInstanceDynamic;
  *
  * | Depth | Color |
  * |---|---|
- * | Less than fudo::sim::FullyWetDepth (0.5 cm) | Orange: too thin for a floating thing to float on |
+ * | Less than fudo::water::FullyWetDepth (0.5 cm) | Orange: too thin for a floating thing to float on |
  * | Less than 5 cm | Light blue |
  * | Less than 20 cm | Blue |
  * | Less than 1 m | Dark blue |
@@ -27,7 +27,7 @@ class UMaterialInstanceDynamic;
  *
  * The water under the ground (e.g. under a bridge or in a tunnel) has boxes too, which end at the ceiling over it.
  * The ground hides them, so the surface of each is also outlined in the same color, with lines drawn over everything.
- * Water under pressure is colored by its whole depth, which is more than the height of its box (see fudo::sim::WaterLayer::Depth).
+ * Water under pressure is colored by its whole depth, which is more than the height of its box (see fudo::water::WaterLayer::Depth).
  *
  * Water thinner than MinVisibleDepth is not drawn. Update draws every box again.
  * The boxes are opaque, with the same engine material as the terrain view.

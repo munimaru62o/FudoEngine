@@ -92,14 +92,15 @@ MSVC プリセットは Developer PowerShell から実行するか、Visual Stud
 | フォルダ | 内容 |
 |---|---|
 | `Libraries/FudoCore` | 座標、チャンク分割グリッド、変更追跡、コマンドキュー、マテリアル |
-| `Libraries/FudoSim` | シミュレーション処理：表面を流れる水と風 |
 | `Libraries/FudoTerrain` | 地形、編集コマンド、バイト列としてのシリアライズ／保存 |
+| `Libraries/FudoWater` | 水：地表、橋の下、トンネルの中の流れ |
+| `Libraries/FudoWind` | 風：3D グリッドでの空気の動き |
 | `Libraries/FudoWorld` | ホスト向けエントリポイント：モジュールの生成、ステップごとの進行、モジュール間の変更受け渡し |
 | `Integrations/Unreal/Fudo` | Unreal Engine プラグイン |
 | `tests` | コアのテスト（Catch2） |
 | `docs` | ドキュメント：各機能の使い方と仕組み |
 
-依存関係は一方向（下向き）のみです：`FudoWorld` は `FudoSim` と `FudoTerrain` を利用し、これらすべてが `FudoCore` を利用します。`FudoSim` と `FudoTerrain` は互いを意識しません。
+依存関係は一方向（下向き）のみです：`FudoWorld` は `FudoTerrain`、`FudoWater`、`FudoWind` を利用し、これらすべてが `FudoCore` を利用します。`FudoTerrain`、`FudoWater`、`FudoWind` は互いを意識しません。
 
 ## AI の利用について
 

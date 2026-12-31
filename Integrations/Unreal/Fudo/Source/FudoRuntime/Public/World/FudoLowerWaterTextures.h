@@ -12,11 +12,11 @@
 
 class UTexture2D;
 
-namespace fudo::sim
+namespace fudo::water
 {
 class Water;
 struct LowerWaterSurfaceColumn;
-} // namespace fudo::sim
+} // namespace fudo::water
 
 /**
  * @struct FFudoLowerWaterTile
@@ -40,7 +40,7 @@ struct FFudoLowerWaterTile
  * @brief The water under bridges, in tunnels and in caves as textures, to draw it and to give it to particles. From UFudoWater::GetLowerTextures.
  *
  * A column can have water at several heights, so the textures are not a map of the area like UFudoWater::GetSurfaceTexture.
- * They are made of square tiles, one for each surface of a chunk of the water (see fudo::sim::Water::ForEachLowerSurface).
+ * They are made of square tiles, one for each surface of a chunk of the water (see fudo::water::Water::ForEachLowerSurface).
  * A tile has the columns of the chunk and some around it, so the columns next to each other in it are next to each other in the world.
  *
  * Updated after each frame that advanced the Fudo world, before UFudoWorldSubsystem::OnStepped.
@@ -60,7 +60,7 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
     /**
      * Heights in the same columns (cm, as 32-bit floats). A range whose lower end is above its upper end is empty.
      * R to G is where another surface draws the water, like UFudoWater::GetOtherHeightsTexture.
-     * B to A is where the places are that get their water from this column (see fudo::sim::LowerWaterSurfaceColumn::OwnHeights).
+     * B to A is where the places are that get their water from this column (see fudo::water::LowerWaterSurfaceColumn::OwnHeights).
      */
     UTexture2D* GetHeightsTexture() const { return HeightsTexture; }
 
@@ -97,16 +97,16 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
      * @param columnCounts The size of that texture.
      * @return False if the chunks are too large for a texture (logged). Nothing else must be called then.
      */
-    bool SetUp(const fudo::sim::Water& water, const FIntPoint& firstColumn, const FIntPoint& columnCounts);
+    bool SetUp(const fudo::water::Water& water, const FIntPoint& firstColumn, const FIntPoint& columnCounts);
 
     /** Brings the textures up to date with the water. */
-    void Update(const fudo::sim::Water& water);
+    void Update(const fudo::water::Water& water);
 
     /** The tile of a surface, or an unused one that has it from now on. INDEX_NONE if there is no more room in the textures. */
     int32 FindOrAddTile(const FIntVector& surface);
 
     /** Writes a surface into the pixels of a tile. */
-    void WriteTile(int32 index, std::span<const fudo::sim::LowerWaterSurfaceColumn> columns);
+    void WriteTile(int32 index, std::span<const fudo::water::LowerWaterSurfaceColumn> columns);
 
     /** Writes the pixels into the textures. Makes larger ones first if there are more tiles than fit. */
     void WriteTextures();
@@ -115,7 +115,7 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
     void WritePixelsTexture();
 
     /** Finds the highest ceiling under the ground in each column. */
-    void UpdateCeilings(const fudo::sim::Water& water);
+    void UpdateCeilings(const fudo::water::Water& water);
 
     /** The first pixel of a tile in the textures. */
     [[nodiscard]] FIntPoint GetFirstPixel(int32 tile) const { return FIntPoint(tile % TilesPerRow, tile / TilesPerRow) * TileColumns; }

@@ -23,7 +23,7 @@ Fudo 自身にはゲーム用の描画機能はありません。これらのビ
 ![ダムが開いた後のプールの水とその流れ（深さで色分けされたボックス表示）](images/water-depth.jpg)
 
 `Fudo.Debug.ShowWater`：深いほど濃い青になります。  
-オレンジ色は、カラムが「完全に濡れている」とみなされる深さ（`fudo::sim::FullyWetDepth`、5 mm）より浅い水です。  
+オレンジ色は、カラムが「完全に濡れている」とみなされる深さ（`fudo::water::FullyWetDepth`、5 mm）より浅い水です。  
 浮かぶ物体がどこで止まるかを確認できます。
 
 ![流れの矢印を重ねた同じ水](images/water-flow.jpg)

@@ -14,8 +14,8 @@
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterLayer.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterLayer.h"
 #include "fudo/world/World.h"
 
 namespace
@@ -32,7 +32,7 @@ struct FDepthBand
 
 /** In order of depth. The last one takes any deeper water. */
 const std::array<FDepthBand, 5> DepthBands{
-    FDepthBand{ fudo::sim::FullyWetDepth, FLinearColor(1.0f, 0.35f, 0.05f) },
+    FDepthBand{ fudo::water::FullyWetDepth, FLinearColor(1.0f, 0.35f, 0.05f) },
     FDepthBand{ 0.05f, FLinearColor(0.45f, 0.8f, 1.0f) },
     FDepthBand{ 0.2f, FLinearColor(0.15f, 0.5f, 1.0f) },
     FDepthBand{ 1.0f, FLinearColor(0.05f, 0.25f, 0.85f) },
@@ -87,7 +87,7 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
     {
         return;
     }
-    const fudo::sim::Water& water = *world->GetWater();
+    const fudo::water::Water& water = *world->GetWater();
     const fudo::core::ColumnSpace space = water.GetSpace();
     const double cubeSize = Cubes.GetSize();
     const double columnSize = FudoConversion::FromFudoLength(space.CellSize);
@@ -119,13 +119,13 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
             }
             addBox(firstColumn + fudo::core::IndexToLocal(space, index), groundHeights.GetAt(index), depth, FindDepthBand(depth));
         }
-        water.ForEachLowerLayer(chunkIndex, [&](const fudo::core::ColumnCoord& column, const fudo::sim::WaterLayer& layer) {
+        water.ForEachLowerLayer(chunkIndex, [&](const fudo::core::ColumnCoord& column, const fudo::water::WaterLayer& layer) {
             if (layer.Depth < MinVisibleDepth)
             {
                 return;
             }
             const int32 band = FindDepthBand(layer.Depth);
-            const float height = fudo::sim::GetFilledHeight(layer);
+            const float height = fudo::water::GetFilledHeight(layer);
             addBox(column, layer.Floor, height, band);
             const fudo::core::WorldPos surface{
                 (column.X + 0.5) * space.CellSize,

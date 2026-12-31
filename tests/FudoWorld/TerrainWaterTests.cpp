@@ -22,12 +22,12 @@
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterCommand.h"
-#include "fudo/sim/water/WaterLayer.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Serialization.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterCommand.h"
+#include "fudo/water/WaterLayer.h"
 #include "fudo/world/World.h"
 
 // The water in a world, and how it follows the terrain
@@ -43,10 +43,6 @@ using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
 using fudo::core::MaterialId;
 using fudo::core::WorldPos;
-using fudo::sim::AddWaterCommand;
-using fudo::sim::Water;
-using fudo::sim::WaterDesc;
-using fudo::sim::WaterLayer;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
@@ -56,6 +52,10 @@ using fudo::tests::MakeWorld;
 using fudo::tests::MakeWorldDesc;
 using fudo::tests::RunSteps;
 using fudo::tests::Stone;
+using fudo::water::AddWaterCommand;
+using fudo::water::Water;
+using fudo::water::WaterDesc;
+using fudo::water::WaterLayer;
 using fudo::world::WaterAreaDesc;
 using fudo::world::World;
 using fudo::world::WorldDesc;
@@ -343,7 +343,7 @@ TEST_CASE("Terrain above the limit of the water is ground at the limit", "[world
     constexpr int32_t LastCell = std::numeric_limits<int32_t>::max();
     REQUIRE(world.Enqueue(SetMaterialCommand{ CellCoord{ 0, 0, LastCell }, Stone }).IsSuccess());
     world.Step();
-    CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == fudo::sim::MaxWaterGroundHeight);
+    CHECK(GetGround(world, ColumnCoord{ 0, 0 }) == fudo::water::MaxWaterGroundHeight);
     CHECK(GetSpaces(world, ColumnCoord{ 0, 0 }).size() == 1);
 
     // The spaces under it are cut at the limit too: one reaches over it, and one is completely above it
@@ -352,7 +352,7 @@ TEST_CASE("Terrain above the limit of the water is ground at the limit", "[world
     world.Step();
     const std::vector<Space> spaces = GetSpaces(world, ColumnCoord{ 0, 0 });
     REQUIRE(spaces.size() == 2);
-    CHECK(spaces[1] == Space{ CellHeight, fudo::sim::MaxWaterGroundHeight });
+    CHECK(spaces[1] == Space{ CellHeight, fudo::water::MaxWaterGroundHeight });
 }
 
 TEST_CASE("The ground and the layers match the terrain for any sizes of the cells and chunks", "[world][water]")
