@@ -2188,6 +2188,94 @@ TEST_CASE("Only the surfaces with a new revision have changed", "[water][layers]
     CHECK(unchangedWetCount > 0);
 }
 
+namespace
+{
+/** Everything that the surfaces of all chunks give. */
+std::vector<float> ReadAllSurfaces(const Water& water)
+{
+    std::vector<float> values;
+    const auto add = [&values](const WaterSurfaceHeights& heights) { values.insert(values.end(), { heights.Floor, heights.Ceiling }); };
+    std::vector<WaterSurfaceHeights> heights(static_cast<std::size_t>(GetCellsPerChunk(water.GetSpace())));
+    for (int32_t chunk = 0; chunk < water.GetChunkCount(); ++chunk)
+    {
+        water.ForEachLowerSurface(chunk, [&](std::span<const LowerWaterSurfaceColumn> columns) {
+            for (const LowerWaterSurfaceColumn& column : columns)
+            {
+                values.insert(values.end(), { column.Level, column.Depth, column.Velocity.X, column.Velocity.Y });
+                add(column.OtherHeights);
+                add(column.OwnHeights);
+            }
+        });
+        water.GetLowerSurfaceHeights(chunk, heights);
+        std::ranges::for_each(heights, add);
+    }
+    return values;
+}
+} // namespace
+
+TEST_CASE("The surfaces do not depend on when they were read before", "[water][layers][surface]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(1, 2, 3);
+    const Scene scene = GENERATE(Scene(RandomLayers), Scene(Tunnel), Scene(Bridge));
+    const ColumnCoord dug = GENERATE(ColumnCoord{ -3, 0 }, ColumnCoord{ 0, 1 }, ColumnCoord{ 6, 1 });
+    CAPTURE(desc.Space.ChunkShift, dug);
+    // The chunks are added one after the other next to ones with water, and then one is dug out
+    const auto makeWater = [&](bool isReadBefore) {
+        Water water = MakeWater(desc);
+        const auto read = [&] {
+            if (isReadBefore)
+            {
+                (void)ReadAllSurfaces(water);
+            }
+        };
+        const int32_t chunkSize = GetChunkSizeInCells(desc.Space);
+        for (int32_t y = AreaFirst; y <= AreaLast; y += chunkSize)
+        {
+            for (int32_t x = AreaFirst; x <= AreaLast; x += chunkSize)
+            {
+                CreateChunk(water, CellToChunk(desc.Space, ColumnCoord{ x, y }), scene);
+                Add(water, ColumnCoord{ x, y }, -100.0, 4.0f);
+                water.Step();
+                read();
+            }
+        }
+        const ColumnChunkCoord chunk = CellToChunk(desc.Space, dug);
+        const ChunkGround ground = GetGround(desc.Space, chunk, [](const ColumnCoord&) { return Column{}; });
+        REQUIRE(water.SetGroundHeights(chunk, ground.GroundHeights, ground.LowerLayers).IsSuccess());
+        return water;
+    };
+    const Water water = makeWater(true);
+    const std::vector<float> values = ReadAllSurfaces(water);
+    CHECK(values == ReadAllSurfaces(makeWater(false)));
+    // The same again, from what was kept
+    CHECK(values == ReadAllSurfaces(water));
+}
+
+TEST_CASE("The surfaces can be read after the water was moved", "[water][layers][surface]")
+{
+    const auto makeWater = [] {
+        Water water = MakeArea(ValidDesc, Tunnel);
+        FillInFrontOfTunnel(water);
+        RunSteps(water, 30);
+        return water;
+    };
+    Water water = makeWater();
+    const std::vector<float> values = ReadAllSurfaces(water);
+    Water moved = std::move(water);
+    CHECK(ReadAllSurfaces(moved) == values);
+
+    // Over another one, whose own surfaces were read too
+    Water assigned = MakeArea(ValidDesc, Bridge);
+    (void)ReadAllSurfaces(assigned);
+    assigned = std::move(moved);
+    CHECK(ReadAllSurfaces(assigned) == values);
+    ChangeGround(assigned, Bridge);
+    Water expected = makeWater();
+    ChangeGround(expected, Bridge);
+    CHECK(ReadAllSurfaces(assigned) == ReadAllSurfaces(expected));
+}
+
 TEST_CASE("A new chunk can change the surfaces of a chunk that does not read it", "[water][layers][surface]")
 {
     // A tunnel to open ground in the next chunk, and a bridge in the one after that
