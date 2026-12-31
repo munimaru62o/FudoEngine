@@ -4,6 +4,7 @@
 #include "lower/LowerWaterSurfaces.h"
 
 #include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -130,6 +131,62 @@ std::vector<bool> SetWater(std::span<const LowerWaterSurfaceLayer> surface, std:
     return leveledColumns;
 }
 
+/**
+ * Makes the wet high ground of the surface count as walls too, e.g. a hill in the rain (see LowerWaterSurfaceFinder::GetHighGroundColumns).
+ * If not, the surface would climb onto it in the walls of the passage. The surface of the top layer has the water on it.
+ * It stays where the open water next to it is higher than the ground, since it is the same water then.
+ *
+ * @param finder         The one that found the surface.
+ * @param leveledColumns From SetWater. The new walls are taken out of it.
+ */
+void RemoveWaterOnHighGround(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceFinder& finder,
+    std::span<const LowerWaterSurfaceLayer> surface, std::vector<bool>& leveledColumns, std::span<LowerWaterSurfaceColumn> columns)
+{
+    const LowerWaterSurfaceArea& area = finder.GetArea();
+    std::vector<bool> highGround(surface.size());
+    std::vector<int32_t> openWater;
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        const std::size_t i = static_cast<std::size_t>(index);
+        if (!leveledColumns[i] || surface[i].Id->Layer != TopLayer)
+        {
+            continue;
+        }
+        if (finder.GetHighGroundColumns()[i])
+        {
+            highGround[i] = true;
+        }
+        else
+        {
+            openWater.push_back(index);
+        }
+    }
+
+    // --- The high ground that the open water goes on over ---
+    // It is open water too then, and can be next to more high ground
+    for (std::size_t first = 0; first < openWater.size(); ++first)
+    {
+        const float level = columns[static_cast<std::size_t>(openWater[first])].Level;
+        area.ForEachAround(openWater[first], [&](int32_t around) {
+            const std::size_t i = static_cast<std::size_t>(around);
+            if (highGround[i] && level > layers.GetSpace(grids, *surface[i].Id).Floor)
+            {
+                highGround[i] = false;
+                openWater.push_back(around);
+            }
+        });
+    }
+
+    for (std::size_t i = 0; i < highGround.size(); ++i)
+    {
+        if (highGround[i])
+        {
+            columns[i] = LowerWaterSurfaceColumn{};
+            leveledColumns[i] = false;
+        }
+    }
+}
+
 /** Whether there is water in a column that the surface draws, or right around one, where it still fades out. */
 bool HasWaterToDraw(
     const LowerWaterSurfaceArea& area, std::span<const LowerWaterSurfaceLayer> surface, std::span<const LowerWaterSurfaceColumn> columns)
@@ -239,6 +296,7 @@ void SetHeights(const WaterGrids& grids, const LowerWaterLayers& layers, const L
 {
     const LowerWaterSurfaceArea& area = finder.GetArea();
     const std::vector<bool>& openColumns = finder.GetOpenColumns();
+    const std::vector<bool>& highGroundColumns = finder.GetHighGroundColumns();
     const std::vector<bool> nearColumns = FindColumnsNearLower(area, surface);
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
@@ -249,6 +307,17 @@ void SetHeights(const WaterGrids& grids, const LowerWaterLayers& layers, const L
             continue;
         }
         LowerWaterSurfaceColumn& column = columns[static_cast<std::size_t>(index)];
+        const bool isWall = !leveledColumns[static_cast<std::size_t>(index)];
+        if (layer.IsDrawn && layer.Id->Layer == TopLayer && highGroundColumns[static_cast<std::size_t>(index)])
+        {
+            // Only under the ground, as in a wall. The surface of the top layer draws the water on it
+            column.OtherHeights = GetLayerHeights(grids, layers, *layer.Id);
+            if (isWall && nearColumns[static_cast<std::size_t>(index)])
+            {
+                column.OwnHeights = WaterSurfaceHeights{ column.Level, column.Level };
+            }
+            continue;
+        }
         if (layer.IsDrawn)
         {
             column.OwnHeights = GetLayerHeights(grids, layers, *layer.Id);
@@ -263,7 +332,6 @@ void SetHeights(const WaterGrids& grids, const LowerWaterLayers& layers, const L
             continue;
         }
         // Behind a thin wall, there can be another space at the height of this surface
-        const bool isWall = !leveledColumns[static_cast<std::size_t>(index)];
         const LayerId other = isWall ? layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level)) : *layer.Id;
         column.OtherHeights = GetLayerHeights(grids, layers, other);
         if (isWall)
@@ -377,7 +445,8 @@ void LowerWaterSurfaces::ForEachSurface(
     LowerWaterSurfaceFinder finder(Grids, Layers, area);
     finder.ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
         std::vector<LowerWaterSurfaceColumn> columns(surface.size());
-        const std::vector<bool> leveledColumns = SetWater(surface, columns, getLayer);
+        std::vector<bool> leveledColumns = SetWater(surface, columns, getLayer);
+        RemoveWaterOnHighGround(Grids, Layers, finder, surface, leveledColumns, columns);
         if (!HasWaterToDraw(area, surface, columns))
         {
             return;
@@ -405,7 +474,8 @@ bool LowerWaterSurfaces::GetHeights(int32_t chunk, std::span<WaterSurfaceHeights
     // From the surfaces themselves, so the top layer is left out only where one of them really draws it.
     // They can miss an open column: if a cave under it is joined to the passage, the surface of the passage has the cave there
     std::vector<bool> drawnOpenColumns(static_cast<std::size_t>(area.GetCount()));
-    LowerWaterSurfaceFinder(Grids, Layers, area).ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
+    LowerWaterSurfaceFinder finder(Grids, Layers, area);
+    finder.ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
         for (std::size_t i = 0; i < surface.size(); ++i)
         {
             if (surface[i].IsDrawn && surface[i].Id->Layer == TopLayer)
@@ -427,6 +497,13 @@ bool LowerWaterSurfaces::GetHeights(int32_t chunk, std::span<WaterSurfaceHeights
         {
             // The whole column, also below the ground, where the surface goes on flat into the shore
             result = WholeColumnHeights;
+            if (finder.GetHighGroundColumns()[static_cast<std::size_t>(index)])
+            {
+                // Up to the next smaller float than the ground, not the ground itself:
+                // the level of very shallow water on it can be the same number, and the surface of the top layer has to draw that
+                const float ground = Layers.GetSpace(Grids, *area.GetTop(index)).Floor;
+                result.Ceiling = std::nextafter(ground, std::numeric_limits<float>::lowest());
+            }
             hasHeights = true;
             continue;
         }

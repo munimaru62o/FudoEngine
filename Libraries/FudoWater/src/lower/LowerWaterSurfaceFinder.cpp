@@ -21,6 +21,12 @@ namespace fudo::water
 {
 namespace
 {
+/**
+ * How many columns a surface goes on over the open ground, from its lower layers.
+ * The last vertex is in the column next to the last drawn one, and reads further from there.
+ */
+constexpr int32_t RingCount = LowerWaterSurfaceOpenColumns + 1 + LowerWaterSurfaceReadColumns;
+
 /** The layer of the column at index that the water of a layer goes on in, or std::nullopt if there is a wall. */
 std::optional<LayerId> FindNextLayer(
     const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area, const LayerId& from, int32_t index)
@@ -32,6 +38,13 @@ std::optional<LayerId> FindNextLayer(
     }
     // The lowest of the layers that are open to it, since none has its ceiling at the floor of the other or below it
     return layers.FindLayerOpenTo(grids, from, top->Chunk, top->Column, static_cast<double>(layers.GetSpace(grids, from).Floor));
+}
+
+/** Whether a lower layer is open to the top layer of a column. */
+bool IsJoinedToLower(const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area, int32_t index)
+{
+    const std::optional<LayerId>& top = area.GetTop(index);
+    return top.has_value() && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column);
 }
 
 /** See LowerWaterSurfaceFinder::GetOpenColumns. */
@@ -47,8 +60,7 @@ std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayer
     // --- The ones that a lower layer is open to ---
     for (int32_t index = 0; index < area.GetCount(); ++index)
     {
-        const std::optional<LayerId>& top = area.GetTop(index);
-        if (top.has_value() && std::ranges::binary_search(layers.GetChunk(top->Chunk).JoinedColumns, top->Column))
+        if (IsJoinedToLower(layers, area, index))
         {
             add(index);
         }
@@ -76,6 +88,93 @@ std::vector<bool> FindOpenColumns(const WaterGrids& grids, const LowerWaterLayer
         }
     }
     return openColumns;
+}
+
+/** The highest ceiling of the lower layers that the top layer of a column is open to, or std::nullopt if there are none in the area. */
+std::optional<float> FindHighestCeiling(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area, int32_t index)
+{
+    std::optional<float> highest;
+    const HeightRange topSpace = layers.GetSpace(grids, *area.GetTop(index));
+    area.ForEachSide(index, [&](int32_t side) {
+        const std::optional<LayerId>& sideTop = area.GetTop(side);
+        if (!sideTop.has_value())
+        {
+            return;
+        }
+        const LayerRange range = GetLayerRange(layers.GetChunk(sideTop->Chunk), sideTop->Column);
+        for (int32_t layer = range.First; layer < range.End; ++layer)
+        {
+            const HeightRange space = layers.GetSpace(grids, LayerId{ sideTop->Chunk, sideTop->Column, layer });
+            if (HasOverlap(topSpace, space))
+            {
+                highest = std::max(highest.value_or(space.Ceiling), space.Ceiling);
+            }
+        }
+    });
+    return highest;
+}
+
+/** See LowerWaterSurfaceFinder::GetHighGroundColumns. */
+std::vector<bool> FindHighGroundColumns(const WaterGrids& grids, const LowerWaterLayers& layers, const LowerWaterSurfaceArea& area)
+{
+    /** A column, and the ceiling of a passage near it. */
+    struct ColumnCeiling
+    {
+        int32_t Index;
+        float Ceiling;
+    };
+
+    // Without a value where no passage is near. Such an optional is less than any other
+    std::vector<std::optional<float>> ceilings(static_cast<std::size_t>(area.GetCount()));
+    std::vector<ColumnCeiling> found;
+    const auto addIfHigher = [&](int32_t index, float ceiling) {
+        std::optional<float>& highest = ceilings[static_cast<std::size_t>(index)];
+        if (highest < ceiling)
+        {
+            highest = ceiling;
+            found.push_back(ColumnCeiling{ index, ceiling });
+        }
+    };
+
+    // --- The passages right next to the columns ---
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        if (!IsJoinedToLower(layers, area, index))
+        {
+            continue;
+        }
+        if (const std::optional<float> ceiling = FindHighestCeiling(grids, layers, area, index); ceiling.has_value())
+        {
+            addIfHigher(index, *ceiling);
+        }
+    }
+
+    // --- The passages further away, as far as a surface goes on over the open ground ---
+    std::size_t first = 0;
+    for (int32_t i = 1; i < RingCount; ++i)
+    {
+        const std::size_t end = found.size();
+        for (; first < end; ++first)
+        {
+            // A copy, since found grows
+            const ColumnCeiling from = found[first];
+            area.ForEachSide(from.Index, [&](int32_t side) { addIfHigher(side, from.Ceiling); });
+        }
+    }
+
+    std::vector<bool> highGroundColumns(ceilings.size());
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        const std::optional<LayerId>& top = area.GetTop(index);
+        const std::optional<float>& ceiling = ceilings[static_cast<std::size_t>(index)];
+        if (!top.has_value() || !ceiling.has_value())
+        {
+            continue;
+        }
+        const float ground = layers.GetSpace(grids, *top).Floor;
+        highGroundColumns[static_cast<std::size_t>(index)] = ground >= *ceiling;
+    }
+    return highGroundColumns;
 }
 } // namespace
 
@@ -116,6 +215,7 @@ LowerWaterSurfaceFinder::LowerWaterSurfaceFinder(const WaterGrids& grids, const 
     , Layers(layers)
     , Area(area)
     , OpenColumns(FindOpenColumns(grids, layers, area))
+    , HighGroundColumns(FindHighGroundColumns(grids, layers, area))
     , UndrawnOpenColumns(OpenColumns)
     , FirstLayers(static_cast<std::size_t>(area.GetCount()))
 {
@@ -194,8 +294,6 @@ void LowerWaterSurfaceFinder::FindSurface(int32_t start, int32_t startLayer)
     }
 
     // --- The open water that it draws, and the layers around that for their values only ---
-    // The last vertex is in the column next to the last drawn one, and reads further from there
-    constexpr int32_t RingCount = LowerWaterSurfaceOpenColumns + 1 + LowerWaterSurfaceReadColumns;
     std::size_t first = 0;
     for (int32_t ring = 0; ring < RingCount; ++ring)
     {

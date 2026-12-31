@@ -114,6 +114,14 @@ class LowerWaterSurfaceFinder
      */
     [[nodiscard]] const std::vector<bool>& GetOpenColumns() const { return OpenColumns; }
 
+    /**
+     * The columns whose ground is at the ceilings of the passages with an entrance near them or higher,
+     * e.g. the hill beside the entrance of a tunnel, or a bank higher than the underside of a bridge.
+     * A lower surface goes on flat into them as into a wall, and draws only under their ground.
+     * The water on them belongs to the surface of the top layer.
+     */
+    [[nodiscard]] const std::vector<bool>& GetHighGroundColumns() const { return HighGroundColumns; }
+
     /** Calls fn(surface) for each surface that draws something in the chunk of the area, with a LowerWaterSurfaceLayer for each column. */
     void ForEachSurface(core::FunctionRef<void(std::span<const LowerWaterSurfaceLayer>)> fn);
 
@@ -143,6 +151,7 @@ class LowerWaterSurfaceFinder
     const LowerWaterSurfaceArea& Area;
 
     std::vector<bool> OpenColumns;
+    std::vector<bool> HighGroundColumns;
 
     /** The open columns of the chunk that no surface draws yet. */
     std::vector<bool> UndrawnOpenColumns;

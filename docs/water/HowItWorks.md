@@ -275,6 +275,7 @@ The way it finds the level near the shore is different (it looks at the column o
 - A surface has one layer for each column. Where a passage goes over itself, like a spiral, it is divided into several, and a line can be seen where they meet.
 - The part of the texture has some columns around the chunk too, so the surfaces of neighboring chunks meet at the same level.
 - In a wall, the surface goes on flat, so it ends inside the wall.
+  The hill beside the entrance of a tunnel counts as a wall too. The water on it, for example from rain, is drawn by the surface of the top layer.
 - In a full tunnel, the surface is drawn at the ceiling.
 - Chunks without water in or next to their lower layers get no mesh.
 - At most 1024 surfaces are drawn.
