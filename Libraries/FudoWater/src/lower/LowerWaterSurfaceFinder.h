@@ -6,17 +6,29 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "WaterGrids.h"
 #include "fudo/core/base/FunctionRef.h"
+#include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
 #include "fudo/water/LowerWaterSurfaceColumn.h"
 #include "lower/LowerWaterLayers.h"
 
 namespace fudo::water
 {
+/**
+ * How many columns a surface goes on over the open ground, from its lower layers.
+ * The last vertex is in the column next to the last drawn one, and reads further from there.
+ */
+inline constexpr int32_t LowerWaterSurfaceRingCount = LowerWaterSurfaceOpenColumns + 1 + LowerWaterSurfaceReadColumns;
+
+/** How many columns around its chunk LowerWaterSurfaceFinder::GetHighGroundColumns depends on: the passages near the columns of the border too. */
+inline constexpr int32_t LowerWaterHighGroundReach = LowerWaterSurfaceBorder + LowerWaterSurfaceRingCount;
+
 /**
  * @struct LowerWaterSurfaceLayer
  * @brief The layer of a surface in one column of its area.
@@ -40,6 +52,7 @@ class LowerWaterSurfaceArea
     LowerWaterSurfaceArea(const WaterGrids& grids, int32_t chunk);
 
   public:
+    [[nodiscard]] int32_t GetChunk() const { return Chunk; }
     [[nodiscard]] int32_t GetCount() const { return Size * Size; }
 
     /** The top layer of a column, or std::nullopt if the column is in no chunk. */
@@ -91,7 +104,33 @@ class LowerWaterSurfaceArea
         }
     }
 
+    /**
+     * Calls fn(index) for the columns of the area that are at most some steps away from a column, each to one of the four sides.
+     *
+     * @param center A layer of the column. It can be outside of the area.
+     */
+    template <class Fn>
+    void ForEachWithin(const WaterGrids& grids, const LayerId& center, int32_t distance, Fn&& fn) const
+    {
+        const core::ColumnSpace& space = grids.Depths.GetSpace();
+        const core::ColumnCoord first = core::ChunkToCell(space, grids.Depths.GetChunkCoord(Chunk));
+        const core::ColumnCoord column =
+            core::ChunkToCell(space, grids.Depths.GetChunkCoord(center.Chunk)) + core::IndexToLocal(space, center.Column);
+        const int32_t centerX = column.X - first.X + LowerWaterSurfaceBorder;
+        const int32_t centerY = column.Y - first.Y + LowerWaterSurfaceBorder;
+        for (int32_t y = std::max(centerY - distance, 0); y <= std::min(centerY + distance, Size - 1); ++y)
+        {
+            const int32_t distanceX = distance - std::abs(y - centerY);
+            const int32_t lastX = std::min(centerX + distanceX, Size - 1);
+            for (int32_t x = std::max(centerX - distanceX, 0); x <= lastX; ++x)
+            {
+                fn(y * Size + x);
+            }
+        }
+    }
+
   private:
+    int32_t Chunk;
     int32_t Size;
     std::vector<std::optional<LayerId>> Tops;
 };
@@ -119,6 +158,8 @@ class LowerWaterSurfaceFinder
      * e.g. the hill beside the entrance of a tunnel, or a bank higher than the underside of a bridge.
      * A lower surface goes on flat into them as into a wall, and draws only under their ground.
      * The water on them belongs to the surface of the top layer.
+     *
+     * Passages outside of the area count too (see LowerWaterHighGroundReach), so a column is the same in the areas of all chunks.
      */
     [[nodiscard]] const std::vector<bool>& GetHighGroundColumns() const { return HighGroundColumns; }
 

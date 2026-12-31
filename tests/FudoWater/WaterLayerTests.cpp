@@ -1823,6 +1823,88 @@ TEST_CASE("Water on the hill does not lift the surface at the entrance of a tunn
     }
 }
 
+namespace
+{
+/**
+ * A channel along X at Y 0 from X -4 to 0, between a high tunnel before it and a low one after it.
+ * The hill of 5 m beside the channel is higher than the low tunnel.
+ *
+ * @param highCeiling The ceiling of the high tunnel.
+ */
+Column ChannelBetweenTunnels(const ColumnCoord& column, float highCeiling)
+{
+    if (column.X < -4)
+    {
+        return column.Y == 0 ? Column{ 10.0f, { Gap{ 0.0f, highCeiling } } } : Column{ 10.0f, {} };
+    }
+    if (column.Y != 0)
+    {
+        return Column{ 5.0f, {} };
+    }
+    return column.X <= 0 ? Column{} : Column{ 5.0f, { Gap{ 0.0f, 2.0f } } };
+}
+
+/** The same with a high tunnel that is higher than the hill, with water in the channel and on the hill. */
+Water MakeChannelBetweenTunnels()
+{
+    Water water = MakeArea(ValidDesc, [](const ColumnCoord& column) { return ChannelBetweenTunnels(column, 8.0f); });
+    for (int32_t x = -4; x <= 0; ++x)
+    {
+        Add(water, ColumnCoord{ x, 0 }, 0.0, 1.0f);
+    }
+    RainOnHill(water);
+    return water;
+}
+} // namespace
+
+TEST_CASE("Chunks next to each other have the same walls where only one of them has the higher tunnel near it", "[water][layers][surface]")
+{
+    const Water water = MakeChannelBetweenTunnels();
+    // The second chunk starts at X 0, too far from the high tunnel to have it in its area
+    const std::vector<LowerSurface> first = GetLowerSurfaces(water, ColumnCoord{ -1, 0 });
+    const std::vector<LowerSurface> second = GetLowerSurfaces(water, ColumnCoord{ 0, 0 });
+    REQUIRE(first.size() == 1);
+    REQUIRE(second.size() == 1);
+    for (int32_t x = -2; x <= 0; ++x)
+    {
+        for (int32_t y = -1; y <= 1; ++y)
+        {
+            const ColumnCoord column{ x, y };
+            CAPTURE(column);
+            CHECK(first[0].Get(column).Level == second[0].Get(column).Level);
+            CHECK(first[0].Get(column).Depth == second[0].Get(column).Depth);
+        }
+    }
+}
+
+TEST_CASE("The surfaces change with a tunnel three chunks away that has an entrance near them", "[water][layers][surface]")
+{
+    Water water = MakeChannelBetweenTunnels();
+    // In the border of the chunk from X 4
+    const ColumnCoord hill{ 0, 1 };
+    const ColumnCoord inChunk{ 4, 0 };
+    Add(water, inChunk, 0.0, 1.0f);
+    water.Step();
+    const std::vector<LowerSurface> before = GetLowerSurfaces(water, inChunk);
+    REQUIRE(before.size() == 1);
+
+    const uint64_t lastSeen = water.GetRevision();
+    const ColumnChunkCoord highTunnel{ -2, 0 };
+    const ChunkGround lowered = GetGround(ValidDesc.Space, highTunnel, [](const ColumnCoord& column) { return ChannelBetweenTunnels(column, 2.0f); });
+    REQUIRE(water.SetGroundHeights(highTunnel, lowered.GroundHeights, lowered.LowerLayers).IsSuccess());
+
+    const std::vector<LowerSurface> after = GetLowerSurfaces(water, inChunk);
+    REQUIRE(after.size() == 1);
+    CHECK(after[0].Get(hill).Level != before[0].Get(hill).Level);
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        if (water.GetDepthView(i).GetCoord() == CellToChunk(ValidDesc.Space, inChunk))
+        {
+            CHECK(water.GetLowerSurfaceRevision(i) > lastSeen);
+        }
+    }
+}
+
 TEST_CASE("Water on the hill makes no surface in a dry tunnel", "[water][layers][surface]")
 {
     Water water = MakeArea(ValidDesc, Tunnel);

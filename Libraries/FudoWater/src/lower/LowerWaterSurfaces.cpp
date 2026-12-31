@@ -5,10 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -40,37 +38,13 @@ WaterSurfaceHeights GetLayerHeights(const WaterGrids& grids, const LowerWaterLay
     return WaterSurfaceHeights{ space.Floor, space.Ceiling };
 }
 
-/** Calls fn(index) for a chunk and those that its area (LowerWaterSurfaceArea) reaches into. */
-template <class Fn>
-    requires std::invocable<Fn&, int32_t>
-void ForEachChunkInArea(const WaterGrids& grids, int32_t chunk, Fn&& fn)
-{
-    const int32_t chunkSize = core::GetChunkSizeInCells(grids.Depths.GetSpace());
-    const int32_t reach = (LowerWaterSurfaceBorder + chunkSize - 1) / chunkSize;
-    const core::ColumnChunkCoord middle = grids.Depths.GetChunkCoord(chunk);
-    for (int32_t y = -reach; y <= reach; ++y)
-    {
-        for (int32_t x = -reach; x <= reach; ++x)
-        {
-            const std::optional<core::ColumnChunkCoord> coord =
-                core::TryMakeCoord<core::ColumnChunkCoord>(int64_t{ middle.X } + x, int64_t{ middle.Y } + y);
-            if (!coord.has_value())
-            {
-                continue;
-            }
-            if (const std::optional<int32_t> found = grids.Depths.FindChunkIndex(*coord); found.has_value())
-            {
-                std::invoke(fn, *found);
-            }
-        }
-    }
-}
-
 /** Whether a chunk or one that its area reaches into has lower layers. If not, it has no lower surface. */
 bool HasLayersInArea(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk)
 {
     bool hasLayers = false;
-    ForEachChunkInArea(grids, chunk, [&](int32_t index) { hasLayers = hasLayers || !layers.GetChunk(index).Layers.empty(); });
+    grids.Depths.ForEachChunkAround(grids.Depths.GetChunkCoord(chunk), LowerWaterSurfaceBorder, [&](int32_t index) {
+        hasLayers = hasLayers || !layers.GetChunk(index).Layers.empty();
+    });
     return hasLayers;
 }
 
@@ -522,7 +496,13 @@ bool LowerWaterSurfaces::GetHeights(int32_t chunk, std::span<WaterSurfaceHeights
 uint64_t LowerWaterSurfaces::GetRevision(int32_t chunk, std::span<const uint64_t> chunkRevisions) const
 {
     uint64_t newest = 0;
-    ForEachChunkInArea(Grids, chunk, [&](int32_t index) { newest = std::max(newest, chunkRevisions[static_cast<std::size_t>(index)]); });
+    // The high ground depends on the ground further away than the area.
+    // One chunk less is enough for it, since a change of the ground also marks the chunks next to it
+    const int32_t chunkSize = core::GetChunkSizeInCells(Grids.Depths.GetSpace());
+    const int32_t distance = std::max(LowerWaterSurfaceBorder, LowerWaterHighGroundReach - chunkSize);
+    Grids.Depths.ForEachChunkAround(Grids.Depths.GetChunkCoord(chunk), distance, [&](int32_t index) {
+        newest = std::max(newest, chunkRevisions[static_cast<std::size_t>(index)]);
+    });
     return newest;
 }
 } // namespace fudo::water
