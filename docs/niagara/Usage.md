@@ -100,12 +100,12 @@ In a Custom HLSL node, add `/Plugin/Fudo/FudoWaterColumns.ush` to its virtual in
 float2 columnCounts;
 Surface.GetTextureDimensions(0, columnCounts);
 const FFudoWaterColumnsAround around = FudoWaterGetColumnsAround((Location.xy - BoundsMin.xy) / BoundsSize, columnCounts);
-float4 first, next, above, diagonal;
+float4 first, nextX, nextY, nextXY;
 Surface.SampleTexture2D(around.FirstUV, 0, first);
-Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, next);
-Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, above);
-Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, diagonal);
-const FFudoWaterColumn column = FudoWaterBlendOnSurface(first, next, above, diagonal, around.Fraction, FullyWetDepth);
+Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, nextX);
+Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, nextY);
+Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, nextXY);
+const FFudoWaterColumn column = FudoWaterBlendOnSurface(first, nextX, nextY, nextXY, around.Fraction, FullyWetDepth);
 Water = float4(column.Level, column.Depth, column.Velocity);
 ```
 
@@ -138,23 +138,23 @@ const float pixel = FudoWaterChooseLowerPixel(pixels, heightsG, heightsB, height
 
 // The four columns around the particle, from both
 const FFudoWaterColumnsAround around = FudoWaterGetColumnsAround(uv, columnCounts);
-float4 first, next, above, diagonal;
+float4 first, nextX, nextY, nextXY;
 Surface.SampleTexture2D(around.FirstUV, 0, first);
-Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, next);
-Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, above);
-Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, diagonal);
+Surface.SampleTexture2D(around.FirstUV + float2(around.Texel.x, 0), 0, nextX);
+Surface.SampleTexture2D(around.FirstUV + float2(0, around.Texel.y), 0, nextY);
+Surface.SampleTexture2D(around.FirstUV + around.Texel, 0, nextXY);
 const int2 lower = FudoWaterGetFirstLowerPixel(pixel, lowerSize, uv, columnCounts);
-float4 lowerFirst, lowerNext, lowerAbove, lowerDiagonal;
+float4 lowerFirst, lowerNextX, lowerNextY, lowerNextXY;
 LowerSurface.LoadTexture2D(lower.x, lower.y, 0, lowerFirst);
-LowerSurface.LoadTexture2D(lower.x + 1, lower.y, 0, lowerNext);
-LowerSurface.LoadTexture2D(lower.x, lower.y + 1, 0, lowerAbove);
-LowerSurface.LoadTexture2D(lower.x + 1, lower.y + 1, 0, lowerDiagonal);
+LowerSurface.LoadTexture2D(lower.x + 1, lower.y, 0, lowerNextX);
+LowerSurface.LoadTexture2D(lower.x, lower.y + 1, 0, lowerNextY);
+LowerSurface.LoadTexture2D(lower.x + 1, lower.y + 1, 0, lowerNextXY);
 
 const FFudoWaterColumn column = FudoWaterBlendOnSurface(
     FudoWaterChooseColumn(pixel, first, lowerFirst),
-    FudoWaterChooseColumn(pixel, next, lowerNext),
-    FudoWaterChooseColumn(pixel, above, lowerAbove),
-    FudoWaterChooseColumn(pixel, diagonal, lowerDiagonal),
+    FudoWaterChooseColumn(pixel, nextX, lowerNextX),
+    FudoWaterChooseColumn(pixel, nextY, lowerNextY),
+    FudoWaterChooseColumn(pixel, nextXY, lowerNextXY),
     around.Fraction,
     FullyWetDepth);
 Water = float4(column.Level, column.Depth, column.Velocity);
