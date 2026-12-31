@@ -21,10 +21,10 @@
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridOverlap.h"
 #include "fudo/core/space/GridSpace.h"
-#include "fudo/sim/water/Water.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Serialization.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/water/Water.h"
 #include "fudo/wind/Wind.h"
 #include "fudo/wind/WindCommand.h"
 #include "fudo/wind/WindVelocity.h"
@@ -44,7 +44,6 @@ using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
 using fudo::core::MaterialId;
-using fudo::sim::WaterDesc;
 using fudo::terrain::FillBoxCommand;
 using fudo::terrain::SetMaterialCommand;
 using fudo::terrain::TerrainDesc;
@@ -54,6 +53,7 @@ using fudo::tests::MakeWorld;
 using fudo::tests::MakeWorldDesc;
 using fudo::tests::RunSteps;
 using fudo::tests::Stone;
+using fudo::water::WaterDesc;
 using fudo::wind::SetAmbientWindCommand;
 using fudo::wind::WindDesc;
 using fudo::wind::WindVelocity;

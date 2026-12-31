@@ -1,7 +1,7 @@
 // Copyright (c) 2026 munimaru62o
 // See the LICENSE file for the license terms.
 
-#include "WaterGroundUpdater.h"
+#include "rules/WaterGroundUpdater.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -40,7 +40,7 @@ WaterGroundUpdater::WaterGroundUpdater(const core::GridSpace& terrainSpace, cons
 {
 }
 
-void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, sim::Water& water)
+void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, water::Water& water)
 {
     ChangedWaterChunks.clear();
     ChangedWaterChunkSet.clear();
@@ -121,7 +121,7 @@ void WaterGroundUpdater::CalculateGround(
             const float ceiling = ToWaterHeight(Area, gap.Ceiling);
             if (floor < ceiling)
             {
-                LowerLayers.push_back(sim::LowerWaterLayer{ static_cast<int32_t>(i), floor, ceiling });
+                LowerLayers.push_back(water::LowerWaterLayer{ static_cast<int32_t>(i), floor, ceiling });
             }
         });
     }

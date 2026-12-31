@@ -5,7 +5,7 @@
 
 #include "CoreMinimal.h"
 
-#include "fudo/sim/water/WaterDesc.h"
+#include "fudo/water/WaterDesc.h"
 #include "fudo/world/World.h"
 
 class UFudoSettings;
@@ -17,7 +17,7 @@ class UWorld;
  */
 struct FWaterDescs
 {
-    fudo::sim::WaterDesc Water;
+    fudo::water::WaterDesc Water;
     fudo::world::WaterAreaDesc Area;
 };
 

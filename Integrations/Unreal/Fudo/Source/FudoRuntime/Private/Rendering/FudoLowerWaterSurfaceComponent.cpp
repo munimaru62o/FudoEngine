@@ -20,7 +20,7 @@
 #include "World/FudoWater.h"
 #include "World/FudoWorldSubsystem.h"
 
-#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
+#include "fudo/water/LowerWaterSurfaceColumn.h"
 
 namespace
 {
@@ -31,7 +31,7 @@ namespace
 UStaticMesh* CreatePlateMesh(UObject* owner, int32 chunkColumns, double columnSize)
 {
     const FName slotName(TEXT("Water"));
-    const int32 verticesPerSide = chunkColumns + 2 * fudo::sim::LowerWaterSurfaceWallColumns;
+    const int32 verticesPerSide = chunkColumns + 2 * fudo::water::LowerWaterSurfaceWallColumns;
 
     FMeshDescription description;
     FStaticMeshAttributes attributes(description);

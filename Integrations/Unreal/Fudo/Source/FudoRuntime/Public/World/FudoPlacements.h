@@ -21,7 +21,7 @@
  * @code
  * // FudoWorld is null after the game world ended, which Place and Remove log
  * const int32 id = Sources.Place(TEXT("AddSource"), FudoWorld, Owner, Box, [&](fudo::world::World& world, uint32_t newId) {
- *     return world.Enqueue(fudo::sim::SetWaterSourceCommand{ newId, ... });
+ *     return world.Enqueue(fudo::water::SetWaterSourceCommand{ newId, ... });
  * });
  * Sources.Remove(TEXT("RemoveSource"), FudoWorld, id, removeFromWorld);
  * // After each step, while the game world has not ended:

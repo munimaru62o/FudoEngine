@@ -7,7 +7,7 @@
 
 namespace fudo::tests
 {
-/** Calls Step of a world or a module (e.g. sim::Water) count times. */
+/** Calls Step of a world or a module (e.g. water::Water) count times. */
 template <class T>
 void RunSteps(T& target, int32_t count)
 {

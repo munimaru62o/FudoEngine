@@ -11,10 +11,10 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterCommand.h"
 #include "fudo/terrain/EditCommand.h"
 #include "fudo/terrain/Terrain.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterCommand.h"
 #include "fudo/wind/Wind.h"
 #include "fudo/wind/WindCommand.h"
 #include "fudo/world/Api.h"
@@ -42,12 +42,12 @@ inline constexpr int32_t MaxWindStepInterval = 1'000'000;
  */
 struct WaterAreaDesc
 {
-    /** The first and last chunks of the area, both included, in the chunks of sim::WaterDesc::Space. */
+    /** The first and last chunks of the area, both included, in the chunks of water::WaterDesc::Space. */
     core::ColumnChunkCoord MinChunk{ 0, 0 };
     core::ColumnChunkCoord MaxChunk{ -1, -1 };
 
     /**
-     * The lowest height of the ground (m), within sim::MaxWaterGroundHeight.
+     * The lowest height of the ground (m), within water::MaxWaterGroundHeight.
      * It is the ground where the terrain has nothing solid above this height, e.g. where nothing was placed or everything was dug away.
      * There is no water below it, also not in a cave or a tunnel of the terrain.
      */
@@ -116,7 +116,7 @@ struct WorldDesc
      * @note When the terrain changes, the ground under each whole water chunk that it touches is calculated again.
      *       So with larger columns, the cost of an edit grows with the square of the size ratio.
      */
-    const sim::WaterDesc* Water = nullptr;
+    const water::WaterDesc* Water = nullptr;
 
     /** Only used if Water is given. */
     WaterAreaDesc WaterArea;
@@ -209,7 +209,7 @@ class World
     FUDO_WORLD_API ~World();
 
   private:
-    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<sim::Water> waterModule,
+    World(core::MaterialRegistry&& materials, std::unique_ptr<terrain::Terrain> terrainModule, std::unique_ptr<water::Water> waterModule,
         std::unique_ptr<wind::Wind> windModule, std::unique_ptr<rules::WaterGroundUpdater> waterGroundUpdater,
         std::unique_ptr<rules::WindObstacleUpdater> windObstacleUpdater, int32_t windStepInterval, const core::Profiler& profiler);
 
@@ -242,10 +242,10 @@ class World
 
     /**
      * Queues a change of the water (e.g. water to add, or a source or a drain to place) for the next Step, after the terrain edits of that step.
-     * Fails with ErrorCode::InvalidArgument if the world has no water, or with the error of sim::Water::Enqueue
+     * Fails with ErrorCode::InvalidArgument if the world has no water, or with the error of water::Water::Enqueue
      * (e.g. ErrorCode::OutOfRange for a position outside the area of the water). Nothing is queued then.
      */
-    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const sim::WaterCommand& command);
+    [[nodiscard]] FUDO_WORLD_API core::ValidationResult Enqueue(const water::WaterCommand& command);
 
     /**
      * Queues a change of the wind (e.g. the ambient wind, or a force to place) for the next Step.
@@ -272,7 +272,7 @@ class World
      *
      * @warning The pointer is valid as long as one from GetTerrain.
      */
-    [[nodiscard]] const sim::Water* GetWater() const { return Water.get(); }
+    [[nodiscard]] const water::Water* GetWater() const { return Water.get(); }
 
     /**
      * The wind, or nullptr if the world has none.
@@ -288,7 +288,7 @@ class World
     std::unique_ptr<terrain::Terrain> Terrain;
 
     /** On the heap for the same reason. nullptr if the world has no water. */
-    std::unique_ptr<sim::Water> Water;
+    std::unique_ptr<water::Water> Water;
 
     /** On the heap for the same reason. nullptr if the world has no wind. */
     std::unique_ptr<wind::Wind> Wind;

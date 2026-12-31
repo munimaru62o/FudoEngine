@@ -20,7 +20,9 @@ endfunction()
 
 # Creates a core library from <lib>/include and <lib>/src.
 #   fudo_add_core_library(FudoCore Fudo::Core)
-# - include/ is the public include directory, src/ stays private (implementation and internal headers)
+# - include/ is the public include directory, src/ stays private (implementation and internal headers).
+#   Internal headers are included by their path from src/ (e.g. "lower/LowerWater.h").
+#   UE compiles all libraries as one module, with the src/ of each on its include path, so their names must be unique in the whole core
 # - The core compiler settings (fudo_configure_core_target) are always applied
 # - Link other core libraries with target_link_libraries(<target> PUBLIC Fudo::Core) afterwards
 function(fudo_add_core_library target alias)
@@ -30,6 +32,8 @@ function(fudo_add_core_library target alias)
 
     target_include_directories(${target} PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_include_directories(${target} PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
     fudo_configure_core_target(${target})
 endfunction()

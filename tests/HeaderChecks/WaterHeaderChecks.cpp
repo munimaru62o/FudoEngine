@@ -3,13 +3,13 @@
 
 #include <type_traits>
 
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterCommand.h"
-#include "fudo/sim/water/WaterLayer.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterCommand.h"
+#include "fudo/water/WaterLayer.h"
 
-// Compiles the FudoSim headers with the core settings (see tests/CMakeLists.txt).
+// Compiles the FudoWater headers with the core settings (see tests/CMakeLists.txt).
 
-namespace fudo::sim
+namespace fudo::water
 {
 namespace
 {
@@ -25,4 +25,4 @@ static_assert(std::is_nothrow_move_assignable_v<Water>);
 static_assert(!std::is_copy_constructible_v<Water>);
 static_assert(!std::is_copy_assignable_v<Water>);
 } // namespace
-} // namespace fudo::sim
+} // namespace fudo::water

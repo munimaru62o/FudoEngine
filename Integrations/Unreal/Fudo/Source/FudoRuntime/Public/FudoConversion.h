@@ -7,8 +7,8 @@
 
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/WaterVelocity.h"
 #include "fudo/terrain/TerrainCell.h"
+#include "fudo/water/WaterVelocity.h"
 #include "fudo/wind/WindVelocity.h"
 
 /**
@@ -53,7 +53,7 @@ inline constexpr double CentimetersPerMeter = 100.0;
 }
 
 /** A water velocity from m/s to cm/s. The water flows only along X and Y, so Z is 0. */
-[[nodiscard]] inline FVector FromFudoWaterVelocity(const fudo::sim::WaterVelocity& velocity)
+[[nodiscard]] inline FVector FromFudoWaterVelocity(const fudo::water::WaterVelocity& velocity)
 {
     return FVector(FromFudoLength(velocity.X), FromFudoLength(velocity.Y), 0.0);
 }

@@ -16,9 +16,9 @@
 
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/sim/water/LowerWaterSurfaceColumn.h"
-#include "fudo/sim/water/Water.h"
-#include "fudo/sim/water/WaterLayer.h"
+#include "fudo/water/LowerWaterSurfaceColumn.h"
+#include "fudo/water/Water.h"
+#include "fudo/water/WaterLayer.h"
 
 namespace
 {
@@ -61,14 +61,14 @@ FBox2D UFudoLowerWaterTextures::GetTileBounds(int32 tile) const
     return FBox2D(min, min + FVector2D(SurfaceTexture->GetSizeX(), SurfaceTexture->GetSizeY()) * ColumnSize);
 }
 
-bool UFudoLowerWaterTextures::SetUp(const fudo::sim::Water& water, const FIntPoint& firstColumn, const FIntPoint& columnCounts)
+bool UFudoLowerWaterTextures::SetUp(const fudo::water::Water& water, const FIntPoint& firstColumn, const FIntPoint& columnCounts)
 {
     const fudo::core::ColumnSpace space = water.GetSpace();
     const int32 maxTextureSize = static_cast<int32>(GetMax2DTextureDimension());
     FirstColumn = firstColumn;
     ColumnCounts = columnCounts;
     ChunkColumns = fudo::core::GetChunkSizeInCells(space);
-    TileColumns = fudo::sim::GetLowerWaterSurfaceSize(space);
+    TileColumns = fudo::water::GetLowerWaterSurfaceSize(space);
     ColumnSize = FudoConversion::FromFudoLength(space.CellSize);
     TilesPerRow = FMath::Min(PreferredTilesPerRow, maxTextureSize / TileColumns);
     if (TilesPerRow == 0)
@@ -100,7 +100,7 @@ bool UFudoLowerWaterTextures::SetUp(const fudo::sim::Water& water, const FIntPoi
     return true;
 }
 
-void UFudoLowerWaterTextures::Update(const fudo::sim::Water& water)
+void UFudoLowerWaterTextures::Update(const fudo::water::Water& water)
 {
     // --- The surfaces that there are now ---
     HavePlacesChanged = false;
@@ -112,7 +112,7 @@ void UFudoLowerWaterTextures::Update(const fudo::sim::Water& water)
     {
         const fudo::core::ColumnChunkCoord chunk = water.GetDepthView(i).GetCoord();
         int32 number = 0;
-        water.ForEachLowerSurface(i, [&](std::span<const fudo::sim::LowerWaterSurfaceColumn> columns) {
+        water.ForEachLowerSurface(i, [&](std::span<const fudo::water::LowerWaterSurfaceColumn> columns) {
             if (const int32 index = FindOrAddTile(FIntVector(chunk.X, chunk.Y, number)); index != INDEX_NONE)
             {
                 WriteTile(index, columns);
@@ -183,7 +183,7 @@ int32 UFudoLowerWaterTextures::FindOrAddTile(const FIntVector& surface)
     return index;
 }
 
-void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::sim::LowerWaterSurfaceColumn> columns)
+void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water::LowerWaterSurfaceColumn> columns)
 {
     const FIntPoint firstPixel = GetFirstPixel(index);
     const int32 width = TilesPerRow * TileColumns;
@@ -193,7 +193,7 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::sim::
     {
         for (int32 x = 0; x < TileColumns; ++x)
         {
-            const fudo::sim::LowerWaterSurfaceColumn& column = columns[y * TileColumns + x];
+            const fudo::water::LowerWaterSurfaceColumn& column = columns[y * TileColumns + x];
             const FVector velocity = FudoConversion::FromFudoWaterVelocity(column.Velocity);
             const float level = static_cast<float>(FudoConversion::FromFudoLength(column.Level));
             const FVector2f otherHeights = FudoWaterMaterial::MakeHeights(column.OtherHeights);
@@ -284,12 +284,12 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
     FudoFloatTexture::WriteRows(*PixelsTexture, MoveTemp(pixels));
 }
 
-void UFudoLowerWaterTextures::UpdateCeilings(const fudo::sim::Water& water)
+void UFudoLowerWaterTextures::UpdateCeilings(const fudo::water::Water& water)
 {
     Ceilings.Init(NoCeiling, ColumnCounts.X * ColumnCounts.Y);
     for (int32 i = 0; i < water.GetChunkCount(); ++i)
     {
-        water.ForEachLowerLayer(i, [&](const fudo::core::ColumnCoord& column, const fudo::sim::WaterLayer& layer) {
+        water.ForEachLowerLayer(i, [&](const fudo::core::ColumnCoord& column, const fudo::water::WaterLayer& layer) {
             float& ceiling = Ceilings[(column.Y - FirstColumn.Y) * ColumnCounts.X + column.X - FirstColumn.X];
             ceiling = std::max(ceiling, static_cast<float>(FudoConversion::FromFudoLength(layer.Ceiling)));
         });
@@ -299,5 +299,5 @@ void UFudoLowerWaterTextures::UpdateCeilings(const fudo::sim::Water& water)
 
 FIntPoint UFudoLowerWaterTextures::GetFirstColumn(const FIntVector& surface) const
 {
-    return FIntPoint(surface.X, surface.Y) * ChunkColumns - FIntPoint(fudo::sim::LowerWaterSurfaceBorder, fudo::sim::LowerWaterSurfaceBorder);
+    return FIntPoint(surface.X, surface.Y) * ChunkColumns - FIntPoint(fudo::water::LowerWaterSurfaceBorder, fudo::water::LowerWaterSurfaceBorder);
 }

@@ -18,15 +18,15 @@ add_executable(FudoTests ${FUDO_TEST_SOURCES})
 # Test helpers are included as "Fakes/..."
 target_include_directories(FudoTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
-# The calculations of the simulations are pure functions in their private headers, tested on their own (included as "water/..." and "WindMath.h")
+# The calculations of the simulations are pure functions in their private headers, tested on their own (included as "WaterFlow.h", "WindMath.h", ...)
 target_include_directories(FudoTests PRIVATE
-    "${PROJECT_SOURCE_DIR}/Libraries/FudoSim/src"
+    "${PROJECT_SOURCE_DIR}/Libraries/FudoWater/src"
     "${PROJECT_SOURCE_DIR}/Libraries/FudoWind/src")
 
 target_link_libraries(FudoTests PRIVATE
     Fudo::Core
-    Fudo::Sim
     Fudo::Terrain
+    Fudo::Water
     Fudo::Wind
     Fudo::World
     Catch2::Catch2WithMain)
@@ -41,5 +41,5 @@ catch_discover_tests(FudoTests DISCOVERY_MODE PRE_TEST)
 # Only compiled, never linked or run. Kept out of the core sources, so it is not copied to the UE side.
 fudo_glob_sources(FUDO_HEADER_CHECK_SOURCES HeaderChecks)
 add_library(FudoHeaderChecks OBJECT ${FUDO_HEADER_CHECK_SOURCES})
-target_link_libraries(FudoHeaderChecks PRIVATE Fudo::Core Fudo::Sim Fudo::Terrain Fudo::Wind Fudo::World)
+target_link_libraries(FudoHeaderChecks PRIVATE Fudo::Core Fudo::Terrain Fudo::Water Fudo::Wind Fudo::World)
 fudo_configure_core_target(FudoHeaderChecks)
