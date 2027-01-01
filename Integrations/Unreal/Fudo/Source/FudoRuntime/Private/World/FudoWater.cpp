@@ -98,7 +98,7 @@ double UFudoWater::GetDepth(const FVector& Location) const
 
 bool UFudoWater::IsUnderwater(const FVector& Location) const
 {
-    return FudoWorld != nullptr && FudoWorld->GetWater()->IsUnderwater(FudoConversion::ToFudo(Location));
+    return FudoWorld && FudoWorld->GetWater()->IsUnderwater(FudoConversion::ToFudo(Location));
 }
 
 bool UFudoWater::FindSurface(const FVector& Location, FFudoWaterSurface& OutSurface) const
@@ -120,7 +120,11 @@ bool UFudoWater::FindSurface(const FVector& Location, FFudoWaterSurface& OutSurf
 
 UTexture2D* UFudoWater::GetSurfaceTexture()
 {
-    if (TopTextures == nullptr && FudoWorld != nullptr)
+    if (FudoWorld == nullptr)
+    {
+        return nullptr;
+    }
+    if (TopTextures == nullptr)
     {
         UFudoTopWaterTextures* textures = NewObject<UFudoTopWaterTextures>(this);
         if (textures->SetUp(*FudoWorld->GetWater(), FirstColumn, ColumnCounts))
@@ -128,7 +132,7 @@ UTexture2D* UFudoWater::GetSurfaceTexture()
             TopTextures = textures;
         }
     }
-    return TopTextures != nullptr ? TopTextures->GetSurfaceTexture() : nullptr;
+    return TopTextures ? TopTextures->GetSurfaceTexture() : nullptr;
 }
 
 UTexture2D* UFudoWater::GetOtherHeightsTexture()
@@ -138,16 +142,13 @@ UTexture2D* UFudoWater::GetOtherHeightsTexture()
     {
         return nullptr;
     }
-    if (FudoWorld != nullptr)
-    {
-        TopTextures->CreateOtherHeights(*FudoWorld->GetWater());
-    }
+    TopTextures->CreateOtherHeights(*FudoWorld->GetWater());
     return TopTextures->GetOtherHeightsTexture();
 }
 
 void UFudoWater::SetLowerSurfaceDrawn(bool isDrawn)
 {
-    if (GetSurfaceTexture() != nullptr && FudoWorld != nullptr)
+    if (GetSurfaceTexture() != nullptr)
     {
         TopTextures->SetLowerSurfaceDrawn(*FudoWorld->GetWater(), isDrawn);
     }
@@ -156,14 +157,18 @@ void UFudoWater::SetLowerSurfaceDrawn(bool isDrawn)
 UFudoLowerWaterTextures* UFudoWater::GetLowerTextures()
 {
     // The same columns as the surface texture, which checks that they fit in a texture
-    if (LowerTextures != nullptr || FudoWorld == nullptr || GetSurfaceTexture() == nullptr)
+    if (GetSurfaceTexture() == nullptr)
     {
-        return LowerTextures;
+        return nullptr;
     }
-    UFudoLowerWaterTextures* textures = NewObject<UFudoLowerWaterTextures>(this);
-    if (textures->SetUp(*FudoWorld->GetWater(), FirstColumn, TopTextures->GetColumnCounts()))
+
+    if (LowerTextures == nullptr)
     {
-        LowerTextures = textures;
+        UFudoLowerWaterTextures* textures = NewObject<UFudoLowerWaterTextures>(this);
+        if (textures->SetUp(*FudoWorld->GetWater(), FirstColumn, TopTextures->GetColumnCounts()))
+        {
+            LowerTextures = textures;
+        }
     }
     return LowerTextures;
 }
@@ -179,11 +184,14 @@ void UFudoWater::Connect(fudo::world::World& world)
     FudoWorld = &world;
 
     // --- The area of the water: the box around its chunks ---
+    // The world creates every chunk of the area, which has at least one
     const fudo::water::Water& water = *world.GetWater();
     check(water.GetChunkCount() > 0);
+
     const fudo::core::ColumnSpace space = water.GetSpace();
     FIntPoint firstChunk(TNumericLimits<int32>::Max(), TNumericLimits<int32>::Max());
     FIntPoint lastChunk(TNumericLimits<int32>::Min(), TNumericLimits<int32>::Min());
+
     for (int32 i = 0; i < water.GetChunkCount(); ++i)
     {
         const fudo::core::ColumnChunkCoord chunk = water.GetDepthView(i).GetCoord();
@@ -194,15 +202,20 @@ void UFudoWater::Connect(fudo::world::World& world)
     const fudo::core::ColumnCoord first = fudo::core::ChunkToCell(space, fudo::core::ColumnChunkCoord{ firstChunk.X, firstChunk.Y });
     FirstColumn = FIntPoint(first.X, first.Y);
     // In int64 and double: the far edge of a chunk at the end of the coordinates is one past int32
-    ColumnCounts = FInt64Point(
-        (static_cast<int64>(lastChunk.X) - firstChunk.X + 1) * chunkSize, (static_cast<int64>(lastChunk.Y) - firstChunk.Y + 1) * chunkSize);
+    const FInt64Point chunkCounts = FInt64Point(lastChunk) - FInt64Point(firstChunk) + FInt64Point(1, 1);
+    ColumnCounts = chunkCounts * chunkSize;
+
     const double columnSize = FudoConversion::FromFudoLength(space.CellSize);
-    SurfaceBounds = FBox2D(FVector2D(FirstColumn) * columnSize, (FVector2D(FirstColumn) + FVector2D(ColumnCounts)) * columnSize);
+    const FVector2D min = FVector2D(FirstColumn) * columnSize;
+    const FVector2D size = FVector2D(ColumnCounts) * columnSize;
+    SurfaceBounds = FBox2D(min, min + size);
 }
 
 void UFudoWater::Disconnect()
 {
     FudoWorld = nullptr;
+    TopTextures = nullptr;
+    LowerTextures = nullptr;
 }
 
 void UFudoWater::Update()

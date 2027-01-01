@@ -151,7 +151,7 @@ class FUDORUNTIME_API UFudoWater : public UObject
      * It only has the water on top of the highest ground. UFudoLowerWaterSurfaceComponent draws the rest.
      *
      * Created at the first call, and updated after each frame that advanced the Fudo world, so a game that never calls this pays nothing.
-     * Null if the game world has ended before the first call, or the area has more columns than a texture can have.
+     * Null if the game world has ended, or the area has more columns than a texture can have.
      */
     UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
     UTexture2D* GetSurfaceTexture();
@@ -228,11 +228,11 @@ class FUDORUNTIME_API UFudoWater : public UObject
     /** Set by Connect. */
     FBox2D SurfaceBounds = FBox2D(ForceInit);
 
-    /** Null until GetSurfaceTexture is called. Kept after the game world ends, with the last water. */
+    /** Null until GetSurfaceTexture is called, and after the game world has ended. */
     UPROPERTY()
     TObjectPtr<UFudoTopWaterTextures> TopTextures;
 
-    /** Null until GetLowerTextures is called. Kept in the same way. */
+    /** Null until GetLowerTextures is called, and after the game world has ended. */
     UPROPERTY()
     TObjectPtr<UFudoLowerWaterTextures> LowerTextures;
 
