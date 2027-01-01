@@ -13,6 +13,7 @@
 
 #include "WaterFlow.h"
 #include "WaterGrids.h"
+#include "WaterSort.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
@@ -132,9 +133,10 @@ void LowerWaterLayers::AddChunk(const WaterGrids& grids, ChunkLayers layers)
 
 bool LowerWaterLayers::HasLayersAround(const WaterGrids& grids, int32_t chunk) const
 {
-    const auto [befores, nexts] = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
-    const auto hasLayers = [this](const std::optional<int32_t>& index) { return index.has_value() && !GetChunk(*index).Layers.empty(); };
-    return hasLayers(chunk) || std::ranges::any_of(befores, hasLayers) || std::ranges::any_of(nexts, hasLayers);
+    bool hasLayers = false;
+    grids.Depths.ForEachChunkAndNeighbor(
+        grids.Depths.GetChunkCoord(chunk), [&](int32_t index) { hasLayers = hasLayers || !GetChunk(index).Layers.empty(); });
+    return hasLayers;
 }
 
 void LowerWaterLayers::UpdatePipes(const WaterGrids& grids, int32_t chunk)
@@ -219,19 +221,12 @@ void LowerWaterLayers::MakePipesBetween(const WaterGrids& grids, const LayerId& 
 
 void LowerWaterLayers::UpdatePipeEnds(const WaterGrids& grids, int32_t chunk)
 {
-    const auto [befores, nexts] = grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk));
     // The pipes end in this chunk or one of those around it
-    const auto updateEnds = [&](const std::optional<int32_t>& index) {
-        if (index.has_value())
-        {
-            FindJoinedColumns(grids, *index);
-            SumFlows(*index, false);
-            Activities[static_cast<std::size_t>(*index)] = WaterChunkActivity{};
-        }
-    };
-    updateEnds(chunk);
-    std::ranges::for_each(befores, updateEnds);
-    std::ranges::for_each(nexts, updateEnds);
+    grids.Depths.ForEachChunkAndNeighbor(grids.Depths.GetChunkCoord(chunk), [&](int32_t index) {
+        FindJoinedColumns(grids, index);
+        SumFlows(index, false);
+        Activities[static_cast<std::size_t>(index)] = WaterChunkActivity{};
+    });
 }
 
 void LowerWaterLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
@@ -247,9 +242,7 @@ void LowerWaterLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
             columns.push_back(id.Column);
         }
     });
-    std::ranges::sort(columns);
-    const auto repeated = std::ranges::unique(columns);
-    columns.erase(repeated.begin(), repeated.end());
+    SortAndRemoveRepeated(columns);
     layers.TopToLowerFlows.assign(columns.empty() ? 0 : static_cast<std::size_t>(core::GetCellsPerChunk(grids.Depths.GetSpace())), ColumnFlows{});
 }
 

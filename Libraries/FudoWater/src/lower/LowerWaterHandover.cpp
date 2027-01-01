@@ -14,6 +14,7 @@
 
 #include "TopWater.h"
 #include "WaterGrids.h"
+#include "WaterSort.h"
 #include "lower/LowerWaterLayers.h"
 
 namespace fudo::water
@@ -191,7 +192,7 @@ void RemakePipes(WaterGrids& grids, LowerWaterLayers& lowerLayers, int32_t chunk
         const HeightRange oldSpace{ old.Floor, old.Ceiling };
         bool stays = false;
         ForEachLayerUpward(GetLayerRange(newLayers, old.ColumnIndex), [&](int32_t layer) {
-            const HeightRange newSpace = GetSpace(newLayers, newGroundHeights, old.ColumnIndex, layer);
+            const HeightRange newSpace = GetLayerSpace(newLayers, newGroundHeights, old.ColumnIndex, layer);
             stays = stays || HasOverlap(oldSpace, newSpace);
         });
         isRemoved.push_back(!stays);
@@ -212,14 +213,6 @@ void RemakePipes(WaterGrids& grids, LowerWaterLayers& lowerLayers, int32_t chunk
         }
     });
     return joinedTo;
-}
-
-/** Sorts the layers, and keeps each only once. */
-void RemoveRepeated(std::vector<LayerId>& layers)
-{
-    std::ranges::sort(layers);
-    const auto repeated = std::ranges::unique(layers);
-    layers.erase(repeated.begin(), repeated.end());
 }
 
 /**
@@ -252,7 +245,7 @@ void RemoveRepeated(std::vector<LayerId>& layers)
             }
         }
     }
-    RemoveRepeated(group.Receivers);
+    SortAndRemoveRepeated(group.Receivers);
     return group;
 }
 
@@ -313,26 +306,6 @@ void PushOutWater(WaterGrids& grids, LowerWaterLayers& lowerLayers, int32_t chun
     }
 }
 
-/** The depth of a layer of a chunk: from the grids for TopLayer. */
-[[nodiscard]] float GetLayerDepth(const ChunkLayers& layers, std::span<const float> topDepths, int32_t column, int32_t layer)
-{
-    if (layer != TopLayer)
-    {
-        return layers.Depths[static_cast<std::size_t>(layer)];
-    }
-    return topDepths[static_cast<std::size_t>(column)];
-}
-
-void AddLayerDepth(ChunkLayers& layers, std::span<float> topDepths, int32_t column, int32_t layer, float depth)
-{
-    if (layer != TopLayer)
-    {
-        layers.Depths[static_cast<std::size_t>(layer)] += depth;
-        return;
-    }
-    topDepths[static_cast<std::size_t>(column)] += depth;
-}
-
 /**
  * Pours the water of an old layer into the new layers of its column that are open at some height where it was.
  * Each is filled up to its ceiling before the water goes to the one above. The highest takes all that is left.
@@ -345,13 +318,13 @@ void PourWater(const HeightRange& oldSpace, float depth, ChunkLayers& newLayers,
     // The highest one found so far. It is filled up only when there is another above it.
     std::optional<int32_t> receiver;
     ForEachLayerUpward(GetLayerRange(newLayers, column), [&](int32_t layer) {
-        if (!HasOverlap(oldSpace, GetSpace(newLayers, newGroundHeights, column, layer)))
+        if (!HasOverlap(oldSpace, GetLayerSpace(newLayers, newGroundHeights, column, layer)))
         {
             return;
         }
         if (receiver.has_value())
         {
-            const HeightRange space = GetSpace(newLayers, newGroundHeights, column, *receiver);
+            const HeightRange space = GetLayerSpace(newLayers, newGroundHeights, column, *receiver);
             const float room = space.Ceiling - space.Floor - GetLayerDepth(newLayers, topDepths, column, *receiver);
             const float poured = std::clamp(room, 0.0f, depth);
             AddLayerDepth(newLayers, topDepths, column, *receiver, poured);
@@ -382,7 +355,7 @@ void HandOverWater(WaterGrids& grids, const ChunkLayers& oldLayers, int32_t chun
         // The grids are filled with the new depths, so the old one is taken out first
         const float oldTopDepth = std::exchange(topDepths[static_cast<std::size_t>(column)], 0.0f);
         ForEachLayerUpward(oldRange, [&](int32_t layer) {
-            const HeightRange oldSpace = GetSpace(oldLayers, oldGroundHeights, column, layer);
+            const HeightRange oldSpace = GetLayerSpace(oldLayers, oldGroundHeights, column, layer);
             const float depth = layer != TopLayer ? oldLayers.Depths[static_cast<std::size_t>(layer)] : oldTopDepth;
             PourWater(oldSpace, depth, newLayers, newGroundHeights, topDepths, column);
         });

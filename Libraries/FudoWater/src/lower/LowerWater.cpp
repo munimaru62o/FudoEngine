@@ -110,50 +110,12 @@ void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
 {
     UpdateActiveChunks(grids);
     UpdateWeights(grids);
-    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
-    {
-        ChunkLayers& layers = Layers.GetChunk(i);
-        // Without flows, those in the grids and in the pipes are 0, and stay so
-        if (grids.GetActivity(i).HasFlows)
-        {
-            for (Pipe& pipe : layers.SharedTopPipes)
-            {
-                UpdatePipeFlow(grids, pipe, settings);
-                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
-            }
-        }
-        if (Layers.GetActivity(i).HasFlows)
-        {
-            for (Pipe& pipe : layers.Pipes)
-            {
-                UpdatePipeFlow(grids, pipe, settings);
-            }
-        }
-    }
+    ForEachPipeWithFlow(grids, [&](Pipe& pipe) { UpdatePipeFlow(grids, pipe, settings); });
 }
 
 void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
 {
-    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
-    {
-        ChunkLayers& layers = Layers.GetChunk(i);
-        // Without flows, those in the grids and in the pipes are 0, and stay so
-        if (grids.GetActivity(i).HasFlows)
-        {
-            for (Pipe& pipe : layers.SharedTopPipes)
-            {
-                ApplyPipeFriction(grids, pipe, settings);
-                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
-            }
-        }
-        if (Layers.GetActivity(i).HasFlows)
-        {
-            for (Pipe& pipe : layers.Pipes)
-            {
-                ApplyPipeFriction(grids, pipe, settings);
-            }
-        }
-    }
+    ForEachPipeWithFlow(grids, [&](Pipe& pipe) { ApplyPipeFriction(grids, pipe, settings); });
 }
 
 void LowerWater::UpdateOutflowScales(WaterGrids& grids, const FlowSettings& settings)
@@ -305,6 +267,31 @@ void LowerWater::UpdateWeights(const WaterGrids& grids)
                 const float sharedDepth = GetSharedDepth(pipes, pipe.Target);
                 const float weight = sharedDepth > 0.0f ? pipe.PassedDepth / sharedDepth : 0.0f;
                 SetWeight(pipe.Target, weight);
+            }
+        }
+    }
+}
+
+template <class Fn>
+void LowerWater::ForEachPipeWithFlow(WaterGrids& grids, Fn&& fn)
+{
+    for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
+    {
+        ChunkLayers& layers = Layers.GetChunk(i);
+        // Without flows, those in the grids and in the pipes are 0, and stay so
+        if (grids.GetActivity(i).HasFlows)
+        {
+            for (Pipe& pipe : layers.SharedTopPipes)
+            {
+                fn(pipe);
+                SetGridFlow(grids, pipe.Axis, pipe.From.Chunk, pipe.From.Column, pipe.Flow);
+            }
+        }
+        if (Layers.GetActivity(i).HasFlows)
+        {
+            for (Pipe& pipe : layers.Pipes)
+            {
+                fn(pipe);
             }
         }
     }
