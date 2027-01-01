@@ -3,7 +3,8 @@
 English | [日本語](HowItWorks.ja.md)
 
 This page explains how the parts of Fudo fit together: the layers, one step of the world, and how the terrain, the water and the wind affect each other.
-How each of them is calculated is on the page of its topic: [the water](water/HowItWorks.md) and [the wind](wind/HowItWorks.md).
+How each of them works is on the page of its topic: [the terrain](terrain/HowItWorks.md), [the water](water/HowItWorks.md) and [the wind](wind/HowItWorks.md).
+They all stand on the same [grid](grid/HowItWorks.md).
 To start using Fudo, see [Getting started](GettingStarted.md).
 
 - [Overview](#overview)
@@ -79,7 +80,7 @@ flowchart TB
 |---|---|
 | FudoRuntime | The subsystem that runs the world, the settings, capturing the level, the water and wind objects for C++ and Blueprint, the water texture for materials, drawing the water under bridges and in tunnels, floating bodies |
 | FudoNiagara | The water and the wind for Niagara systems |
-| FudoShaders | The shader functions for materials (`FudoWater.ush`) |
+| FudoShaders | The shader functions for materials (`FudoWater.ush`) and for Niagara (`FudoWaterColumns.ush`) |
 | FudoDebug | The debug views. Left out of shipping builds |
 | FudoEditor | Baking the terrain, and adding the materials table to the cook |
 
@@ -141,6 +142,7 @@ A reader keeps the last revision it saw, and asks for the chunks that changed si
   (A "dirty flag" that is cleared when read would work for only one reader.)
 - If too many chunks changed since a reader's last look, it is told to rebuild everything instead of getting the list.
 - The coupling rules and the terrain debug view both read the terrain this way, so an edit costs only the chunks it touched.
+- The water works in a similar way: it keeps the revision at which each of its chunks last changed, so what draws it reads only the chunks whose water can have changed.
 
 ## Coupling rules
 

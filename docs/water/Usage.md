@@ -163,6 +163,7 @@ void AMySpring::BeginPlay()
 ## Drawing the water
 
 Fudo gives the water, and the game decides how it looks.
+This section shows how to set it up. How the textures are made is in [How drawing the water works](HowDrawingWorks.md).
 
 ```mermaid
 flowchart LR

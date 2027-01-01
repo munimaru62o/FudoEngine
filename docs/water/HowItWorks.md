@@ -3,6 +3,7 @@
 English | [日本語](HowItWorks.ja.md)
 
 This page explains how Fudo calculates the water on the ground and under it.
+How it is given to what draws it is on its own page: [How drawing the water works](HowDrawingWorks.md).
 To use the water in Unreal Engine, see [Using the water](Usage.md).
 
 The details of each function are in the comments of the headers. This page gives the ideas and how the parts fit together,
@@ -23,13 +24,9 @@ and [In the code](#in-the-code) lists where each of them is.
   - [When the ground changes](#when-the-ground-changes)
 - [The area and its edges](#the-area-and-its-edges)
 - [The water at a position](#the-water-at-a-position)
-- [Drawing the water](#drawing-the-water)
-  - [On top of the ground](#on-top-of-the-ground)
-  - [Under the ground](#under-the-ground)
-  - [Where the surfaces meet](#where-the-surfaces-meet)
-  - [Particles under the ground](#particles-under-the-ground)
-  - [When the textures are written](#when-the-textures-are-written)
 - [Floating objects](#floating-objects)
+- [What takes time](#what-takes-time)
+- [What is simplified](#what-is-simplified)
 - [In the code](#in-the-code)
 
 ## Overview
@@ -100,6 +97,10 @@ A column can have more than one open space, for example on a bridge and under it
 - The **top layer** stands on the ground, the highest solid cell of the column, and is open to the sky. Every column has one.
 - Each open space under the ground is a **lower layer** with a floor and a ceiling, for example under a bridge, in a tunnel or in a cave.
 
+<img src="images/layers.svg" alt="A side view of a river that flows under a bridge and through a tunnel, with the top layers and the lower layers in two colors" width="640">
+
+On a bridge, the top layer is the water on the deck, and the river under it is a lower layer. In front of the bridge, the same river is the top layer.
+
 Inside a layer, the water reaches from its floor up to its level without a gap. This keeps the calculation 2D and fast.
 
 | Value of a lower layer | Unit | Meaning |
@@ -109,8 +110,6 @@ Inside a layer, the water reaches from its floor up to its level without a gap. 
 
 The top layers are kept in grids, with one value for each column. Most columns have no lower layer, so the lower ones are kept in a list for each chunk instead,
 and a level without bridges and tunnels pays almost nothing for them.
-
-Water that falls through the air (a waterfall) is not calculated, and neither is air that is trapped under a ceiling.
 
 ## Virtual pipes
 
@@ -221,6 +220,16 @@ The water flows in five stages. They are the same for all layers. Each stage rea
 
 Stages 3 and 4 keep every depth at 0 or more, and the total amount of water does not change (apart from rounding).
 
+For example, a column of 1 m × 1 m with 0.1 m of water has 0.1 m³. Its flows are 3 m³/s toward +X and 1.5 m³/s toward +Y, and a step is 1/30 s:
+
+| | Toward +X | Toward +Y | Together in one step |
+|---|---|---|---|
+| The flows after stage 2 | 3 m³/s | 1.5 m³/s | 4.5 ÷ 30 = 0.15 m³, more than the column has |
+| Stage 3: the share | | | 0.1 ÷ 0.15 = 2/3 |
+| Stage 4: the flows × the share | 2 m³/s | 1 m³/s | 3 ÷ 30 = 0.1 m³, all that the column has |
+
+So the column runs dry, but never below 0. Water that flows in during the same step does not count for the share.
+
 ### The top layers and the lower ones
 
 Each stage runs for all top layers first, as if there were nothing under them, and then for the lower layers.
@@ -282,7 +291,7 @@ Where there are lower layers in the chunk or next to it, the water is handed ove
 
 The water exists only in an **area**: a rectangle of chunks, all created with the world.
 Dry chunks cost almost nothing in a step (see [Leaving out dry chunks](#leaving-out-dry-chunks)).
-The same goes for writing the surface texture (see [When the textures are written](#when-the-textures-are-written)).
+The same goes for writing the surface texture (see [When the textures are written](HowDrawingWorks.md#when-the-textures-are-written)).
 But every column takes up memory, so the area should still be only as large as needed.
 
 ```mermaid
@@ -324,69 +333,6 @@ So the water goes on smoothly from a river to under a bridge, and does not mix w
 - A column that does not exist (past the edge of the area) has no weight, and the others are blended without it.
 - Outside the area there is no water at all, which is different from a dry place.
 
-## Drawing the water
-
-Fudo gives the water to the game as textures. The water on top of the ground and the water under it have their own,
-since a texture seen from above has only one place for each column.
-
-### On top of the ground
-
-The surface texture has one pixel for each column of the area. It holds the top layer:
-
-| Channel | Value |
-|---|---|
-| R | Water level (cm). Where it is dry, the height of the ground. |
-| G | Depth (cm) |
-| B, A | Velocity along X and Y (cm/s) |
-
-The shader file `FudoWater.ush` has functions for materials that read it, for example to lift a mesh to the water level and hide it where it is dry.
-It counts a column as wet from the same `FullyWetDepth` as the blending above, so the shore that is drawn and the shore that things float on agree.
-The way it finds the level near the shore is different (it looks at the column of the vertex and the eight around it), so the two can differ a little there.
-
-### Under the ground
-
-The water of the lower layers is put together into **surfaces**, and each surface gets a flat mesh and a square part (a **tile**) of a second texture.
-They are found for each chunk:
-
-1. Start at a lower layer that is in no surface yet, and go on from column to column through the lower layers that water can pass between.
-2. Add the open water in front of the entrances, 3 columns far (see [Where the surfaces meet](#where-the-surfaces-meet)).
-3. Leave the surface out if there is no water in it or right next to it.
-4. In the walls around it, go on flat with the level of the columns next to them, so the surface ends inside the wall.
-   The hill beside the entrance of a tunnel counts as a wall too. The water on it, for example from rain, is drawn by the surface of the top layer.
-
-The first two depend only on the ground, so what they find is kept until the ground there changes.
-The other two are done again after the steps of a frame, for the chunks where the water in or near the surfaces can have changed.
-
-- A surface has one layer for each column. Where a passage goes over itself, like a spiral, it is divided into several, and a line can be seen where they meet.
-- A tile has some columns around the chunk too, so the surfaces of neighboring chunks meet at the same level.
-- In a full tunnel, the surface is drawn at the ceiling.
-- At most 1024 surfaces are drawn.
-
-### Where the surfaces meet
-
-The surface of the top layer and that of the lower layers meet in the open water, 3 columns in front of an entrance, and not at the entrance itself.
-Under a bridge, the top layer is the dry deck, so a surface drawn from it would fade out toward the entrance. A little in front of it, both have the same values.
-
-For each column, Fudo also gives the heights that the other surface draws at, and the material hides itself there. Otherwise the two would cover each other.
-
-### Particles under the ground
-
-A particle knows only its position, so it has to find the surface that has the water there.
-Another texture tells, for each column of the area, which pixels of the tiles have its water (up to three, at different heights),
-and each of these pixels has the heights that belong to it. A place in the ground belongs to the nearest water over or under it,
-so a particle that is a little inside a wall or a ceiling does not lose the water.
-
-### When the textures are written
-
-A texture is made when something first asks for it. After that, it is written after the steps of a frame:
-
-| Texture | Has | Written |
-|---|---|---|
-| Surface texture | The top layer of each column | Around the chunks whose water can have changed |
-| Heights for the surface texture | Where the lower surfaces draw in each column | When the ground changes, or when something starts or stops drawing the lower surfaces |
-| Tiles: water, heights | The lower surfaces | All tiles, when the water in or near one of the surfaces can have changed |
-| Pixels of each column | Where to find a column in the tiles | When a surface comes, goes or changes its columns, or the ground changes |
-
 ## Floating objects
 
 `UFudoBuoyancyComponent` makes a physics body float and drift with the flow.
@@ -405,7 +351,47 @@ Every frame, before physics, each point asks the water at its position, and the 
 - Both forces scale with the mass, so a heavier body floats and moves the same way.
 - A round body floats a little higher than its shape would, since the corners of its box count as part of it.
 
+## What takes time
+
+- **Chunks with water, and the ones next to them.** Dry ones are [left out](#leaving-out-dry-chunks), so the size of the area matters far less than how much of it is wet.
+  Water that stands still takes as long as water that flows.
+- **The size of a column.** Columns of half the size are four times as many, and a wave crosses more of them in a step, so the steps may have to be shorter too (see [Stability](#stability)).
+- **Lower layers**, only in the chunks that have them.
+- **Changes of the ground**, only in the chunks over the terrain that changed, and only in the steps that change it.
+- **The textures**, after the steps of a frame (see [When the textures are written](HowDrawingWorks.md#when-the-textures-are-written)).
+- **Memory** is taken by every column of the area, wet or dry.
+
+To measure these in a level, see [Measuring where the time goes](../profiling/Usage.md).
+
+## What is simplified
+
+| In Fudo | What follows |
+|---|---|
+| All water of a layer flows with one velocity, and only sideways. | There are no currents that differ with the depth, and no whirls that pull down. |
+| Water reaches from the floor of a layer up to its level without a gap. | A waterfall is not calculated: water that flows over an edge is at once on the ground below. |
+| Waves travel at a speed set by `PipeDepth`, not by the real depth (see [Virtual pipes](#virtual-pipes)). | They do not slow down where the water gets shallow, as waves at a beach do. |
+| A full tunnel keeps its pressure as extra depth (see [Pipes between layers](#pipes-between-layers)). | It holds more water than would really fit in it. |
+| Air is not calculated. | Air that is trapped under a ceiling does not keep the water out. |
+| The ground takes in no water, and none dries up. | A thin rest of water can stay where a flow has passed. |
+| Floating bodies do not push the water. | They make no waves, and the water does not rise around them. |
+| The edge of the area is a wall (see [The area and its edges](#the-area-and-its-edges)). | Water piles up there unless a drain takes it out. |
+
 ## In the code
+
+The large parts, and what holds them:
+
+```
+UFudoWorldSubsystem
+├─ World
+│  ├─ WaterGroundUpdater         gives the water its ground
+│  └─ Water
+│     ├─ TopWater                the top layers, in grids
+│     ├─ LowerWater              the lower layers and their pipes, in lists
+│     └─ LowerWaterSurfaces      the surfaces of the lower layers, to draw them
+└─ UFudoWater                    the water for the game, in cm
+   ├─ UFudoTopWaterTextures      the textures of the top layers
+   └─ UFudoLowerWaterTextures    the textures of the lower layers
+```
 
 In the order that is easiest to read:
 
@@ -420,8 +406,5 @@ In the order that is easiest to read:
 | The [ground from the terrain](#ground-from-the-terrain) | [`WorldWaterGroundUpdater.cpp`](../../Libraries/FudoWorld/src/rules/WorldWaterGroundUpdater.cpp) |
 | What happens to the water [when the ground changes](#when-the-ground-changes) | [`LowerWaterHandover.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterHandover.cpp) (`ChangeGround`) |
 | The [water at a position](#the-water-at-a-position) | [`WaterMain.cpp`](../../Libraries/FudoWater/src/WaterMain.cpp) (`Water::FindSurface`), [`WaterSurfaceBlend.h`](../../Libraries/FudoWater/src/WaterSurfaceBlend.h) |
-| How the [lower surfaces](#under-the-ground) are found | [`LowerWaterSurfaceFinder.h`](../../Libraries/FudoWater/src/lower/LowerWaterSurfaceFinder.h), [`LowerWaterSurfaces.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterSurfaces.cpp) |
-| The [textures](#when-the-textures-are-written) | [`FudoTopWaterTextures.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/World/FudoTopWaterTextures.cpp), [`FudoLowerWaterTextures.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/World/FudoLowerWaterTextures.cpp) |
-| The meshes of the lower surfaces | [`FudoLowerWaterSurfaceComponent.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Rendering/FudoLowerWaterSurfaceComponent.cpp) |
-| The shader functions | [`FudoWater.ush`](../../Integrations/Unreal/Fudo/Shaders/FudoWater.ush), [`FudoWaterColumns.ush`](../../Integrations/Unreal/Fudo/Shaders/FudoWaterColumns.ush) |
 | The [floating objects](#floating-objects) | [`FudoBuoyancyComponent.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Physics/FudoBuoyancyComponent.cpp) |
+| Everything about drawing | [How drawing the water works](HowDrawingWorks.md#in-the-code) |
