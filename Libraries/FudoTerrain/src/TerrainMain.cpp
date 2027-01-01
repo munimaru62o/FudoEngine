@@ -283,25 +283,24 @@ std::optional<int32_t> Terrain::FindChunkZBelow(const core::ColumnBox& columns, 
     const core::GridSpace& space = Cells.GetSpace();
     const core::ChunkCoord firstChunk = core::CellToChunk(space, core::CellCoord{ columns.Min.X, columns.Min.Y, 0 });
     const core::ChunkCoord lastChunk = core::CellToChunk(space, core::CellCoord{ columns.Max.X, columns.Max.Y, 0 });
+    const core::ColumnChunkBox chunks{
+        core::ColumnChunkCoord{ firstChunk.X, firstChunk.Y },
+        core::ColumnChunkCoord{ lastChunk.X, lastChunk.Y },
+    };
     std::optional<int32_t> highest;
-    // int64_t, since the last chunk can be the largest int32_t
-    for (int64_t y = firstChunk.Y; y <= lastChunk.Y; ++y)
-    {
-        for (int64_t x = firstChunk.X; x <= lastChunk.X; ++x)
+    core::ForEachColumnChunkInBox(chunks, [&](const core::ColumnChunkCoord& chunk) {
+        const auto chunkZs = ChunkZsByColumn.find(chunk);
+        if (chunkZs == ChunkZsByColumn.end())
         {
-            const auto chunkZs = ChunkZsByColumn.find(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-            if (chunkZs == ChunkZsByColumn.end())
-            {
-                continue;
-            }
-            // They go from the highest to the lowest, so the first one below chunkZ is the highest
-            const auto below = std::upper_bound(chunkZs->second.begin(), chunkZs->second.end(), chunkZ, std::greater<>{});
-            if (below != chunkZs->second.end())
-            {
-                highest = std::max(highest.value_or(*below), *below);
-            }
+            return;
         }
-    }
+        // They go from the highest to the lowest, so the first one below chunkZ is the highest
+        const auto below = std::upper_bound(chunkZs->second.begin(), chunkZs->second.end(), chunkZ, std::greater<>{});
+        if (below != chunkZs->second.end())
+        {
+            highest = std::max(highest.value_or(*below), *below);
+        }
+    });
     return highest;
 }
 

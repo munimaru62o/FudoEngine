@@ -160,6 +160,37 @@ TEST_CASE("ForEachColumnInBox visits every column once, along X first, then Y", 
     CHECK(count == 1);
 }
 
+TEST_CASE("ForEachColumnChunkInBox visits every chunk once, along X first, then Y", "[core][column-space]")
+{
+    using fudo::core::ColumnChunkBox;
+    std::vector<ColumnChunkCoord> chunks;
+    const auto add = [&chunks](const ColumnChunkCoord& chunk) { chunks.push_back(chunk); };
+    constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();
+    constexpr int32_t Highest = std::numeric_limits<int32_t>::max();
+
+    SECTION("All chunks of the rectangle")
+    {
+        fudo::core::ForEachColumnChunkInBox(ColumnChunkBox{ { -1, 4 }, { 0, 5 } }, add);
+        CHECK(chunks == std::vector<ColumnChunkCoord>{ { -1, 4 }, { 0, 4 }, { -1, 5 }, { 0, 5 } });
+    }
+    SECTION("A rectangle empty only on X returns at once, without running through its Y range")
+    {
+        fudo::core::ForEachColumnChunkInBox(ColumnChunkBox{ { 1, Lowest }, { 0, Highest } }, add);
+        CHECK(chunks.empty());
+    }
+    SECTION("Ends at the largest coordinate")
+    {
+        fudo::core::ForEachColumnChunkInBox(ColumnChunkBox{ { Highest, Highest }, { Highest, Highest } }, add);
+        CHECK(chunks == std::vector<ColumnChunkCoord>{ { Highest, Highest } });
+    }
+}
+
+TEST_CASE("CellToWorldCenter gives the center of a column at a height", "[core][column-space]")
+{
+    const fudo::core::WorldPos center = fudo::core::CellToWorldCenter(fudo::core::ColumnSpace{ 0.5, 3 }, ColumnCoord{ -1, 2 }, 7.5);
+    CHECK(center == fudo::core::WorldPos{ -0.25, 1.25, 7.5 });
+}
+
 TEST_CASE("HasChunksOver tells whether every column of a rectangle is in a chunk", "[core][column-space]")
 {
     DenseChunkedGrid<float, ColumnSpace> depths(WaterSpace);

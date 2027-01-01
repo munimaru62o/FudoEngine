@@ -47,6 +47,13 @@ static_assert(GetColumnCount(ColumnBox{ ColumnCoord{ 0, 0 }, ColumnCoord{ 1, 2 }
     return count;
 }
 
+[[maybe_unused]] int64_t CountColumnChunks(const ColumnChunkBox& box)
+{
+    int64_t count = 0;
+    ForEachColumnChunkInBox(box, [&](const ColumnChunkCoord&) { ++count; });
+    return count;
+}
+
 [[maybe_unused]] std::size_t CountColumnsInChunk(const ColumnSpace& space)
 {
     std::size_t count = 0;

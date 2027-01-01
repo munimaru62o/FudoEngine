@@ -119,13 +119,36 @@ struct ColumnSpace
 
 /**
  * @struct ColumnChunkBox
- * @brief A rectangle of chunks of columns from Min to Max, with both ends included.
+ * @brief A rectangle of chunks of columns from Min to Max, with both ends included. It has no chunks if Min is above Max on X or Y.
  */
 struct ColumnChunkBox
 {
     ColumnChunkCoord Min;
     ColumnChunkCoord Max;
 };
+
+/**
+ * Calls fn(chunk) for every chunk of the rectangle, along X first, then Y. Nothing is called for an empty rectangle.
+ * A rectangle can end at the largest chunk coordinate.
+ */
+template <class Fn>
+    requires std::invocable<Fn&, const ColumnChunkCoord&>
+void ForEachColumnChunkInBox(const ColumnChunkBox& box, Fn&& fn)
+{
+    // Without this, a rectangle empty only on X would still run the Y loop, up to 2^32 times
+    if (box.Min.X > box.Max.X || box.Min.Y > box.Max.Y)
+    {
+        return;
+    }
+    // int64_t, so the loops end at the largest coordinate too
+    for (int64_t y = box.Min.Y; y <= box.Max.Y; ++y)
+    {
+        for (int64_t x = box.Min.X; x <= box.Max.X; ++x)
+        {
+            std::invoke(fn, ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
+        }
+    }
+}
 
 /** Checks the same rules as for a GridSpace with the same values. */
 [[nodiscard]] inline ValidationResult Validate(const ColumnSpace& space)
@@ -182,6 +205,12 @@ struct ColumnChunkBox
         return MakeError(ErrorCode::OutOfRange, "the position is outside the range of column coordinates");
     }
     return ColumnCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) };
+}
+
+/** The world position at the center of a column, at a height (m). */
+[[nodiscard]] inline WorldPos CellToWorldCenter(const ColumnSpace& space, const ColumnCoord& column, double height)
+{
+    return WorldPos{ (column.X + 0.5) * space.CellSize, (column.Y + 0.5) * space.CellSize, height };
 }
 
 /** The chunk that contains a column (column -1 is in chunk -1). */
