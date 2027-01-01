@@ -202,14 +202,14 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water
             const fudo::water::LowerWaterSurfaceColumn& column = columns[y * TileColumns + x];
             const FVector2f otherHeights = FudoWaterMaterial::MakeHeights(column.OtherHeights);
             const FVector2f ownHeights = FudoWaterMaterial::MakeHeights(column.OwnHeights);
-            const int32 pixel = (firstPixel.Y + y) * width + firstPixel.X + x;
-            SurfacePixels[pixel] = FudoWaterMaterial::MakeSurfacePixel(column.Level, column.Depth, column.Velocity);
-            const bool hadPlaces = HasPlaces(HeightsPixels[pixel]);
-            HeightsPixels[pixel] = FLinearColor(otherHeights.X, otherHeights.Y, ownHeights.X, ownHeights.Y);
-            HavePlacesChanged = HavePlacesChanged || HasPlaces(HeightsPixels[pixel]) != hadPlaces;
+            const int32 pixelIndex = (firstPixel.Y + y) * width + firstPixel.X + x;
+            SurfacePixels[pixelIndex] = FudoWaterMaterial::MakeSurfacePixel(column.Level, column.Depth, column.Velocity);
+            const bool hadPlaces = HasPlaces(HeightsPixels[pixelIndex]);
+            HeightsPixels[pixelIndex] = FLinearColor(otherHeights.X, otherHeights.Y, ownHeights.X, ownHeights.Y);
+            HavePlacesChanged = HavePlacesChanged || HasPlaces(HeightsPixels[pixelIndex]) != hadPlaces;
             if (fudo::water::IsWet(column.Depth))
             {
-                const float level = SurfacePixels[pixel].R;
+                const float level = SurfacePixels[pixelIndex].R;
                 lowest = std::min(lowest, level);
                 highest = std::max(highest, level);
             }
@@ -264,9 +264,9 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
             for (int32 x = 1; x + 1 < TileColumns; ++x)
             {
                 const FIntPoint place = firstPlace + FIntPoint(x, y);
-                const int32 pixel = (firstPixel.Y + y) * width + firstPixel.X + x;
+                const int32 pixelIndex = (firstPixel.Y + y) * width + firstPixel.X + x;
                 const bool isInArea = place.X >= 0 && place.Y >= 0 && place.X < ColumnCounts.X && place.Y < ColumnCounts.Y;
-                if (!isInArea || !HasPlaces(HeightsPixels[pixel]))
+                if (!isInArea || !HasPlaces(HeightsPixels[pixelIndex]))
                 {
                     continue;
                 }
@@ -275,7 +275,7 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
                 {
                     if (*channel == NoPixel)
                     {
-                        *channel = static_cast<float>(pixel);
+                        *channel = static_cast<float>(pixelIndex);
                         break;
                     }
                 }

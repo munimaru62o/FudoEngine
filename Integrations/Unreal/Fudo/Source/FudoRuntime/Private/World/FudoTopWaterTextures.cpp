@@ -104,6 +104,7 @@ void UFudoTopWaterTextures::UpdateSurface(const fudo::water::Water& water)
         const int32 width = (last - first + 1) * chunkSize;
         TArray<FLinearColor> pixels;
         pixels.SetNumUninitialized(width * chunkSize);
+
         for (const int32 chunk : row.Slice(first, last - first + 1))
         {
             WriteSurfacePixels(water, chunk, FirstColumn + firstPixel, width, pixels, velocities);
@@ -119,16 +120,18 @@ void UFudoTopWaterTextures::WriteSurfacePixels(const fudo::water::Water& water, 
     const fudo::core::ColumnSpace space = water.GetSpace();
     const fudo::core::ChunkView<float, fudo::core::ColumnSpace> depths = water.GetDepthView(chunk);
     const fudo::core::ChunkView<float, fudo::core::ColumnSpace> groundHeights = water.GetGroundHeightView(chunk);
-    water.GetVelocities(chunk, std::span<fudo::water::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
     const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, depths.GetCoord());
-    for (int32 index = 0; index < velocities.Num(); ++index)
+
+    water.GetVelocities(chunk, std::span<fudo::water::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
+
+    for (int32 columnIndex = 0; columnIndex < velocities.Num(); ++columnIndex)
     {
-        const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, index);
-        const float depth = depths.GetAt(index);
+        const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, columnIndex);
+        const float depth = depths.GetAt(columnIndex);
         // Added in double: on high ground, a small depth added in float would be rounded away
-        const double level = static_cast<double>(groundHeights.GetAt(index)) + static_cast<double>(depth);
-        pixels[(column.Y - firstColumn.Y) * width + (column.X - firstColumn.X)] =
-            FudoWaterMaterial::MakeSurfacePixel(level, depth, velocities[index]);
+        const double level = static_cast<double>(groundHeights.GetAt(columnIndex)) + static_cast<double>(depth);
+        const int32 pixelIndex = (column.Y - firstColumn.Y) * width + (column.X - firstColumn.X);
+        pixels[pixelIndex] = FudoWaterMaterial::MakeSurfacePixel(level, depth, velocities[columnIndex]);
     }
 }
 
@@ -139,10 +142,13 @@ void UFudoTopWaterTextures::WriteOtherHeights(const fudo::water::Water& water)
         return;
     }
     const fudo::core::ColumnSpace space = water.GetSpace();
+
     TArray<FVector2f> pixels;
     pixels.Init(FudoWaterMaterial::MakeHeights(fudo::water::WaterSurfaceHeights{}), ColumnCounts.X * ColumnCounts.Y);
+
     TArray<fudo::water::WaterSurfaceHeights> heights;
     heights.SetNum(fudo::core::GetCellsPerChunk(space));
+
     // Without anything that draws the lower surfaces, the one on top of the ground goes on up to the entrances
     const int32 chunkCount = IsLowerSurfaceDrawn ? water.GetChunkCount() : 0;
     for (int32 i = 0; i < chunkCount; ++i)
@@ -152,10 +158,11 @@ void UFudoTopWaterTextures::WriteOtherHeights(const fudo::water::Water& water)
             continue;
         }
         const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, water.GetDepthView(i).GetCoord());
-        for (int32 index = 0; index < heights.Num(); ++index)
+        for (int32 columnIndex = 0; columnIndex < heights.Num(); ++columnIndex)
         {
-            const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, index);
-            pixels[(column.Y - FirstColumn.Y) * ColumnCounts.X + (column.X - FirstColumn.X)] = FudoWaterMaterial::MakeHeights(heights[index]);
+            const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, columnIndex);
+            const int32 pixelIndex = (column.Y - FirstColumn.Y) * ColumnCounts.X + (column.X - FirstColumn.X);
+            pixels[pixelIndex] = FudoWaterMaterial::MakeHeights(heights[columnIndex]);
         }
     }
     OtherHeightsRevision = water.GetGroundRevision();
