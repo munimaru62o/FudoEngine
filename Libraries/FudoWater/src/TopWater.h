@@ -39,10 +39,8 @@ class TopWater
     // The parts of a step, in order. Each visits every column of the chunks that can have flows (see WaterChunkActivity),
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
 
-    /** Also finds which chunks the step has to calculate, from the water at its start. */
+    /** Updates the flows, with the friction. Also finds which chunks the step has to calculate, from the water at its start. */
     void UpdateFlows(const FlowSettings& settings);
-    /** Only needed if settings.Friction is not 0. */
-    void ApplyFriction(const FlowSettings& settings);
     void UpdateOutflowScales(const FlowSettings& settings);
     void LimitFlows();
     void MoveWater(const FlowSettings& settings);

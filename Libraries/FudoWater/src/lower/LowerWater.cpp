@@ -110,12 +110,13 @@ void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
 {
     UpdateActiveChunks(grids);
     UpdateWeights(grids);
-    ForEachPipeWithFlow(grids, [&](Pipe& pipe) { UpdatePipeFlow(grids, pipe, settings); });
-}
-
-void LowerWater::ApplyFriction(WaterGrids& grids, const FlowSettings& settings)
-{
-    ForEachPipeWithFlow(grids, [&](Pipe& pipe) { ApplyPipeFriction(grids, pipe, settings); });
+    ForEachPipeWithFlow(grids, [&](Pipe& pipe) {
+        UpdatePipeFlow(grids, pipe, settings);
+        if (settings.Friction > 0.0f)
+        {
+            ApplyPipeFriction(grids, pipe, settings);
+        }
+    });
 }
 
 void LowerWater::UpdateOutflowScales(WaterGrids& grids, const FlowSettings& settings)

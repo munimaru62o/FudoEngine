@@ -156,15 +156,14 @@ struct FlowSettings
 [[nodiscard]] inline float GetFlowAfterFriction(float flow, float passedDepth, float friction)
 {
     const float cubedDepth = passedDepth * passedDepth * passedDepth;
-    // Also for a depth so small that its cube is rounded to 0
-    if (cubedDepth <= 0.0f)
-    {
-        return 0.0f;
-    }
+    // False also for a depth so small that its cube is rounded to 0
+    const bool isPassing = cubedDepth > 0.0f;
     // In double, since the ratio can be larger than the largest float in thin water with extreme settings
-    const double ratio = 4.0 * friction * std::abs(flow) / cubedDepth;
+    const double ratio = 4.0 * friction * std::abs(flow) / (isPassing ? cubedDepth : 1.0f);
     // The quadratic formula, rearranged so that it does not divide by 0 without friction, or lose digits when it is weak
-    return static_cast<float>(2.0 * flow / (1.0 + std::sqrt(1.0 + ratio)));
+    const float after = static_cast<float>(2.0 * flow / (1.0 + std::sqrt(1.0 + ratio)));
+    // Not returned early: TopWater calculates several columns at once, which needs the same calculation for all of them
+    return isPassing ? after : 0.0f;
 }
 
 /** A flow from A to B, limited to what the column it comes from can give. See GetOutflowScale. */
@@ -224,7 +223,10 @@ inline void AddFlowToNext(ColumnFlows& flows, int32_t axis, float flow)
 [[nodiscard]] inline float GetOutflowScale(float depth, float outflow, const FlowSettings& settings)
 {
     const float outflowDepth = outflow * settings.DepthPerFlow;
-    return outflowDepth <= depth ? 1.0f : depth / outflowDepth;
+    const bool isEnough = outflowDepth <= depth;
+    // Divided in both cases, for the same reason as in GetFlowAfterFriction
+    const float scale = depth / (isEnough ? 1.0f : outflowDepth);
+    return isEnough ? 1.0f : scale;
 }
 
 /**

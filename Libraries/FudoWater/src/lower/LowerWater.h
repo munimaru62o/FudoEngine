@@ -44,7 +44,6 @@ class LowerWater
     // The parts of a step, each after the one of the top layer
 
     void UpdateFlows(WaterGrids& grids, const FlowSettings& settings);
-    void ApplyFriction(WaterGrids& grids, const FlowSettings& settings);
     void UpdateOutflowScales(WaterGrids& grids, const FlowSettings& settings);
     void LimitFlows(const WaterGrids& grids);
     void MoveWater(WaterGrids& grids, const FlowSettings& settings);
