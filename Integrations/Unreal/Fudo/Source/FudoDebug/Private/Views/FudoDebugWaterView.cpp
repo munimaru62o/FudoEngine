@@ -95,11 +95,7 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
 
     std::array<TArray<FTransform>, DepthBands.size()> boxesByBand;
     const auto addBox = [&](const fudo::core::ColumnCoord& column, float floor, float height, int32 band) {
-        const fudo::core::WorldPos center{
-            (column.X + 0.5) * space.CellSize,
-            (column.Y + 0.5) * space.CellSize,
-            floor + height / 2.0,
-        };
+        const fudo::core::WorldPos center = fudo::core::CellToWorldCenter(space, column, floor + height / 2.0);
         const FVector scale(horizontalScale, horizontalScale, FudoConversion::FromFudoLength(height) / cubeSize);
         boxesByBand[static_cast<size_t>(band)].Emplace(FQuat::Identity, FudoConversion::FromFudo(center), scale);
     };
@@ -127,11 +123,8 @@ void AFudoDebugWaterView::Update(const UFudoWorldSubsystem& subsystem)
             const int32 band = FindDepthBand(layer.Depth);
             const float height = fudo::water::GetFilledHeight(layer);
             addBox(column, layer.Floor, height, band);
-            const fudo::core::WorldPos surface{
-                (column.X + 0.5) * space.CellSize,
-                (column.Y + 0.5) * space.CellSize,
-                static_cast<double>(layer.Floor) + static_cast<double>(height),
-            };
+            const double level = static_cast<double>(layer.Floor) + static_cast<double>(height);
+            const fudo::core::WorldPos surface = fudo::core::CellToWorldCenter(space, column, level);
             AddOutline(outlines, FudoConversion::FromFudo(surface), columnSize * OutlineShare / 2.0, DepthBands[static_cast<size_t>(band)].Color);
         });
     }

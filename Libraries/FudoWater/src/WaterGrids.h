@@ -99,20 +99,22 @@ inline void AddGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t 
 }
 
 /**
- * The flows on the sides of one column, whose chunk must exist.
- * It looks up the chunks each time, so use the readers to visit the columns of a chunk.
+ * The flows on the sides of one column of the i-th chunk.
+ * It looks up the chunks before it each time, so use the readers to visit the columns of a chunk.
  */
-[[nodiscard]] inline ColumnFlows GetColumnFlows(const WaterGrids& grids, const core::ColumnCoord& column)
+[[nodiscard]] inline ColumnFlows GetColumnFlows(const WaterGrids& grids, int32_t chunk, int32_t column)
 {
-    const auto tryGetBefore = [&column](const FloatGrid& flows, int32_t axis) {
-        const std::optional<core::ColumnCoord> before = core::TryStep(column, core::FaceStep{ axis, -1 });
+    const core::ColumnSpace& space = grids.Depths.GetSpace();
+    const core::ColumnCoord coord = core::ChunkToCell(space, grids.Depths.GetChunkCoord(chunk)) + core::IndexToLocal(space, column);
+    const auto tryGetBefore = [&coord](const FloatGrid& flows, int32_t axis) {
+        const std::optional<core::ColumnCoord> before = core::TryStep(coord, core::FaceStep{ axis, -1 });
         return before.has_value() ? flows.TryGet(*before) : nullptr;
     };
     return ColumnFlows{
         GetFlowOrZero(tryGetBefore(grids.FlowsX, core::AxisX)),
         GetFlowOrZero(tryGetBefore(grids.FlowsY, core::AxisY)),
-        grids.FlowsX.Get(column),
-        grids.FlowsY.Get(column),
+        GetGridFlow(grids, core::AxisX, chunk, column),
+        GetGridFlow(grids, core::AxisY, chunk, column),
     };
 }
 } // namespace fudo::water

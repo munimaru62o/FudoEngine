@@ -80,6 +80,13 @@ class LowerWater
      */
     void UpdateWeights(const WaterGrids& grids);
 
+    /**
+     * Calls fn(pipe) for each pipe here that can have a flow, to change its Flow.
+     * That of a pipe between two top layers is written to the grids after it.
+     */
+    template <class Fn>
+    void ForEachPipeWithFlow(WaterGrids& grids, Fn&& fn);
+
     // The parts of a step for one pipe, with the part of the width that it has
 
     void UpdatePipeFlow(const WaterGrids& grids, Pipe& pipe, const FlowSettings& settings) const;

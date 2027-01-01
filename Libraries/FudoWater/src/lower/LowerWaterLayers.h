@@ -165,7 +165,7 @@ struct ChunkLayers
 }
 
 /** The floor and the ceiling of a layer: the one with this index in chunk.Layers, or TopLayer. */
-[[nodiscard]] inline HeightRange GetSpace(const ChunkLayers& chunk, std::span<const float> groundHeights, int32_t column, int32_t layer)
+[[nodiscard]] inline HeightRange GetLayerSpace(const ChunkLayers& chunk, std::span<const float> groundHeights, int32_t column, int32_t layer)
 {
     if (layer == TopLayer)
     {
@@ -173,6 +173,31 @@ struct ChunkLayers
     }
     const LowerWaterLayer& lower = chunk.Layers[static_cast<std::size_t>(layer)];
     return HeightRange{ lower.Floor, lower.Ceiling };
+}
+
+/** The depth of a layer: the one with this index in chunk.Layers, or TopLayer. */
+[[nodiscard]] inline float GetLayerDepth(const ChunkLayers& chunk, std::span<const float> topDepths, int32_t column, int32_t layer)
+{
+    if (layer == TopLayer)
+    {
+        return topDepths[static_cast<std::size_t>(column)];
+    }
+    return chunk.Depths[static_cast<std::size_t>(layer)];
+}
+
+inline void SetLayerDepth(ChunkLayers& chunk, std::span<float> topDepths, int32_t column, int32_t layer, float depth)
+{
+    if (layer == TopLayer)
+    {
+        topDepths[static_cast<std::size_t>(column)] = depth;
+        return;
+    }
+    chunk.Depths[static_cast<std::size_t>(layer)] = depth;
+}
+
+inline void AddLayerDepth(ChunkLayers& chunk, std::span<float> topDepths, int32_t column, int32_t layer, float depth)
+{
+    SetLayerDepth(chunk, topDepths, column, layer, GetLayerDepth(chunk, topDepths, column, layer) + depth);
 }
 
 /** Calls fn(layer) for the layers of a column from the lowest to the highest, with TopLayer as the last one. */
@@ -227,26 +252,20 @@ class LowerWaterLayers
 
     [[nodiscard]] HeightRange GetSpace(const WaterGrids& grids, const LayerId& id) const
     {
-        return water::GetSpace(GetChunk(id.Chunk), grids.GroundHeights.GetChunkData(id.Chunk), id.Column, id.Layer);
+        return GetLayerSpace(GetChunk(id.Chunk), grids.GroundHeights.GetChunkData(id.Chunk), id.Column, id.Layer);
     }
     [[nodiscard]] float GetDepth(const WaterGrids& grids, const LayerId& id) const
     {
-        if (id.Layer != TopLayer)
-        {
-            return GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)];
-        }
-        return grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)];
+        return GetLayerDepth(GetChunk(id.Chunk), grids.Depths.GetChunkData(id.Chunk), id.Column, id.Layer);
     }
     void SetDepth(WaterGrids& grids, const LayerId& id, float depth)
     {
-        if (id.Layer != TopLayer)
-        {
-            GetChunk(id.Chunk).Depths[static_cast<std::size_t>(id.Layer)] = depth;
-            return;
-        }
-        grids.Depths.GetChunkData(id.Chunk)[static_cast<std::size_t>(id.Column)] = depth;
+        SetLayerDepth(GetChunk(id.Chunk), grids.Depths.GetChunkData(id.Chunk), id.Column, id.Layer, depth);
     }
-    void AddDepth(WaterGrids& grids, const LayerId& id, float depth) { SetDepth(grids, id, GetDepth(grids, id) + depth); }
+    void AddDepth(WaterGrids& grids, const LayerId& id, float depth)
+    {
+        AddLayerDepth(GetChunk(id.Chunk), grids.Depths.GetChunkData(id.Chunk), id.Column, id.Layer, depth);
+    }
     [[nodiscard]] float GetOutflowScale(const WaterGrids& grids, const LayerId& id) const
     {
         if (id.Layer != TopLayer)

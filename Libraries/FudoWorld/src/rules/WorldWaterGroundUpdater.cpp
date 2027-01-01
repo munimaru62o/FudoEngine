@@ -65,27 +65,18 @@ void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const cor
 void WaterGroundUpdater::NoteWaterChunksOver(const core::ChunkCoord& terrainChunk)
 {
     const core::ColumnChunkBox waterChunks = core::GetColumnChunksOver(TerrainSpace, terrainChunk, WaterSpace);
-    // int64_t, since the last chunk can be the largest int32_t
-    const int64_t lastX = std::min(waterChunks.Max.X, Area.MaxChunk.X);
-    const int64_t lastY = std::min(waterChunks.Max.Y, Area.MaxChunk.Y);
-    for (int64_t y = std::max(waterChunks.Min.Y, Area.MinChunk.Y); y <= lastY; ++y)
-    {
-        for (int64_t x = std::max(waterChunks.Min.X, Area.MinChunk.X); x <= lastX; ++x)
-        {
-            NoteWaterChunk(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-        }
-    }
+    // Empty if the terrain chunk is outside of the area
+    const core::ColumnChunkBox chunksInArea{
+        core::ColumnChunkCoord{ std::max(waterChunks.Min.X, Area.MinChunk.X), std::max(waterChunks.Min.Y, Area.MinChunk.Y) },
+        core::ColumnChunkCoord{ std::min(waterChunks.Max.X, Area.MaxChunk.X), std::min(waterChunks.Max.Y, Area.MaxChunk.Y) },
+    };
+    core::ForEachColumnChunkInBox(chunksInArea, [this](const core::ColumnChunkCoord& chunk) { NoteWaterChunk(chunk); });
 }
 
 void WaterGroundUpdater::NoteAllWaterChunks()
 {
-    for (int64_t y = Area.MinChunk.Y; y <= Area.MaxChunk.Y; ++y)
-    {
-        for (int64_t x = Area.MinChunk.X; x <= Area.MaxChunk.X; ++x)
-        {
-            NoteWaterChunk(core::ColumnChunkCoord{ static_cast<int32_t>(x), static_cast<int32_t>(y) });
-        }
-    }
+    const core::ColumnChunkBox area{ Area.MinChunk, Area.MaxChunk };
+    core::ForEachColumnChunkInBox(area, [this](const core::ColumnChunkCoord& chunk) { NoteWaterChunk(chunk); });
 }
 
 void WaterGroundUpdater::NoteWaterChunk(const core::ColumnChunkCoord& chunk)

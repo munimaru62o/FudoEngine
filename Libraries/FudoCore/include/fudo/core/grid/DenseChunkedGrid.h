@@ -172,6 +172,26 @@ class DenseChunkedGrid
     }
 
     /**
+     * Calls fn(index) for a chunk and the chunks that share a face with it: the chunk itself, then those of FindNeighbors, Befores first.
+     * Chunks that do not exist, which the chunk itself may be one of, are left out.
+     */
+    template <class Fn>
+        requires std::invocable<Fn&, int32_t>
+    void ForEachChunkAndNeighbor(const ChunkCoordType& chunk, Fn&& fn) const
+    {
+        const auto callIfExists = [&fn](const std::optional<int32_t>& index) {
+            if (index.has_value())
+            {
+                std::invoke(fn, *index);
+            }
+        };
+        const auto [befores, nexts] = FindNeighbors(chunk);
+        callIfExists(FindChunkIndex(chunk));
+        std::ranges::for_each(befores, callIfExists);
+        std::ranges::for_each(nexts, callIfExists);
+    }
+
+    /**
      * Whether every cell of the box is in a chunk of the grid. True for an empty box.
      * Stops at the first chunk that is missing, so a huge box takes no longer than the chunks there are.
      */

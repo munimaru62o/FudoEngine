@@ -279,6 +279,30 @@ TEST_CASE("FindNeighbors gives the chunks that share a face", "[core][dense-chun
     CHECK(neighbors.Nexts == std::array<std::optional<int32_t>, ChunkCoord::AxisCount>{ std::nullopt, 0, 2 });
 }
 
+TEST_CASE("ForEachChunkAndNeighbor gives the chunk, then those that share a face", "[core][dense-chunked-grid]")
+{
+    DenseChunkedGrid<float, ColumnSpace> grid(ColumnSpace{ 1.0, 3 });
+    // { 1, 1 } shares only a corner with { 0, 0 }, and there is no chunk before it along X
+    const std::vector<ColumnChunkCoord> created{ { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, -1 }, { 0, 0 } };
+    for (const ColumnChunkCoord& chunk : created)
+    {
+        (void)grid.CreateChunk(chunk, 0.0f);
+    }
+    std::vector<int32_t> found;
+    const auto add = [&found](int32_t index) { found.push_back(index); };
+
+    SECTION("Around a chunk that exists")
+    {
+        grid.ForEachChunkAndNeighbor(ColumnChunkCoord{ 0, 0 }, add);
+        CHECK(found == std::vector<int32_t>{ 4, 3, 2, 0 });
+    }
+    SECTION("Around a chunk that does not exist")
+    {
+        grid.ForEachChunkAndNeighbor(ColumnChunkCoord{ -1, 0 }, add);
+        CHECK(found == std::vector<int32_t>{ 4 });
+    }
+}
+
 TEST_CASE("There are no neighbors past the end of the chunk coordinates", "[core][dense-chunked-grid]")
 {
     constexpr int32_t Lowest = std::numeric_limits<int32_t>::min();

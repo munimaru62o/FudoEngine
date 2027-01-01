@@ -38,12 +38,8 @@ void AFudoDebugWaterFlowView::Update(const UFudoWorldSubsystem& subsystem)
 
     // Added in double: on high ground, a small depth added in float would be rounded away
     const auto getLocation = [&](const fudo::core::ColumnCoord& column, float floor, float height) {
-        const fudo::core::WorldPos level{
-            (column.X + 0.5) * space.CellSize,
-            (column.Y + 0.5) * space.CellSize,
-            static_cast<double>(floor) + static_cast<double>(height),
-        };
-        return FudoConversion::FromFudo(level) + FVector(0.0, 0.0, HeightAboveLevel);
+        const double level = static_cast<double>(floor) + static_cast<double>(height);
+        return FudoConversion::FromFudo(fudo::core::CellToWorldCenter(space, column, level)) + FVector(0.0, 0.0, HeightAboveLevel);
     };
 
     std::vector<fudo::water::WaterVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));

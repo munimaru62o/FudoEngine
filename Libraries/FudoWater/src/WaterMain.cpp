@@ -45,6 +45,17 @@ double GetStepDepth(const SetWaterSourceCommand& command, const core::ColumnBox&
 {
     return command.VolumePerSecond * desc.StepSeconds / (static_cast<double>(core::GetColumnCount(columns)) * core::GetCellArea(desc.Space));
 }
+
+/**
+ * All flows of a column of the top layer. Where it is joined to lower layers, the water also flows through those pipes.
+ *
+ * @param gridFlows  Those between the top layers, from the grids.
+ * @param lowerFlows LowerWater::GetTopToLowerFlows of the chunk.
+ */
+ColumnFlows AddLowerFlows(const ColumnFlows& gridFlows, std::span<const ColumnFlows> lowerFlows, std::size_t column)
+{
+    return lowerFlows.empty() ? gridFlows : AddFlows(gridFlows, lowerFlows[column]);
+}
 } // namespace
 
 core::Result<Water> Water::Create(const WaterDesc& desc, double gravity)
@@ -128,20 +139,9 @@ void Water::MarkGroundChanged(int32_t index)
     LowerSurfaces->RemoveShapesAround(index);
 
     ++Revision;
-    ChunkRevisions[static_cast<std::size_t>(index)] = Revision;
-
-    const auto& depths = GetTopGrids().Depths;
-    const auto [befores, nexts] = depths.FindNeighbors(depths.GetChunkCoord(index));
-    for (const auto& neighbors : { befores, nexts })
-    {
-        for (const std::optional<int32_t>& neighbor : neighbors)
-        {
-            if (neighbor.has_value())
-            {
-                ChunkRevisions[static_cast<std::size_t>(*neighbor)] = Revision;
-            }
-        }
-    }
+    const FloatGrid& depths = GetTopGrids().Depths;
+    depths.ForEachChunkAndNeighbor(
+        depths.GetChunkCoord(index), [this](int32_t chunk) { ChunkRevisions[static_cast<std::size_t>(chunk)] = Revision; });
 }
 
 core::ValidationResult Water::Enqueue(const WaterCommand& command)
@@ -355,12 +355,13 @@ WaterLayer Water::GetLayer(const LayerId& id) const
     }
     const WaterGrids& top = GetTopGrids();
     const std::size_t index = static_cast<std::size_t>(id.Column);
-    const core::ColumnCoord firstColumn = core::ChunkToCell(Desc.Space, top.Depths.GetChunkCoord(id.Chunk));
+    const float depth = top.Depths.GetChunkData(id.Chunk)[index];
+    const ColumnFlows flows = AddLowerFlows(GetColumnFlows(top, id.Chunk, id.Column), GetLower().GetTopToLowerFlows(id.Chunk), index);
     return WaterLayer{
         top.GroundHeights.GetChunkData(id.Chunk)[index],
         std::numeric_limits<float>::infinity(),
-        top.Depths.GetChunkData(id.Chunk)[index],
-        GetColumnVelocity(firstColumn + core::IndexToLocal(Desc.Space, id.Column)),
+        depth,
+        GetVelocity(flows, depth, static_cast<float>(Desc.Space.CellSize)),
     };
 }
 
@@ -475,24 +476,11 @@ void Water::GetVelocities(int32_t index, std::span<WaterVelocity> velocities) co
     const ChunkReader flowsY(top.FlowsY, chunk);
     const std::span<const float> depths = top.Depths.GetChunkData(index);
     const float cellSize = static_cast<float>(Desc.Space.CellSize);
-    // Where the top layer is joined to lower ones, the water also flows through those pipes
     const std::span<const ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(index);
     core::ForEachColumnInChunk(Desc.Space, [&](std::size_t column, const core::ColumnCoord& local) {
-        const ColumnFlows topFlows = GetColumnFlows(flowsX, flowsY, local);
-        const ColumnFlows flows = lowerFlows.empty() ? topFlows : AddFlows(topFlows, lowerFlows[column]);
+        const ColumnFlows flows = AddLowerFlows(GetColumnFlows(flowsX, flowsY, local), lowerFlows, column);
         velocities[column] = GetVelocity(flows, depths[column], cellSize);
     });
-}
-
-WaterVelocity Water::GetColumnVelocity(const core::ColumnCoord& column) const
-{
-    const WaterGrids& top = GetTopGrids();
-    const ColumnFlows topFlows = GetColumnFlows(top, column);
-    const core::CellPlace place = top.Depths.GetCellPlace(column);
-    const std::size_t index = static_cast<std::size_t>(place.Cell);
-    const std::span<const ColumnFlows> lowerFlows = GetLower().GetTopToLowerFlows(place.Chunk);
-    const ColumnFlows flows = lowerFlows.empty() ? topFlows : AddFlows(topFlows, lowerFlows[index]);
-    return GetVelocity(flows, top.Depths.GetChunkData(place.Chunk)[index], static_cast<float>(Desc.Space.CellSize));
 }
 
 void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const

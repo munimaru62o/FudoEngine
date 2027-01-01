@@ -323,9 +323,6 @@ class Water
      */
     void MarkGroundChanged(int32_t index);
 
-    /** The velocity of the water in a column, as GetVelocities gives it. The column's chunk must exist. */
-    [[nodiscard]] WaterVelocity GetColumnVelocity(const core::ColumnCoord& column) const;
-
     /** The layer that a position belongs to, as FindLayer describes, or std::nullopt outside the chunks. */
     [[nodiscard]] std::optional<LayerId> FindLayerId(const core::WorldPos& pos) const;
 
