@@ -1,13 +1,40 @@
 name: ci
 
+# A change of the documentation alone (docs/ and *.md) is not built or tested.
+# A pull request still starts the workflow then, because it can be merged only after ci-result reports.
+# So paths-ignore is only for the pushes, and the changes job does the same for the pull requests.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
   pull_request:
   workflow_dispatch:
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs-only: ${{ steps.files.outputs.docs-only }}
+    steps:
+      # A pull request is checked out merged into its base, so the first parent of the commit is the base
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 2
+      # --no-renames: a file moved into docs/ also counts as removed from where it was.
+      # If this does not say true, everything runs
+      - id: files
+        if: github.event_name == 'pull_request'
+        run: |
+          others=$(git diff --name-only --no-renames HEAD^1 HEAD -- . ':(exclude)docs/' ':(exclude)*.md')
+          echo "Changes outside the documentation:"
+          echo "${others:-none}"
+          if [ -z "$others" ]; then
+            echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +56,8 @@ jobs:
       - run: ctest --preset ${{ matrix.preset }} --parallel 4
 
   format:
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -42,3 +71,15 @@ jobs:
       - run: clang-format --version
       # Only the files in the repository, the same set that is formatted locally
       - run: git ls-files -z '*.h' '*.cpp' | xargs -0 clang-format --dry-run --Werror --style=file
+
+  # The only check that main requires. Jobs that were left out on purpose count as passed.
+  # It always runs, because a required check that is skipped counts as passed too, even after a failure
+  ci-result:
+    if: always()
+    needs: [changes, test, format]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "A job failed or was cancelled"
+          exit 1

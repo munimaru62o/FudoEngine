@@ -117,7 +117,7 @@ How closely the author has reviewed each part so far:
 |---|---|
 | The core (`Libraries/`) and the plugin, except its debug views | Reviewed |
 | The debug views of the plugin (`FudoDebug`) | Roughly reviewed |
-| The tests (`tests/`) | Roughly reviewed. They run in CI on every change (MSVC and Clang, with sanitizers) |
+| The tests (`tests/`) | Roughly reviewed. They run in CI on every change of the code (MSVC and Clang, with sanitizers) |
 | The build, CI and scripts | Roughly reviewed |
 | The documentation | Reviewed. The Japanese pages are translated with the AI, then reviewed and edited by the author |
 
