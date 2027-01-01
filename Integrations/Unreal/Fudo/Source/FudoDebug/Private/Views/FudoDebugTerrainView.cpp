@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "fudo/core/grid/ChangeTracker.h"
+#include "fudo/core/grid/UniqueChunkList.h"
 #include "fudo/core/space/FaceStep.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Terrain.h"
@@ -70,29 +71,20 @@ void AFudoDebugTerrainView::Update(const UFudoWorldSubsystem& subsystem)
     }
     const fudo::terrain::Terrain& terrain = *world->GetTerrain();
 
-    // The changed chunks and the chunks next to them, each once
-    TArray<fudo::core::ChunkCoord> chunksToRebuild;
-    TSet<FIntVector> chunkSet;
-    const auto addChunk = [&chunksToRebuild, &chunkSet](const fudo::core::ChunkCoord& chunk) {
-        bool isAlreadyAdded = false;
-        chunkSet.Add(FudoConversion::FromFudoChunk(chunk), &isAlreadyAdded);
-        if (!isAlreadyAdded)
-        {
-            chunksToRebuild.Add(chunk);
-        }
-    };
+    // The changed chunks and the chunks next to them
+    fudo::core::UniqueChunkList<> chunksToRebuild;
     const fudo::core::ChangeReadResult result =
-        terrain.ForEachChangedChunk(LastSeenRevision, [this, &addChunk](const fudo::terrain::TerrainChunkChange& change) {
+        terrain.ForEachChangedChunk(LastSeenRevision, [this, &chunksToRebuild](const fudo::terrain::TerrainChunkChange& change) {
         if (change.Kind == fudo::core::ChunkChangeKind::Removed)
         {
             RemoveChunk(change.Coord);
         }
-        addChunk(change.Coord);
+        chunksToRebuild.Add(change.Coord);
         for (const fudo::core::FaceStep& step : fudo::core::FaceSteps)
         {
             if (const std::optional<fudo::core::ChunkCoord> neighbor = fudo::core::TryStep(change.Coord, step); neighbor.has_value())
             {
-                addChunk(*neighbor);
+                chunksToRebuild.Add(*neighbor);
             }
         }
     });
@@ -102,7 +94,7 @@ void AFudoDebugTerrainView::Update(const UFudoWorldSubsystem& subsystem)
     }
     else
     {
-        for (const fudo::core::ChunkCoord& chunk : chunksToRebuild)
+        for (const fudo::core::ChunkCoord& chunk : chunksToRebuild.GetChunks())
         {
             // Nothing for a chunk that does not exist (e.g. a neighbor where nothing was placed)
             if (const std::optional<fudo::core::ChunkView<fudo::terrain::TerrainCell>> view = terrain.FindChunkView(chunk); view.has_value())

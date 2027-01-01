@@ -124,12 +124,11 @@ void Terrain::ApplyCommands()
 {
     Commands.ConsumeAll([this](const EditCommand& command) { std::visit([this](const auto& edit) { Apply(edit); }, command); });
 
-    for (const core::ChunkCoord& chunk : ChangedChunks)
+    for (const core::ChunkCoord& chunk : ChangedChunks.GetChunks())
     {
         Changes.MarkChanged(chunk);
     }
-    ChangedChunks.clear();
-    ChangedChunkSet.clear();
+    ChangedChunks.Clear();
 }
 
 std::optional<TerrainGround> Terrain::FindGround(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const
@@ -374,15 +373,7 @@ void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& loca
     }
     if (hasChanged)
     {
-        NoteChanged(chunk);
-    }
-}
-
-void Terrain::NoteChanged(const core::ChunkCoord& chunk)
-{
-    if (ChangedChunkSet.insert(chunk).second)
-    {
-        ChangedChunks.push_back(chunk);
+        ChangedChunks.Add(chunk);
     }
 }
 } // namespace fudo::terrain

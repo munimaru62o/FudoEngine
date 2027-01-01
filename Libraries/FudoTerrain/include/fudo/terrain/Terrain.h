@@ -10,7 +10,6 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -21,6 +20,7 @@
 #include "fudo/core/grid/ChangeTracker.h"
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/grid/UniqueChunkList.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
@@ -155,7 +155,7 @@ class Terrain
 
   public:
     // Move-only like the grids, with noexcept moves so a terrain can be stored in a Result.
-    // (Some standard libraries do not mark the moves of unordered_map and unordered_set noexcept, because they may allocate.
+    // (Some standard libraries do not mark the move of unordered_map noexcept, because it may allocate.
     // The core is built without exceptions, so an allocation failure stops the program either way.)
     Terrain(const Terrain&) = delete;
     Terrain(Terrain&&) noexcept = default;
@@ -347,9 +347,6 @@ class Terrain
     /** Sets the cells of a chunk from local.Min to local.Max (in the chunk's own coordinates) to a valid cell. */
     void FillChunk(const core::ChunkCoord& chunk, const core::CellBox& local, const TerrainCell& value);
 
-    /** Remembers a chunk changed by the edits being applied, once per chunk, in the order of their first change. */
-    void NoteChanged(const core::ChunkCoord& chunk);
-
   private:
     /** Every cell is valid (IsValid): only the edits and Deserialize write them, and both keep them valid. */
     core::DenseChunkedGrid<TerrainCell> Cells;
@@ -363,16 +360,12 @@ class Terrain
     core::ChangeTracker Changes;
     core::CommandQueue<EditCommand> Commands;
 
-    // The chunks changed by the current ApplyCommands, recorded to Changes at its end.
-    // A chunk is recorded once per ApplyCommands even if many of its cells change,
-    // so filling a large area does not flood the change log.
-    // The vector keeps the order of the first change, so the record does not depend on hash values.
-    // Kept as members, so their capacity is reused from step to step.
-
-    /** The changed chunks, in the order of their first change. */
-    std::vector<core::ChunkCoord> ChangedChunks;
-
-    /** The same chunks, to tell quickly whether a chunk is already in ChangedChunks. */
-    std::unordered_set<core::ChunkCoord, core::ChunkCoordHash> ChangedChunkSet;
+    /**
+     * The chunks changed by the current ApplyCommands, recorded to Changes at its end.
+     * A chunk is recorded once per ApplyCommands even if many of its cells change,
+     * so filling a large area does not flood the change log.
+     * Kept as a member, so its memory is reused from step to step.
+     */
+    core::UniqueChunkList<> ChangedChunks;
 };
 } // namespace fudo::terrain
