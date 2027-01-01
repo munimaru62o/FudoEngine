@@ -326,27 +326,10 @@ std::span<TerrainCell> Terrain::CreateChunk(const core::ChunkCoord& chunk)
 
 void Terrain::Apply(const SetMaterialCommand& command)
 {
-    const TerrainCell value = MakeTerrainCell(command.Material, command.Fill);
     const core::GridSpace& space = Cells.GetSpace();
-    const core::ChunkCoord chunk = core::CellToChunk(space, command.Cell);
-    std::span<TerrainCell> cells = Cells.FindChunkData(chunk);
-    if (cells.empty())
-    {
-        // A missing chunk is all empty, so emptying a cell changes nothing
-        if (value == TerrainCell{})
-        {
-            return;
-        }
-        cells = CreateChunk(chunk);
-    }
-
-    TerrainCell& target = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellToLocal(space, command.Cell)))];
-    if (target == value)
-    {
-        return;
-    }
-    target = value;
-    NoteChanged(chunk);
+    const core::CellCoord local = core::CellToLocal(space, command.Cell);
+    const core::CellBox oneCell{ local, local };
+    FillChunk(core::CellToChunk(space, command.Cell), oneCell, MakeTerrainCell(command.Material, command.Fill));
 }
 
 void Terrain::Apply(const FillBoxCommand& command)
