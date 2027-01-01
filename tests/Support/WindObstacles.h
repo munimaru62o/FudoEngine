@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "Support/CellBoxes.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/wind/Wind.h"
@@ -21,16 +20,16 @@ namespace fudo::tests
  * Makes a box of cells of the wind as solid as share, for the tests of the wind alone.
  * Each face is as open as the fuller of the two cells on its sides leaves it, like a solid thing thicker than a cell,
  * so the faces of the cells next to the box toward it are set too.
- * The cells must be in chunks of the wind (the cells next to the box may be in none).
+ * The box must be in the wind (the cells next to it may be outside).
  */
 inline void SetSolidBox(wind::Wind& wind, const core::CellBox& box, float share)
 {
-    // The solid share of a cell after the change, or nullptr if it is in no chunk
+    // The solid share of a cell after the change, or nullptr if it is outside the wind
     const auto findSolidShare = [&](const core::CellCoord& cell) -> const float* {
         const float* current = wind.TryGetSolidShare(cell);
-        return current != nullptr && IsInBox(box, cell) ? &share : current;
+        return current != nullptr && core::IsInBox(box, cell) ? &share : current;
     };
-    // The box and the cells before it along each axis, the ones in chunks
+    // The box and the cells before it along each axis, the ones in the wind
     core::CellBox changed = box;
     for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
     {

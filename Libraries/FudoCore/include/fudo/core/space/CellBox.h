@@ -40,6 +40,12 @@ inline constexpr CellBox EmptyCellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ -1, -1, 
     return box.Min.X > box.Max.X || box.Min.Y > box.Max.Y || box.Min.Z > box.Max.Z;
 }
 
+[[nodiscard]] constexpr bool IsInBox(const CellBox& box, const CellCoord& cell)
+{
+    const auto isInRange = [&](int32_t axis) { return cell[axis] >= box.Min[axis] && cell[axis] <= box.Max[axis]; };
+    return isInRange(AxisX) && isInRange(AxisY) && isInRange(AxisZ);
+}
+
 /**
  * Whether the box has more cells than limit (e.g. to reject a box that would take too long to fill).
  * Exact for any box, including one over the whole int32_t range, whose cell count does not fit in int64_t.

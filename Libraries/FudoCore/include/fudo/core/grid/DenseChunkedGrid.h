@@ -62,7 +62,7 @@ struct CellPlace
  * @brief A grid that stores one value of type T per cell, chunk by chunk.
  *
  * "Dense" means dense inside a chunk: a chunk keeps the values of all its cells in one array
- * (in the order of LocalToIndex), so a field that varies from cell to cell (water amount, wind, heat, ...)
+ * (in the order of LocalToIndex), so a field that varies from cell to cell (e.g. the depth of the water)
  * can be read and written directly.
  * Only the chunks that were created exist, so memory is used only where the grid has data.
  *
@@ -73,6 +73,8 @@ struct CellPlace
  * The order depends only on the sequence of CreateChunk / RemoveChunk calls
  * (not on hash values or memory addresses), so the same calls always give the same order.
  * A new chunk is added at the end. RemoveChunk moves the last chunk into the removed chunk's place.
+ *
+ * For a field whose cells are all calculated over a fixed area (e.g. the wind), see CellBoxLayout.
  *
  * Usage:
  * @code
