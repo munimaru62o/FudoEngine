@@ -106,9 +106,8 @@ For a position that comes from the game, for example from Blueprint, `TryWorldTo
 |---|---|---|
 | Terrain | One: the material of a cell and how much of it is filled | Created when something is placed there. A missing chunk is empty space |
 | Water | One for each value: the ground height, the depth, the flow along X, ... | All created with the world, over the area of the water |
-| Wind | One for each value: the velocity along each axis, the pressure, ... | All created with the world, over the area of the wind |
 
-The water and the wind have several grids with the same chunks, created in the same order.
+The water has several grids with the same chunks, created in the same order.
 So the first chunk of the depths is at the same place as the first chunk of the flows, and a loop over all chunks does not have to look them up.
 
 **The order of the chunks** depends only on the order in which they were created and removed. A hash table finds a chunk by its coordinate,
@@ -117,6 +116,19 @@ This is part of what makes the results [deterministic](../HowItWorks.md#determin
 
 **Reading** from outside goes through views (`ChunkView`): the coordinate of a chunk and its values, read-only.
 A view does not copy the values, so it is meant to be used right away and not to be kept.
+
+### One box
+
+The wind keeps its values in another way: each value is one array over the whole area, with no chunks.
+`CellBoxLayout` tells where a cell of the area is in the arrays: along X first, then Y, then Z, like inside a chunk.
+
+| | Chunks (`DenseChunkedGrid`) | One box (`CellBoxLayout`) |
+|---|---|---|
+| Good for | Values only in some places, or that can rest in some of them | Values that are all calculated, each from its neighbors, over an area of a fixed size |
+| Used by | The terrain, the water | The wind |
+| The next cell | May be in another chunk, which has to be found | Always at the same distance in the array |
+
+Every cell of the wind reads its neighbors many times in each step, so the box makes a step several times faster than chunks.
 
 ## Reading neighbors
 
@@ -131,7 +143,7 @@ Inside a chunk, the neighbor along an axis is a fixed distance away in the array
 
 At the side of a chunk, the neighbor is in the next chunk, which first has to be found.
 `ChunkNeighborReader` looks up the chunks next to a chunk once, before the loop over its cells, and then reads across the side like inside the chunk.
-Where there is no next chunk, it says so, and the field decides what is there: for the wind, for example, the ambient wind.
+Where there is no next chunk, it says so, and the field decides what is there: for the water, for example, a closed wall.
 
 ## Grids of columns
 

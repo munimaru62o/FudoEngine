@@ -157,7 +157,7 @@
   </g>
   <rect x="112" y="150" width="512" height="36" fill="#d5f5e3"/>
   <text x="8" y="165" font-weight="bold">Wind</text>
-  <text x="8" y="182" font-size="12" fill="#555">4 m × 8</text>
+  <text x="8" y="182" font-size="12" fill="#555">4 m, no chunks</text>
   <g stroke="#999" stroke-width="0.7">
     <line x1="112" y1="150" x2="112" y2="186"/>
     <line x1="176" y1="150" x2="176" y2="186"/>
@@ -168,10 +168,6 @@
     <line x1="496" y1="150" x2="496" y2="186"/>
     <line x1="560" y1="150" x2="560" y2="186"/>
     <line x1="624" y1="150" x2="624" y2="186"/>
-  </g>
-  <g stroke="#333" stroke-width="3">
-    <line x1="112" y1="145" x2="112" y2="191"/>
-    <line x1="624" y1="145" x2="624" y2="191"/>
   </g>
   <text x="112" y="212" text-anchor="middle" fill="#555">0 m</text>
   <text x="240" y="212" text-anchor="middle" fill="#555">8 m</text>

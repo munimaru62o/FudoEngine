@@ -16,6 +16,7 @@ The details of each function are in the comments of the headers. This page gives
 - [Obstacles from the terrain](#obstacles-from-the-terrain)
 - [Forces](#forces)
 - [The wind at a position](#the-wind-at-a-position)
+- [In the code](#in-the-code)
 
 ## Overview
 
@@ -64,7 +65,7 @@ The wind is a 3D grid of cells. The velocities are kept on the **faces** between
   so each face between two cells has one velocity, and the air that leaves one cell is exactly the air that enters the other.
 - With the velocities on the faces, how much air goes in and out of a cell is read directly from its six faces,
   which makes keeping the air even simple and exact.
-- Cells are grouped into cubic chunks (for example 8 × 8 × 8 cells). The size of a cell and of a chunk are settings.
+- The cells fill one box, with no chunks: every cell of it is calculated each time, and a cell finds its neighbors fastest this way (see [One box](../grid/HowItWorks.md#one-box)).
 
 ## One step
 
@@ -81,14 +82,14 @@ When the wind advances:
 | Part | What it does | In the profiler |
 |---|---|---|
 | 1. Apply the commands | A new ambient wind, and forces placed or removed. | |
-| 2. Carry the wind along | Each face takes the wind from where its air came from (see [Carrying the wind along](#carrying-the-wind-along)). | `Fudo Wind Advect` |
-| 3. Pull toward the forces | The faces in the box of each force move toward its velocity (see [Forces](#forces)). | `Fudo Wind Divergences` |
-| 4. Set the fixed faces | Closed faces get no wind, and the faces at the edge get the ambient wind (see [The area and its edges](#the-area-and-its-edges)). | ″ |
+| 2. Find the fixed faces | Closed faces get no wind, and the faces at the edge get the ambient wind (see [The area and its edges](#the-area-and-its-edges)). The parts after this leave them as they are. | `Fudo Wind Advect` |
+| 3. Carry the wind along | Each face takes the wind from where its air came from (see [Carrying the wind along](#carrying-the-wind-along)). | ″ |
+| 4. Pull toward the forces | The faces in the box of each force move toward its velocity (see [Forces](#forces)). | `Fudo Wind Divergences` |
 | 5. Measure the imbalance | How much more air flows out of each cell than into it. | ″ |
 | 6. Find the pressure | The pressure that would remove the imbalance (see [Keeping the air even](#keeping-the-air-even)). | `Fudo Wind Pressure` |
 | 7. Correct the velocities | The difference of the pressure between two cells pushes the air on their face. | `Fudo Wind Velocities` |
 
-Each part reads only what the parts before it wrote, so the result does not depend on the order in which the chunks are visited.
+Each part reads only what the parts before it wrote, so the result does not depend on the order in which the cells are visited.
 
 ## Carrying the wind along
 
@@ -123,8 +124,9 @@ so each step corrects it, in the way of the *stable fluids* of Jos Stam:
 
 ## The area and its edges
 
-The wind exists only in an **area**: a box of chunks, all created with the world.
-Every cell of the area is calculated each time, whether it is in open air or in the ground, so the area should be only as large as needed.
+The wind exists only in an **area**: a box of cells, created with the world.
+Its size does not change, and each cell takes memory and time, so the area should be only as large as needed.
+Cells in solid ground cost much less than those in open air: no air goes through a closed face, so there is nothing to calculate for it.
 
 ```mermaid
 flowchart LR
@@ -189,3 +191,16 @@ If they took the wind of the cell they are in, it would jump when they cross fro
 
 The two blend different points (faces or centers), so they can differ a little. Outside the area, the texture gives the cells at its nearest side,
 which are close to the ambient wind but not exactly it.
+
+## In the code
+
+In the order that is easiest to read:
+
+| To see | Read |
+|---|---|
+| The formulas of the [pressure](#keeping-the-air-even) | [`WindMath.h`](../../Libraries/FudoWind/src/WindMath.h) |
+| The whole [step](#one-step), and what the wind offers to others | [`WindMain.cpp`](../../Libraries/FudoWind/src/WindMain.cpp) (`Wind::Step`), [`Wind.h`](../../Libraries/FudoWind/include/fudo/wind/Wind.h) |
+| The values of the cells, and each part of the step | [`WindField.h`](../../Libraries/FudoWind/src/WindField.h), [`WindField.cpp`](../../Libraries/FudoWind/src/WindField.cpp) |
+| The [obstacles from the terrain](#obstacles-from-the-terrain) | [`WorldWindObstacleUpdater.cpp`](../../Libraries/FudoWorld/src/rules/WorldWindObstacleUpdater.cpp) |
+| The [wind at a position](#the-wind-at-a-position) | [`WindField.cpp`](../../Libraries/FudoWind/src/WindField.cpp) (`WindField::FindVelocity`), [`WindFaceBlend.h`](../../Libraries/FudoWind/src/WindFaceBlend.h) |
+| The velocity texture | [`FudoWind.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/World/FudoWind.cpp) |
