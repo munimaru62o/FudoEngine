@@ -225,6 +225,7 @@ sequenceDiagram
 |---|---|
 | [グリッドのサイズ](#グリッドのサイズ) と [座標から値への変換](#座標から値への変換) | [`GridSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/GridSpace.h) |
 | [メモリ上の値の保持](#メモリ上の値の保持) | [`DenseChunkedGrid.h`](../../Libraries/FudoCore/include/fudo/core/grid/DenseChunkedGrid.h)、[`ChunkView.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkView.h) |
+| [1 つのボックス](#1-つのボックス) として保持するフィールド | [`CellBoxLayout.h`](../../Libraries/FudoCore/include/fudo/core/grid/CellBoxLayout.h) |
 | [隣接セルの読み取り](#隣接セルの読み取り) | [`ChunkNeighborReader.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkNeighborReader.h) |
 | [カラムのグリッド](#カラムのグリッド) | [`ColumnSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/ColumnSpace.h) |
 | [2 つのグリッド間での連携](#2-つのグリッド間での連携) | [`GridOverlap.h`](../../Libraries/FudoCore/include/fudo/core/space/GridOverlap.h) |

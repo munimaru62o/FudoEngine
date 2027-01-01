@@ -3,8 +3,6 @@
 
 #include "Capture/FudoCollisionCapture.h"
 
-#include <span>
-
 #include "BodySetupEnums.h"
 #include "Chaos/HeightField.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -214,8 +212,8 @@ class FCollisionCapture
             isCaptured = true;
             AddColumn(column, top);
         };
-        const std::span<const double> heightSpan(heights.GetData(), static_cast<std::size_t>(heights.Num()));
-        const fudo::core::ValidationResult result = fudo::core::ForEachCellColumnInGround(Space, columns, heightSpan, addColumn);
+        const fudo::core::ValidationResult result =
+            fudo::core::ForEachCellColumnInGround(Space, columns, FudoConversion::ToFudoSpan(MakeArrayView(heights)), addColumn);
         if (result.HasError())
         {
             LogFudoError(*component.GetPathName(), result.GetError());
@@ -325,8 +323,8 @@ class FCollisionCapture
         }
         return CaptureShape(component,
             fudo::core::ConvexShape{
-                std::span<const fudo::core::WorldPos>(worldVertices.GetData(), static_cast<std::size_t>(worldVertices.Num())),
-                std::span<const int32_t>(triangles.GetData(), static_cast<std::size_t>(triangles.Num())),
+                FudoConversion::ToFudoSpan(MakeArrayView(worldVertices)),
+                FudoConversion::ToFudoSpan(triangles),
             });
     }
 

@@ -8,6 +8,7 @@
 #include "Capture/FudoLevelCapture.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
+#include "FudoConversion.h"
 #include "FudoLog.h"
 #include "HAL/PlatformTime.h"
 #include "Settings/FudoSettings.h"
@@ -112,7 +113,7 @@ bool UFudoTerrainData::Bake(const UWorld& level)
     }
     TArray<uint8> bytes;
     bytes.SetNumUninitialized(static_cast<int32>(size));
-    fudo::terrain::Serialize(terrain, std::as_writable_bytes(std::span<uint8>(bytes.GetData(), bytes.Num())));
+    fudo::terrain::Serialize(terrain, std::as_writable_bytes(FudoConversion::ToFudoSpan(MakeArrayView(bytes))));
 
     Bytes = MoveTemp(bytes);
     CaptureAreas = MoveTemp(areas);

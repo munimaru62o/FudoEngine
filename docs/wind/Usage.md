@@ -98,7 +98,7 @@ if (wind != nullptr)
 | `GetVelocityTexture()`, `GetVelocityBounds()` | The wind as a volume texture, and the area it covers (see [Particles (Niagara)](#particles-niagara)). |
 
 All of them are also Blueprint nodes (category Fudo | Wind), and are safe to call at any time: after the game world ends, they do nothing and return the values they return on failure.
-The exception is the velocity texture: once it is made, it is kept with the last wind, and `GetVelocityTexture` and `GetVelocityBounds` still return it and its area.
+The velocity texture is null then. Only `GetVelocityBounds` still returns the area that the wind had.
 
 The wind is calculated only every `WindStepSeconds`, so what `FindVelocity` returns changes in steps over time.
 Smooth it in your own code if something needs a wind that changes smoothly.

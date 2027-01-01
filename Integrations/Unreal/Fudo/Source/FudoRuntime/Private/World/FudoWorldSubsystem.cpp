@@ -177,8 +177,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     }
     if (bakedTerrain != nullptr)
     {
-        const TConstArrayView<uint8> bytes = bakedTerrain->GetBytes();
-        worldDesc.TerrainData = std::as_bytes(std::span<const uint8>(bytes.GetData(), bytes.Num()));
+        worldDesc.TerrainData = std::as_bytes(FudoConversion::ToFudoSpan(bakedTerrain->GetBytes()));
     }
     fudo::core::Result<fudo::world::World> world = fudo::world::World::Create(worldDesc);
     if (world.HasError() && bakedTerrain != nullptr && world.GetError().Code == fudo::core::ErrorCode::InvalidData)

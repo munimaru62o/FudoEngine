@@ -21,6 +21,7 @@ A frame can run several steps of the world (up to `MaxStepsPerFrame` in the proj
 The wind may advance only on some steps (see `WorldDesc::StepSeconds`), so `Fudo Wind Step` and the parts in it can come and go.
 `Fudo Wind Obstacles` runs at every step.
 `Fudo Water Textures` is not a part of a step: after the steps of a frame, the plugin writes the water that changed into the textures that show it.
+`Fudo Wind Texture` is the same for the wind. It comes only in the frames in which the wind advanced, and only if something uses the texture (for example Niagara).
 
 ### Unreal Insights
 

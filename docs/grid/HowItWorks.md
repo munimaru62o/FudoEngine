@@ -229,6 +229,7 @@ These parts know only the grid, not what is in the cells, so any field can use t
 |---|---|
 | The [sizes](#the-size-of-a-grid), and [from a position to a value](#from-a-position-to-a-value) | [`GridSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/GridSpace.h) |
 | The [values in memory](#the-values-in-memory) | [`DenseChunkedGrid.h`](../../Libraries/FudoCore/include/fudo/core/grid/DenseChunkedGrid.h), [`ChunkView.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkView.h) |
+| A field kept as [one box](#one-box) | [`CellBoxLayout.h`](../../Libraries/FudoCore/include/fudo/core/grid/CellBoxLayout.h) |
 | [Reading neighbors](#reading-neighbors) | [`ChunkNeighborReader.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkNeighborReader.h) |
 | [Grids of columns](#grids-of-columns) | [`ColumnSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/ColumnSpace.h) |
 | [Between two grids](#between-two-grids) | [`GridOverlap.h`](../../Libraries/FudoCore/include/fudo/core/space/GridOverlap.h) |
