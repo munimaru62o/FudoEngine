@@ -26,6 +26,8 @@ inline constexpr float MaxWaterGroundHeight = 1.0e6f;
  */
 struct LowerWaterLayer
 {
+    friend bool operator==(const LowerWaterLayer&, const LowerWaterLayer&) = default;
+
     /** The column in its chunk, as LocalToIndex gives it. */
     int32_t ColumnIndex = 0;
 

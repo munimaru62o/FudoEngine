@@ -42,6 +42,7 @@ using fudo::tests::EarthGravity;
 using fudo::tests::RunSteps;
 using fudo::water::AddWaterCommand;
 using fudo::water::GetLowerWaterSurfaceSize;
+using fudo::water::HeightRange;
 using fudo::water::LowerWaterLayer;
 using fudo::water::LowerWaterSurfaceBorder;
 using fudo::water::LowerWaterSurfaceColumn;
@@ -54,7 +55,6 @@ using fudo::water::Water;
 using fudo::water::WaterDesc;
 using fudo::water::WaterLayer;
 using fudo::water::WaterSurface;
-using fudo::water::WaterSurfaceHeights;
 using fudo::water::WaterVelocity;
 
 namespace
@@ -1360,13 +1360,13 @@ Column BridgeOverShaft(const ColumnCoord& column)
 bool IsTopDrawnByOther(const Water& water, const ColumnCoord& column, float height)
 {
     const ColumnSpace& space = water.GetSpace();
-    std::vector<WaterSurfaceHeights> heights(static_cast<std::size_t>(GetCellsPerChunk(space)));
+    std::vector<HeightRange> heights(static_cast<std::size_t>(GetCellsPerChunk(space)));
     for (int32_t i = 0; i < water.GetChunkCount(); ++i)
     {
         if (water.GetDepthView(i).GetCoord() == CellToChunk(space, column))
         {
             const bool hasHeights = water.GetLowerSurfaceHeights(i, heights);
-            const WaterSurfaceHeights& found = heights[static_cast<std::size_t>(LocalToIndex(space, CellToLocal(space, column)))];
+            const HeightRange& found = heights[static_cast<std::size_t>(LocalToIndex(space, CellToLocal(space, column)))];
             const bool isDrawn = found.Floor <= height && height <= found.Ceiling;
             CHECK((hasHeights || !isDrawn));
             return isDrawn;
@@ -1686,7 +1686,7 @@ TEST_CASE("No place belongs to two surfaces, also in the walls between them", "[
         std::vector<float> heights;
         for (const LowerSurface& surface : surfaces)
         {
-            const WaterSurfaceHeights& own = surface.Get(column).OwnHeights;
+            const HeightRange& own = surface.Get(column).OwnHeights;
             if (own.Floor <= own.Ceiling)
             {
                 // Around both ends, but not right at them, where two surfaces are divided
@@ -2194,8 +2194,8 @@ namespace
 std::vector<float> ReadAllSurfaces(const Water& water)
 {
     std::vector<float> values;
-    const auto add = [&values](const WaterSurfaceHeights& heights) { values.insert(values.end(), { heights.Floor, heights.Ceiling }); };
-    std::vector<WaterSurfaceHeights> heights(static_cast<std::size_t>(GetCellsPerChunk(water.GetSpace())));
+    const auto add = [&values](const HeightRange& heights) { values.insert(values.end(), { heights.Floor, heights.Ceiling }); };
+    std::vector<HeightRange> heights(static_cast<std::size_t>(GetCellsPerChunk(water.GetSpace())));
     for (int32_t chunk = 0; chunk < water.GetChunkCount(); ++chunk)
     {
         water.ForEachLowerSurface(chunk, [&](std::span<const LowerWaterSurfaceColumn> columns) {
@@ -2315,6 +2315,30 @@ TEST_CASE("The ground revision goes up when the ground is set", "[water][surface
     CHECK(water.GetGroundRevision() == created);
     ChangeGround(water, Tunnel);
     CHECK(water.GetGroundRevision() > created);
+}
+
+TEST_CASE("Setting the same ground again changes nothing", "[water][layers]")
+{
+    Water water = MakeArea(ValidDesc, Tunnel);
+    Add(water, ColumnCoord{ -6, 0 }, 0.0, 100.0f);
+    RunSteps(water, 60); // Still flowing in
+    const uint64_t groundRevision = water.GetGroundRevision();
+    const uint64_t revision = water.GetRevision();
+    ChangeGround(water, Tunnel);
+    CHECK(water.GetGroundRevision() == groundRevision);
+    CHECK(water.GetRevision() == revision);
+
+    // Only the lower layers are different
+    ChangeGround(water, [](const ColumnCoord& column) {
+        Column changed = Tunnel(column);
+        for (Gap& gap : changed.LowerGaps)
+        {
+            gap.Ceiling -= 0.5f;
+        }
+        return changed;
+    });
+    CHECK(water.GetGroundRevision() > groundRevision);
+    CHECK(water.GetRevision() > revision);
 }
 
 TEST_CASE("Surfaces of chunks next to each other have the same values where they meet", "[water][layers][surface]")
