@@ -69,7 +69,7 @@ The level has no wind (and the error is logged) if the settings are invalid. The
 
 | Part | Meaning |
 |---|---|
-| Box | Where the wind is calculated. The area is every wind cell whose center is inside the box. It must be at least one cell thick along each axis, and have at most 2^18 cells (for example 64 × 64 × 64). |
+| Box | Where the wind is calculated. The area is every wind cell whose center is inside the box. It must contain at least one of them, which a box at least one cell thick along each axis always does, and at most 2^18 (for example 64 × 64 × 64). |
 | `AmbientWind` | The wind that blows in from the sides when play begins (cm/s), until `UFudoWind::EnqueueSetAmbientWind` changes it. |
 
 - The cells at the sides of the area hold the ambient wind, and the wind right next to them is less real, so make the box a little larger than the place to watch.
