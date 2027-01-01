@@ -4,7 +4,6 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdint>
 #include <utility>
 
 #include "Support/Steps.h"
@@ -12,8 +11,8 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/core/space/GridSpace.h"
 #include "fudo/wind/Wind.h"
+#include "fudo/wind/WindDesc.h"
 #include "fudo/wind/WindVelocity.h"
 
 // How long a step of the wind takes, in a region the size of a small level.
@@ -22,8 +21,6 @@
 
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
-using fudo::core::ChunkCoord;
-using fudo::core::GridSpace;
 using fudo::core::Result;
 using fudo::wind::Wind;
 using fudo::wind::WindDesc;
@@ -31,15 +28,11 @@ using fudo::wind::WindVelocity;
 
 namespace
 {
-/** 2 m cells, 8 per chunk side, 40 pressure iterations, 5 m/s along X: the settings of a small level. */
-constexpr WindDesc LevelDesc{ GridSpace{ 2.0, 3 }, 1.0 / 30.0, 40, WindVelocity{ 5.0f, 0.0f, 0.0f } };
+/** 64 m x 64 m x 48 m (24576 cells). */
+constexpr CellBox Region{ CellCoord{ -16, -16, -8 }, CellCoord{ 15, 15, 15 } };
 
-// The region: 4 x 4 x 3 chunks (64 m x 64 m x 48 m, 24576 cells)
-
-constexpr int32_t RegionFirstXY = -2;
-constexpr int32_t RegionLastXY = 1;
-constexpr int32_t RegionFirstZ = -1;
-constexpr int32_t RegionLastZ = 1;
+/** 2 m cells, 40 pressure iterations, 5 m/s along X: the settings of a small level. */
+constexpr WindDesc LevelDesc{ 2.0, Region, 1.0 / 30.0, 40, WindVelocity{ 5.0f, 0.0f, 0.0f } };
 } // namespace
 
 TEST_CASE("A step of the wind in a region the size of a small level", "[.][benchmark][wind]")
@@ -47,23 +40,9 @@ TEST_CASE("A step of the wind in a region the size of a small level", "[.][bench
     Result<Wind> created = Wind::Create(LevelDesc);
     REQUIRE(created.HasValue());
     Wind wind = std::move(*created);
-    for (int32_t z = RegionFirstZ; z <= RegionLastZ; ++z)
-    {
-        for (int32_t y = RegionFirstXY; y <= RegionLastXY; ++y)
-        {
-            for (int32_t x = RegionFirstXY; x <= RegionLastXY; ++x)
-            {
-                REQUIRE(wind.CreateChunk(ChunkCoord{ x, y, z }).IsSuccess());
-            }
-        }
-    }
 
     // Solid ground below Z 0, and a wall 1 cell thick, 8 cells wide and 3 cells high across the wind
-    const int32_t chunkSize = fudo::core::GetChunkSizeInCells(LevelDesc.Space);
-    const CellBox ground{
-        CellCoord{ RegionFirstXY * chunkSize, RegionFirstXY * chunkSize, RegionFirstZ * chunkSize },
-        CellCoord{ (RegionLastXY + 1) * chunkSize - 1, (RegionLastXY + 1) * chunkSize - 1, -1 },
-    };
+    const CellBox ground{ Region.Min, CellCoord{ Region.Max.X, Region.Max.Y, -1 } };
     const CellBox wall{ CellCoord{ 4, -4, 0 }, CellCoord{ 4, 3, 2 } };
     for (const CellBox& box : { ground, wall })
     {

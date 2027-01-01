@@ -8,6 +8,13 @@
 namespace fudo::wind
 {
 /**
+ * Faces less open than this are closed (see Wind::SetObstacles).
+ * The pressure of a cell is divided by how open its faces are, so a face open by almost nothing would make it overflow.
+ * With this, the pressure stays within about 1000 times what it is with open faces (see MinWindCellSize), far below the largest float.
+ */
+inline constexpr float MinWindOpenShare = 0.001f;
+
+/**
  * @struct WindObstacle
  * @brief How much solid things (e.g. the terrain) are in the way of the wind in one cell, for Wind::SetObstacles.
  *
@@ -22,7 +29,7 @@ struct WindObstacle
 
     /**
      * How open the faces of the cell toward +X, +Y and +Z are, from 0 (closed) to 1 (open), by the index of the axis.
-     * Less than MinOpenShare is closed.
+     * Less than MinWindOpenShare is closed.
      * The air flows through only that much of a face. The faces toward -X, -Y and -Z are those of the cells before it.
      */
     std::array<float, 3> NextOpenShares{ 1.0f, 1.0f, 1.0f };

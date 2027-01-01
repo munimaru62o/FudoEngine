@@ -86,7 +86,7 @@ flowchart TB
 ## One grid, many fields
 
 The terrain, the water and the wind are **fields on grids of cells with a common origin**.
-Each field chooses the size of its cells, and the grids are split into chunks of cells.
+Each field chooses the size of its cells, and the grids of the terrain and the water are split into chunks of cells.
 Because the origin is the same, a cell of one field can always find the cells of another field at the same place.
 
 | Field | Grid | Each cell holds |
@@ -97,7 +97,7 @@ Because the origin is the same, a cell of one field can always find the cells of
 
 - The size of the cells and of the chunks are settings, and they are powers of two, so a position finds its cell and chunk with simple arithmetic.
 - The water and the wind cells must not be smaller than the terrain cells. The same size as the terrain gives the most detail to the water.
-- The water and the wind exist only in an area (a box of chunks) that is created with the world. The terrain has no such limit.
+- The water and the wind exist only in an area (a box) that is created with the world. The terrain has no such limit.
 
 How a position finds its cell, how the values are kept, and how grids of different sizes line up is on its own page: [How the grid works](grid/HowItWorks.md).
 

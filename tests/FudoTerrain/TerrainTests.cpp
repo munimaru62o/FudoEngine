@@ -15,7 +15,6 @@
 #include <vector>
 
 #include "Fakes/AssertSpy.h"
-#include "Support/CellBoxes.h"
 #include "Support/CoreStringMakers.h"
 #include "Support/TerrainStringMakers.h"
 #include "fudo/core/base/Assert.h"
@@ -45,6 +44,7 @@ using fudo::core::ColumnCoord;
 using fudo::core::EmptyMaterialId;
 using fudo::core::ErrorCode;
 using fudo::core::GridSpace;
+using fudo::core::IsInBox;
 using fudo::core::MaterialDef;
 using fudo::core::MaterialId;
 using fudo::core::MaterialRegistry;
@@ -62,7 +62,6 @@ using fudo::terrain::TerrainDesc;
 using fudo::terrain::TerrainGap;
 using fudo::terrain::TerrainGround;
 using fudo::terrain::TerrainHit;
-using fudo::tests::IsInBox;
 using fudo::tests::ScopedAssertSpy;
 
 namespace

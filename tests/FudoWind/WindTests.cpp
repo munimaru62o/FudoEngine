@@ -17,30 +17,31 @@
 #include "Support/Steps.h"
 #include "Support/WindObstacles.h"
 #include "fudo/core/base/Result.h"
+#include "fudo/core/grid/CellBoxLayout.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/wind/Wind.h"
 #include "fudo/wind/WindCommand.h"
+#include "fudo/wind/WindDesc.h"
 #include "fudo/wind/WindObstacle.h"
 #include "fudo/wind/WindVelocity.h"
 
 using Catch::Approx;
 using fudo::core::AxisX;
 using fudo::core::CellBox;
+using fudo::core::CellBoxLayout;
 using fudo::core::CellCoord;
-using fudo::core::ChunkCoord;
 using fudo::core::ErrorCode;
-using fudo::core::GridSpace;
 using fudo::core::Result;
 using fudo::core::WorldPos;
 using fudo::tests::RunSteps;
 using fudo::tests::SetSolidBox;
-using fudo::wind::MaxPressureIterations;
 using fudo::wind::MaxWindCellSize;
+using fudo::wind::MaxWindPressureIterations;
 using fudo::wind::MaxWindSpeed;
-using fudo::wind::MinOpenShare;
 using fudo::wind::MinWindCellSize;
+using fudo::wind::MinWindOpenShare;
 using fudo::wind::RemoveWindForceCommand;
 using fudo::wind::SetAmbientWindCommand;
 using fudo::wind::SetWindForceCommand;
@@ -53,12 +54,11 @@ namespace
 {
 constexpr double StepSeconds = 1.0 / 30.0;
 
-/** 1 m cells, 4 per chunk side, no wind. */
-constexpr WindDesc ValidDesc{ GridSpace{ 1.0, 2 }, StepSeconds, 50, WindVelocity{} };
+/** The test region: 12 cells across along each axis, on both sides of the origin. */
+constexpr CellBox Region{ CellCoord{ -4, -4, -4 }, CellCoord{ 7, 7, 7 } };
 
-/** The test region: chunks from -1 to 1 on each axis, 12 cells across. */
-constexpr int32_t RegionFirst = -1;
-constexpr int32_t RegionLast = 1;
+/** 1 m cells over the region, no wind. */
+constexpr WindDesc ValidDesc{ 1.0, Region, StepSeconds, 50, WindVelocity{} };
 
 /** The rounding errors of the float velocities (m/s). */
 constexpr float SpeedTolerance = 1e-4f;
@@ -70,36 +70,19 @@ Wind MakeWind(const WindDesc& desc)
     return std::move(*wind);
 }
 
-/** Creates the chunks of the test region, along X first, or along Z first if reversed. */
-void CreateRegion(Wind& wind, bool reversed = false)
+/** The wind at the center of every cell. */
+std::vector<WindVelocity> GetVelocities(const Wind& wind)
 {
-    for (int32_t a = RegionFirst; a <= RegionLast; ++a)
-    {
-        for (int32_t b = RegionFirst; b <= RegionLast; ++b)
-        {
-            for (int32_t c = RegionFirst; c <= RegionLast; ++c)
-            {
-                const ChunkCoord chunk = reversed ? ChunkCoord{ a, b, c } : ChunkCoord{ c, b, a };
-                REQUIRE(wind.CreateChunk(chunk).HasValue());
-            }
-        }
-    }
+    std::vector<WindVelocity> velocities(static_cast<std::size_t>(wind.GetLayout().GetCellCount()));
+    wind.GetVelocities(velocities);
+    return velocities;
 }
 
-/** The wind at the center of each cell of the chunk. */
-std::vector<WindVelocity> GetChunkVelocities(const Wind& wind, const ChunkCoord& chunk)
+/** The wind that GetVelocities gives for a cell. */
+WindVelocity GetCellVelocity(const Wind& wind, const CellCoord& cell)
 {
-    std::vector<WindVelocity> velocities(static_cast<std::size_t>(fudo::core::GetCellsPerChunk(wind.GetSpace())));
-    for (int32_t i = 0; i < wind.GetChunkCount(); ++i)
-    {
-        if (wind.GetChunkCoord(i) == chunk)
-        {
-            wind.GetVelocities(i, velocities);
-            return velocities;
-        }
-    }
-    FAIL("the chunk does not exist");
-    return velocities;
+    const CellBoxLayout layout = wind.GetLayout();
+    return GetVelocities(wind)[layout.ToIndex(layout.ToLocal(cell))];
 }
 
 /** The wind at the center of a cell. */
@@ -121,17 +104,26 @@ TEST_CASE("Validate accepts a valid WindDesc and rejects broken values", "[wind]
     CHECK(Validate(ValidDesc).HasValue());
 
     WindDesc desc = ValidDesc;
-    SECTION("an invalid space")
+    SECTION("a cell size that is not a power of two")
     {
-        desc.Space.CellSize = 0.3;
+        desc.CellSize = 0.3;
     }
     SECTION("a cell too large for the float calculation")
     {
-        desc.Space.CellSize = MaxWindCellSize * 2.0;
+        desc.CellSize = MaxWindCellSize * 2.0;
     }
     SECTION("a cell too small for the float calculation")
     {
-        desc.Space.CellSize = MinWindCellSize / 2.0;
+        desc.CellSize = MinWindCellSize / 2.0;
+    }
+    SECTION("no cells")
+    {
+        desc.Cells = fudo::core::EmptyCellBox;
+    }
+    SECTION("more cells than can be counted")
+    {
+        desc.Cells.Min.X = std::numeric_limits<int32_t>::min();
+        desc.Cells.Max.X = std::numeric_limits<int32_t>::max();
     }
     SECTION("a step that is not more than 0")
     {
@@ -147,7 +139,7 @@ TEST_CASE("Validate accepts a valid WindDesc and rejects broken values", "[wind]
     }
     SECTION("too many pressure iterations")
     {
-        desc.PressureIterations = MaxPressureIterations + 1;
+        desc.PressureIterations = MaxWindPressureIterations + 1;
     }
     SECTION("an ambient wind faster than MaxWindSpeed")
     {
@@ -161,21 +153,6 @@ TEST_CASE("Validate accepts a valid WindDesc and rejects broken values", "[wind]
     REQUIRE(result.HasError());
     CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
     CHECK(Wind::Create(desc).HasError());
-}
-
-TEST_CASE("CreateChunk rejects a chunk that exists or is outside the range of cell coordinates", "[wind]")
-{
-    Wind wind = MakeWind(ValidDesc);
-    REQUIRE(wind.CreateChunk(ChunkCoord{ 0, 0, 0 }).HasValue());
-
-    const fudo::core::ValidationResult again = wind.CreateChunk(ChunkCoord{ 0, 0, 0 });
-    REQUIRE(again.HasError());
-    CHECK(again.GetError().Code == ErrorCode::AlreadyExists);
-
-    const fudo::core::ValidationResult outside = wind.CreateChunk(ChunkCoord{ std::numeric_limits<int32_t>::max(), 0, 0 });
-    REQUIRE(outside.HasError());
-    CHECK(outside.GetError().Code == ErrorCode::OutOfRange);
-    CHECK(wind.GetChunkCount() == 1);
 }
 
 TEST_CASE("Enqueue rejects an ambient wind that is not within MaxWindSpeed", "[wind]")
@@ -197,24 +174,19 @@ TEST_CASE("A steady ambient wind stays the same everywhere", "[wind]")
     WindDesc desc = ValidDesc;
     desc.AmbientWind = ambient;
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
 
     constexpr int32_t StepCount = 20;
     RunSteps(wind, StepCount);
-    for (int32_t i = 0; i < wind.GetChunkCount(); ++i)
+    for (const WindVelocity& velocity : GetVelocities(wind))
     {
-        for (const WindVelocity& velocity : GetChunkVelocities(wind, wind.GetChunkCoord(i)))
-        {
-            CheckVelocity(velocity, ambient, SpeedTolerance);
-        }
+        CheckVelocity(velocity, ambient, SpeedTolerance);
     }
     CheckVelocity(wind.FindVelocity(WorldPos{ 0.3, -1.7, 2.2 }), ambient, SpeedTolerance);
 }
 
-TEST_CASE("FindVelocity gives the ambient wind outside the chunks and for NaN", "[wind]")
+TEST_CASE("FindVelocity gives the ambient wind outside the region and for NaN", "[wind]")
 {
     Wind wind = MakeWind(ValidDesc);
-    CreateRegion(wind);
     const WindVelocity ambient{ -2.0f, 4.0f, 0.0f };
     REQUIRE(wind.Enqueue(SetAmbientWindCommand{ ambient }).HasValue());
     wind.Step();
@@ -225,29 +197,9 @@ TEST_CASE("FindVelocity gives the ambient wind outside the chunks and for NaN", 
     CheckVelocity(wind.FindVelocity(WorldPos{ std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0 }), ambient, 0.0f);
 }
 
-TEST_CASE("FindVelocity gives the ambient wind in a missing chunk next to the faces of other chunks", "[wind]")
-{
-    // An L of three chunks. The missing one at (1, 1, 0) touches cell (3, 3, z) of chunk (0, 0, 0) at a corner,
-    // and that cell has a neighbor on every side, so its faces are not ones that hold the ambient wind
-    Wind wind = MakeWind(ValidDesc);
-    REQUIRE(wind.CreateChunk(ChunkCoord{ 0, 0, 0 }).HasValue());
-    REQUIRE(wind.CreateChunk(ChunkCoord{ 1, 0, 0 }).HasValue());
-    REQUIRE(wind.CreateChunk(ChunkCoord{ 0, 1, 0 }).HasValue());
-
-    // Right after the ambient wind changes, the air inside has not caught up with it
-    const WindVelocity ambient{ 5.0f, 5.0f, 0.0f };
-    REQUIRE(wind.Enqueue(SetAmbientWindCommand{ ambient }).HasValue());
-    wind.Step();
-    const WorldPos nearCorner{ 4.2, 4.2, 2.0 };
-    CheckVelocity(wind.FindVelocity(nearCorner), ambient, 0.0f);
-    const WorldPos insideNearCorner{ 3.8, 3.8, 2.0 };
-    CHECK_FALSE(wind.FindVelocity(insideNearCorner) == ambient);
-}
-
 TEST_CASE("A new ambient wind blows through the whole region", "[wind]")
 {
     Wind wind = MakeWind(ValidDesc);
-    CreateRegion(wind);
 
     const WindVelocity ambient{ 5.0f, 0.0f, -2.0f };
     REQUIRE(wind.Enqueue(SetAmbientWindCommand{ ambient }).HasValue());
@@ -256,47 +208,61 @@ TEST_CASE("A new ambient wind blows through the whole region", "[wind]")
     RunSteps(wind, StepCount);
     // Then the air flows in on one side as fast as it flows out on the other, so the middle moves with the ambient wind too
     constexpr float Tolerance = 0.05f;
-    for (const WindVelocity& velocity : GetChunkVelocities(wind, ChunkCoord{ 0, 0, 0 }))
-    {
-        CheckVelocity(velocity, ambient, Tolerance);
-    }
+    ForEachCellInBox(CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ 3, 3, 3 } },
+        [&](const CellCoord& cell) { CheckVelocity(GetCellVelocity(wind, cell), ambient, Tolerance); });
     CheckVelocity(wind.FindVelocity(WorldPos{ 0.5, 1.5, -0.5 }), ambient, Tolerance);
 }
 
-TEST_CASE("The wind does not depend on the order the chunks were created in", "[wind]")
+TEST_CASE("The wind is the same wherever its cells are in the world", "[wind]")
 {
-    Wind alongX = MakeWind(ValidDesc);
-    Wind alongZ = MakeWind(ValidDesc);
-    CreateRegion(alongX, false);
-    CreateRegion(alongZ, true);
+    // Moved by an even number of cells, so the halves of the pressure iterations stay the same too
+    const CellCoord offset{ 1000, -2000, 300 };
+    const auto move = [&](const CellBox& box) { return CellBox{ box.Min + offset, box.Max + offset }; };
+    WindDesc movedDesc = ValidDesc;
+    movedDesc.Cells = move(Region);
+    Wind wind = MakeWind(ValidDesc);
+    Wind moved = MakeWind(movedDesc);
     const CellBox wall{ CellCoord{ 1, -4, -4 }, CellCoord{ 2, 7, 1 } };
-    SetSolidBox(alongX, wall, 0.75f);
-    SetSolidBox(alongZ, wall, 0.75f);
+    SetSolidBox(wind, wall, 0.75f);
+    SetSolidBox(moved, move(wall), 0.75f);
     const SetAmbientWindCommand command{ WindVelocity{ 4.0f, 1.0f, -0.5f } };
-    REQUIRE(alongX.Enqueue(command).HasValue());
-    REQUIRE(alongZ.Enqueue(command).HasValue());
+    REQUIRE(wind.Enqueue(command).HasValue());
+    REQUIRE(moved.Enqueue(command).HasValue());
     constexpr int32_t StepCount = 5;
-    for (int32_t step = 0; step < StepCount; ++step)
+    RunSteps(wind, StepCount);
+    RunSteps(moved, StepCount);
+    const std::vector<WindVelocity> expected = GetVelocities(wind);
+    const std::vector<WindVelocity> actual = GetVelocities(moved);
+    REQUIRE(actual.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
     {
-        alongX.Step();
-        alongZ.Step();
+        // The positions are in double, so they are rounded in the same way but for the last digits
+        CheckVelocity(actual[i], expected[i], SpeedTolerance);
     }
-    for (int32_t i = 0; i < alongX.GetChunkCount(); ++i)
+}
+
+TEST_CASE("A region too thin to have cells inside holds the ambient wind", "[wind]")
+{
+    const int32_t thinAxis = GENERATE(0, 1, 2);
+    const int32_t size = GENERATE(1, 2);
+    CAPTURE(thinAxis, size);
+    const WindVelocity ambient{ 3.0f, -1.0f, 0.5f };
+    WindDesc desc = ValidDesc;
+    desc.Cells.Max[thinAxis] = desc.Cells.Min[thinAxis] + size - 1;
+    desc.AmbientWind = ambient;
+    Wind wind = MakeWind(desc);
+    REQUIRE(wind.Enqueue(SetWindForceCommand{ 1, WorldPos{ -3.9, -3.9, -3.9 }, WorldPos{ -3.1, -3.1, -3.1 }, WindVelocity{}, 1.0f }).IsSuccess());
+    RunSteps(wind, 3);
+    for (const WindVelocity& velocity : GetVelocities(wind))
     {
-        const ChunkCoord chunk = alongX.GetChunkCoord(i);
-        const std::vector<WindVelocity> expected = GetChunkVelocities(alongX, chunk);
-        const std::vector<WindVelocity> actual = GetChunkVelocities(alongZ, chunk);
-        for (std::size_t cell = 0; cell < expected.size(); ++cell)
-        {
-            CHECK(actual[cell] == expected[cell]);
-        }
+        CheckVelocity(velocity, ambient, 0.0f);
     }
+    CheckVelocity(wind.FindVelocity(WorldPos{ -3.7, -3.2, -3.4 }), ambient, SpeedTolerance);
 }
 
 TEST_CASE("SetObstacles rejects a broken box or obstacles and sets nothing", "[wind]")
 {
     Wind wind = MakeWind(ValidDesc);
-    CreateRegion(wind);
     const CellBox box{ CellCoord{ 0, 0, 0 }, CellCoord{ 1, 0, 0 } };
     const WindObstacle solid{ 1.0f, { 0.0f, 0.0f, 0.0f } };
     const std::vector<WindObstacle> two(2, solid);
@@ -316,7 +282,7 @@ TEST_CASE("SetObstacles rejects a broken box or obstacles and sets nothing", "[w
     checkError(box, std::vector<WindObstacle>{ solid, WindObstacle{ 0.0f, { 1.0f, 1.5f, 1.0f } } }, ErrorCode::InvalidArgument);
     checkError(box, std::vector<WindObstacle>{ solid, WindObstacle{ 0.0f, { 1.0f, 1.0f, -0.5f } } }, ErrorCode::InvalidArgument);
     checkError(box, std::vector<WindObstacle>{ WindObstacle{ 0.0f, { NaN, 1.0f, 1.0f } }, solid }, ErrorCode::InvalidArgument);
-    // From the last cell of the region into a missing chunk
+    // From the last cell of the region to one past it
     checkError(CellBox{ CellCoord{ 7, 0, 0 }, CellCoord{ 8, 0, 0 } }, two, ErrorCode::OutOfRange);
     // A box over the whole range of cell coordinates does not overflow when it is counted
     constexpr int32_t First = std::numeric_limits<int32_t>::min();
@@ -325,7 +291,6 @@ TEST_CASE("SetObstacles rejects a broken box or obstacles and sets nothing", "[w
 
     // Nothing was set: the wind is the same as in a region where nothing was tried
     Wind untouched = MakeWind(ValidDesc);
-    CreateRegion(untouched);
     const SetAmbientWindCommand command{ WindVelocity{ 2.0f, 0.0f, 0.0f } };
     REQUIRE(wind.Enqueue(command).HasValue());
     REQUIRE(untouched.Enqueue(command).HasValue());
@@ -343,7 +308,6 @@ TEST_CASE("A face closed by a thin solid thing stops the wind, though the cells 
     constexpr float AmbientSpeed = 5.0f;
     desc.AmbientWind = WindVelocity{ AmbientSpeed, 0.0f, 0.0f };
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
     // A wall a quarter of a cell thick in the cells at X 1, across the whole region along Y and Z,
     // so it closes their faces toward +X and fills a quarter of them
     const CellBox wall{ CellCoord{ 1, -4, -4 }, CellCoord{ 1, 7, 7 } };
@@ -353,7 +317,7 @@ TEST_CASE("A face closed by a thin solid thing stops the wind, though the cells 
     wind.Step();
 
     // The faces of the wall have no wind. In the cells, which are not solid, it is still blended from the face before them
-    const double cellSize = desc.Space.CellSize;
+    const double cellSize = desc.CellSize;
     const CellCoord cell{ 1, 1, 1 };
     const WorldPos face{ (cell.X + 1.0) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
     CHECK(wind.FindVelocity(face).X == Approx(0.0f).margin(1.0e-4f));
@@ -366,7 +330,6 @@ TEST_CASE("The readings give the average velocity over a half open face, not the
     constexpr float AmbientSpeed = 5.0f;
     desc.AmbientWind = WindVelocity{ AmbientSpeed, 0.0f, 0.0f };
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
     // The faces toward +X of the cells at X 1 are half open, across the whole region along Y and Z.
     // As much air goes through them as anywhere else along X, so it flows twice as fast through their open half
     constexpr float OpenShare = 0.5f;
@@ -379,16 +342,15 @@ TEST_CASE("The readings give the average velocity over a half open face, not the
 
     // As much air goes through the half open face as through the open face before it, so the averages over them are about the same.
     // (Some air leaves the region sideways before the faces, so it is not quite the ambient wind)
-    const double cellSize = desc.Space.CellSize;
+    const double cellSize = desc.CellSize;
     const CellCoord cell{ 1, 1, 1 };
     const WorldPos halfOpenFace{ (cell.X + 1.0) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
     const WorldPos openFace{ cell.X * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize };
     const float openFaceSpeed = wind.FindVelocity(openFace).X;
     REQUIRE(openFaceSpeed > AmbientSpeed / 2.0f);
     CHECK(wind.FindVelocity(halfOpenFace).X == Approx(openFaceSpeed).epsilon(0.1));
-    // GetVelocities averages the same faces at the center of the cell. The chunk is from 0 to 3, so the cell is at 1, 1, 1 in it
-    const std::size_t index = static_cast<std::size_t>(fudo::core::LocalToIndex(desc.Space, cell));
-    CHECK(GetChunkVelocities(wind, ChunkCoord{ 0, 0, 0 })[index].X == Approx(FindCellVelocity(wind, cell).X).margin(SpeedTolerance));
+    // GetVelocities averages the same faces at the center of the cell
+    CHECK(GetCellVelocity(wind, cell).X == Approx(FindCellVelocity(wind, cell).X).margin(SpeedTolerance));
 }
 
 TEST_CASE("FindVelocity and GetVelocities agree at the edge of the wind, where no cell holds the faces toward -", "[wind]")
@@ -397,21 +359,19 @@ TEST_CASE("FindVelocity and GetVelocities agree at the edge of the wind, where n
     WindDesc desc = ValidDesc;
     desc.AmbientWind = ambient;
     Wind wind = MakeWind(desc);
-    const ChunkCoord chunk{ 0, 0, 0 };
-    REQUIRE(wind.CreateChunk(chunk).IsSuccess());
-    // The first cell of the chunk is at the edge along every axis, so no cell holds its faces toward -X, -Y and -Z:
+    // The first cell is at the edge along every axis, so no cell holds its faces toward -X, -Y and -Z:
     // they are as open as it leaves them, like its faces toward +
     constexpr float Share = 0.5f;
-    const CellCoord cell{ 0, 0, 0 };
+    const CellCoord cell = Region.Min;
     REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 1.0f - Share, { Share, Share, Share } } }).IsSuccess());
 
     // Before any Step, every face has the ambient wind through its open part
     const WindVelocity expected{ ambient.X * Share, ambient.Y * Share, ambient.Z * Share };
-    CheckVelocity(GetChunkVelocities(wind, chunk)[0], expected, SpeedTolerance);
+    CheckVelocity(GetCellVelocity(wind, cell), expected, SpeedTolerance);
     CheckVelocity(FindCellVelocity(wind, cell), expected, SpeedTolerance);
-    // Outside the chunks, even right next to the cell, it is still the whole ambient wind
-    const double cellSize = desc.Space.CellSize;
-    CheckVelocity(wind.FindVelocity(WorldPos{ -0.1 * cellSize, 0.5 * cellSize, 0.5 * cellSize }), ambient, 0.0f);
+    // Outside the region, even right next to the cell, it is still the whole ambient wind
+    const double cellSize = desc.CellSize;
+    CheckVelocity(wind.FindVelocity(WorldPos{ (cell.X - 0.1) * cellSize, (cell.Y + 0.5) * cellSize, (cell.Z + 0.5) * cellSize }), ambient, 0.0f);
 }
 
 TEST_CASE("The revision changes whenever the readings may change", "[wind]")
@@ -425,9 +385,6 @@ TEST_CASE("The revision changes whenever the readings may change", "[wind]")
         lastSeen = wind.GetRevision();
         return changed;
     };
-    const ChunkCoord chunk{ 0, 0, 0 };
-    REQUIRE(wind.CreateChunk(chunk).IsSuccess());
-    CHECK(hasChanged());
     const CellCoord cell{ 0, 0, 0 };
     REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{} }).IsSuccess());
     CHECK(hasChanged());
@@ -435,7 +392,6 @@ TEST_CASE("The revision changes whenever the readings may change", "[wind]")
     CHECK(hasChanged());
 
     // What fails, or waits for the next Step, changes nothing yet
-    CHECK(wind.CreateChunk(chunk).HasError());
     CHECK(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{}).HasError());
     REQUIRE(wind.Enqueue(SetAmbientWindCommand{ WindVelocity{ 1.0f, 0.0f, 0.0f } }).IsSuccess());
     CHECK_FALSE(hasChanged());
@@ -443,11 +399,10 @@ TEST_CASE("The revision changes whenever the readings may change", "[wind]")
 
 TEST_CASE("A face open by almost nothing is closed, so the wind stays finite", "[wind]")
 {
-    const float tinyShare = GENERATE(1.0e-40f, MinOpenShare / 2.0f);
+    const float tinyShare = GENERATE(1.0e-40f, MinWindOpenShare / 2.0f);
     WindDesc desc = ValidDesc;
     desc.AmbientWind = WindVelocity{ 5.0f, 0.0f, 0.0f };
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
     // A cell next to the edge where the ambient wind blows in, so its face from the edge holds the ambient wind,
     // and its other faces almost closed (with the faces toward it of the cells before it along Y and Z):
     // the faces that the pressure changes add up to almost nothing
@@ -458,19 +413,17 @@ TEST_CASE("A face open by almost nothing is closed, so the wind stays finite", "
     CHECK(*wind.TryGetNextOpenShare(cell, AxisX) == 0.0f);
     constexpr int32_t StepCount = 5;
     RunSteps(wind, StepCount);
-    for (int32_t i = 0; i < wind.GetChunkCount(); ++i)
+    for (const WindVelocity& velocity : GetVelocities(wind))
     {
-        for (const WindVelocity& velocity : GetChunkVelocities(wind, wind.GetChunkCoord(i)))
-        {
-            REQUIRE(std::isfinite(velocity.X));
-            REQUIRE(std::isfinite(velocity.Y));
-            REQUIRE(std::isfinite(velocity.Z));
-        }
+        REQUIRE(std::isfinite(velocity.X));
+        REQUIRE(std::isfinite(velocity.Y));
+        REQUIRE(std::isfinite(velocity.Z));
     }
 
-    // A face open by MinOpenShare stays open
-    REQUIRE(wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 0.0f, { MinOpenShare, 1.0f, 1.0f } } }).IsSuccess());
-    CHECK(*wind.TryGetNextOpenShare(cell, AxisX) == MinOpenShare);
+    // A face open by MinWindOpenShare stays open
+    REQUIRE(
+        wind.SetObstacles(CellBox{ cell, cell }, std::vector<WindObstacle>{ WindObstacle{ 0.0f, { MinWindOpenShare, 1.0f, 1.0f } } }).IsSuccess());
+    CHECK(*wind.TryGetNextOpenShare(cell, AxisX) == MinWindOpenShare);
 }
 
 TEST_CASE("No wind blows in a solid cell, even at the edge", "[wind]")
@@ -479,7 +432,6 @@ TEST_CASE("No wind blows in a solid cell, even at the edge", "[wind]")
     WindDesc desc = ValidDesc;
     desc.AmbientWind = ambient;
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
     // A solid cell in the interior and one at the corner of the region
     const CellCoord inside{ 1, 1, 1 };
     const CellCoord corner{ -4, -4, -4 };
@@ -488,8 +440,7 @@ TEST_CASE("No wind blows in a solid cell, even at the edge", "[wind]")
     wind.Step();
 
     CheckVelocity(FindCellVelocity(wind, inside), WindVelocity{}, 0.0f);
-    // The first cell of the chunk at the corner of the region
-    CheckVelocity(GetChunkVelocities(wind, ChunkCoord{ -1, -1, -1 })[0], WindVelocity{}, 0.0f);
+    CheckVelocity(GetCellVelocity(wind, corner), WindVelocity{}, 0.0f);
 }
 
 TEST_CASE("FindVelocity gives no wind anywhere in a solid cell, even next to an open cell with wind", "[wind]")
@@ -498,12 +449,11 @@ TEST_CASE("FindVelocity gives no wind anywhere in a solid cell, even next to an 
     WindDesc desc = ValidDesc;
     desc.AmbientWind = ambient;
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
     const CellCoord solid{ 1, 1, 1 };
     SetSolidBox(wind, CellBox{ solid, solid }, 1.0f);
     wind.Step();
 
-    const double cellSize = desc.Space.CellSize;
+    const double cellSize = desc.CellSize;
     // Near the side toward +Y, where the faces blended include the open cell beyond it,
     // which has wind (unlike the cell behind it along X, which it shelters)
     const WorldPos nearOpen{ (solid.X + 0.5) * cellSize, (solid.Y + 0.99) * cellSize, (solid.Z + 0.5) * cellSize };
@@ -532,7 +482,6 @@ TEST_CASE("A wall slows the wind behind it and speeds it up above, and a partly 
     // The speeds along X behind and above the wall, after 1.5 seconds
     const auto blowPastWall = [&](float share) {
         Wind wind = MakeWind(desc);
-        CreateRegion(wind);
         SetSolidBox(wind, wall, share);
         constexpr int32_t StepCount = 45;
         RunSteps(wind, StepCount);
@@ -577,12 +526,11 @@ constexpr float StrongRate = 10.0f;
 TEST_CASE("Enqueue rejects a force with a broken box, wind or rate", "[wind]")
 {
     Wind wind = MakeWind(ValidDesc);
-    CreateRegion(wind);
     const CellCoord inside{ 0, 0, 0 };
     const WindVelocity calm{};
 
     // The first cell past the region along X
-    const int32_t outsideX = fudo::core::GetChunkSizeInCells(ValidDesc.Space) * (RegionLast + 1);
+    const int32_t outsideX = Region.Max.X + 1;
     CHECK(wind.Enqueue(MakeForce(1, inside, CellCoord{ outsideX, 0, 0 }, calm, StrongRate)).GetError().Code == ErrorCode::OutOfRange);
     CHECK(wind.Enqueue(SetWindForceCommand{ 1, WorldPos{ 0.1, 0.1, 0.1 }, WorldPos{ 0.4, 0.4, 0.4 }, calm, StrongRate }).GetError().Code
         == ErrorCode::InvalidArgument);
@@ -601,7 +549,6 @@ TEST_CASE("A force pulls the wind in its box its way, drawing the air in before 
     WindDesc desc = ValidDesc;
     desc.PressureIterations = 60;
     Wind wind = MakeWind(desc);
-    CreateRegion(wind);
     constexpr float ForceSpeed = 3.0f;
     REQUIRE(wind.Enqueue(MakeForce(1, CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 1 }, WindVelocity{ ForceSpeed, 0.0f, 0.0f }, StrongRate)).IsSuccess());
     RunSteps(wind, 30);
@@ -624,7 +571,6 @@ TEST_CASE("A force speeds the wind up over time, faster with a higher rate", "[w
 {
     const auto run = [](float rate, int32_t steps) {
         Wind wind = MakeWind(ValidDesc);
-        CreateRegion(wind);
         REQUIRE(wind.Enqueue(MakeForce(1, CellCoord{ 0, 0, 0 }, CellCoord{ 1, 1, 1 }, WindVelocity{ 3.0f, 0.0f, 0.0f }, rate)).IsSuccess());
         RunSteps(wind, steps);
         return FindCellVelocity(wind, CellCoord{ 0, 0, 0 }).X;
@@ -644,7 +590,6 @@ TEST_CASE("A force with a tiny rate still pulls", "[wind]")
     constexpr float TinyRate = 1.0e-18f;
     const CellCoord cell{ 0, 0, 0 };
     Wind wind = MakeWind(ValidDesc);
-    CreateRegion(wind);
     REQUIRE(wind.Enqueue(MakeForce(1, cell, cell, WindVelocity{ 3.0f, 0.0f, 0.0f }, TinyRate)).IsSuccess());
     wind.Step();
     CHECK(FindCellVelocity(wind, cell).X > 0.0f);
@@ -654,7 +599,6 @@ TEST_CASE("A force with the Id of one placed replaces it, and a removed force pu
 {
     const CellCoord cell{ 0, 0, 0 };
     Wind wind = MakeWind(ValidDesc);
-    CreateRegion(wind);
     REQUIRE(wind.Enqueue(MakeForce(1, cell, cell, WindVelocity{ 3.0f, 0.0f, 0.0f }, StrongRate)).IsSuccess());
     REQUIRE(wind.Enqueue(MakeForce(1, cell, cell, WindVelocity{ 0.0f, -2.0f, 0.0f }, StrongRate)).IsSuccess());
     RunSteps(wind, 10);
@@ -665,7 +609,6 @@ TEST_CASE("A force with the Id of one placed replaces it, and a removed force pu
 
     // Placed and removed before the next Step, so it never pulls
     Wind removed = MakeWind(ValidDesc);
-    CreateRegion(removed);
     REQUIRE(removed.Enqueue(MakeForce(1, cell, cell, WindVelocity{ 3.0f, 0.0f, 0.0f }, StrongRate)).IsSuccess());
     REQUIRE(removed.Enqueue(RemoveWindForceCommand{ 1 }).IsSuccess());
     RunSteps(removed, 5);
@@ -677,18 +620,17 @@ TEST_CASE("Overlapping forces both pull, with the same result whatever order the
     const CellCoord shared{ 1, 0, 0 };
     const auto run = [&](bool reversed) {
         Wind wind = MakeWind(ValidDesc);
-        CreateRegion(wind);
         const SetWindForceCommand first = MakeForce(1, CellCoord{ 0, 0, 0 }, shared, WindVelocity{ 3.0f, 0.0f, 0.0f }, StrongRate);
         const SetWindForceCommand second = MakeForce(2, shared, CellCoord{ 2, 0, 0 }, WindVelocity{ 0.0f, 0.0f, 2.0f }, StrongRate);
         REQUIRE(wind.Enqueue(reversed ? second : first).IsSuccess());
         REQUIRE(wind.Enqueue(reversed ? first : second).IsSuccess());
         RunSteps(wind, 10);
-        return std::pair{ FindCellVelocity(wind, shared), GetChunkVelocities(wind, ChunkCoord{ 0, 0, 0 }) };
+        return std::pair{ FindCellVelocity(wind, shared), GetVelocities(wind) };
     };
-    const auto [sharedVelocity, chunkVelocities] = run(false);
+    const auto [sharedVelocity, velocities] = run(false);
     CAPTURE(sharedVelocity.X, sharedVelocity.Y, sharedVelocity.Z);
     CHECK(sharedVelocity.X > 0.1f);
     CHECK(sharedVelocity.Z > 0.1f);
-    const auto [reversedSharedVelocity, reversedChunkVelocities] = run(true);
-    CHECK(chunkVelocities == reversedChunkVelocities);
+    const auto [reversedSharedVelocity, reversedVelocities] = run(true);
+    CHECK(velocities == reversedVelocities);
 }

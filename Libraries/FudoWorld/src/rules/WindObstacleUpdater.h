@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "fudo/core/base/Result.h"
+#include "fudo/core/grid/CellBoxLayout.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
@@ -14,7 +15,6 @@
 #include "fudo/terrain/Terrain.h"
 #include "fudo/wind/Wind.h"
 #include "fudo/wind/WindObstacle.h"
-#include "fudo/world/World.h"
 
 namespace fudo::world::rules
 {
@@ -39,14 +39,14 @@ class WindObstacleUpdater
   public:
     /**
      * Fails with ErrorCode::InvalidArgument if the wind is finer than the terrain,
-     * or if the area, with one wind cell beyond it toward +X, +Y and +Z, reaches outside the range of the terrain's cell coordinates.
+     * or if the cells of the wind, with one cell beyond them toward +X, +Y and +Z, reach outside the range of the terrain's cell coordinates.
      *
      * @param terrainSpace Must have passed Validate().
      * @param windSpace    Must have passed Validate().
-     * @param area         Its chunks must exist in the wind, with no solid cells yet.
+     * @param windCells    The cells of the wind (wind::WindDesc::Cells), which must all be open still.
      */
     [[nodiscard]] static core::Result<WindObstacleUpdater> Create(
-        const core::GridSpace& terrainSpace, const core::GridSpace& windSpace, const WindAreaDesc& area);
+        const core::GridSpace& terrainSpace, const core::GridSpace& windSpace, const core::CellBox& windCells);
 
   public:
     // Move-only like the modules, with noexcept moves so the rule can be stored in a Result
@@ -55,7 +55,7 @@ class WindObstacleUpdater
     ~WindObstacleUpdater() = default;
 
   private:
-    WindObstacleUpdater(const core::GridSpace& terrainSpace, const core::GridSpace& windSpace, const WindAreaDesc& area);
+    WindObstacleUpdater(const core::GridSpace& terrainSpace, const core::GridSpace& windSpace, const core::CellBox& windCells);
 
   public:
     WindObstacleUpdater& operator=(const WindObstacleUpdater&) = delete;
@@ -70,36 +70,34 @@ class WindObstacleUpdater
     void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, wind::Wind& wind);
 
   private:
-    /** Notes the wind cells of the area over a terrain chunk, and the cells before them, whose faces toward + reach into it. */
+    /** Notes the wind cells over a terrain chunk, and the cells before them, whose faces toward + reach into it. */
     void NoteWindCellsOver(const core::ChunkCoord& terrainChunk);
 
-    /** Notes every wind cell of the area, one box per wind chunk. */
-    void NoteAllWindCells();
+    /** Notes wind cells whose obstacles have to be calculated again, once per cell. The cells must be in the wind. */
+    void NoteWindCells(const core::CellBox& windCells);
 
-    /** Calculates the obstacles of a box of wind cells, and gives them to the wind. */
-    void UpdateObstacles(
-        const core::CellBox& windCells, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, wind::Wind& wind);
+    /** Forgets the noted wind cells. */
+    void ClearNotedWindCells();
+
+    [[nodiscard]] wind::WindObstacle CalculateObstacle(
+        const core::CellCoord& windCell, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials) const;
 
   private:
     core::GridSpace TerrainSpace;
     core::GridSpace WindSpace;
 
-    /** The wind cells of the area. */
-    core::CellBox AreaCells;
+    /** The cells of the wind. */
+    core::CellBoxLayout WindLayout;
 
     /** The revision of the terrain at the last Update. */
     uint64_t LastSeenRevision = 0;
 
     // Only used during an Update. Kept as members, so their capacity is reused from step to step.
 
-    /**
-     * The boxes of wind cells to calculate again.
-     * Two terrain chunks in the same wind cell note the same box, and the duplicates are removed before they are calculated.
-     * Boxes over terrain chunks next to each other overlap by a cell, which is calculated for each of them.
-     */
-    std::vector<core::CellBox> ChangedWindCells;
+    /** The wind cells to calculate again, in the order they were noted. */
+    std::vector<core::CellCoord> ChangedWindCells;
 
-    /** The obstacles of one box of wind cells, along X first, then Y, then Z. */
-    std::vector<wind::WindObstacle> Obstacles;
+    /** Whether each cell of the wind is in ChangedWindCells: the cells over terrain chunks next to each other overlap. */
+    std::vector<std::uint8_t> IsWindCellChanged;
 };
 } // namespace fudo::world::rules

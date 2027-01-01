@@ -35,6 +35,23 @@ TEST_CASE("A box with Min above Max on any axis is empty", "[core][cellbox]")
     STATIC_REQUIRE(IsEmpty(CellBox{ CellCoord{ 0, 0, 1 }, CellCoord{ 0, 0, 0 } }));
 }
 
+TEST_CASE("IsInBox includes both corners and no cell beyond them on any axis", "[core][cellbox]")
+{
+    const CellBox box{ CellCoord{ -1, 2, 3 }, CellCoord{ 1, 2, 5 } };
+    CHECK(fudo::core::IsInBox(box, box.Min));
+    CHECK(fudo::core::IsInBox(box, box.Max));
+    for (int32_t axis = 0; axis < CellCoord::AxisCount; ++axis)
+    {
+        CellCoord before = box.Min;
+        --before[axis];
+        CellCoord after = box.Max;
+        ++after[axis];
+        CHECK_FALSE(fudo::core::IsInBox(box, before));
+        CHECK_FALSE(fudo::core::IsInBox(box, after));
+    }
+    CHECK_FALSE(fudo::core::IsInBox(fudo::core::EmptyCellBox, CellCoord{ 0, 0, 0 }));
+}
+
 TEST_CASE("HasMoreCellsThan compares the cell count with the limit", "[core][cellbox]")
 {
     // 2 x 3 x 4 = 24 cells

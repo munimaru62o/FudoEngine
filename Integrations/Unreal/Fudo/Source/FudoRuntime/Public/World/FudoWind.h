@@ -137,14 +137,8 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /** The world of the subsystem that created this, or null after the game world ended. It always has wind. */
     fudo::world::World* FudoWorld = nullptr;
 
-    /** The cell at the lowest X, Y and Z of the area of the wind. Set by Connect. */
-    FIntVector FirstCell = FIntVector::ZeroValue;
-
-    /**
-     * The number of cells of the area along X, Y and Z, which is the size of the velocity texture. Set by Connect.
-     * In int64: the box around chunks far apart can have more cells than int32 can count.
-     */
-    FInt64Vector CellCounts = FInt64Vector::ZeroValue;
+    /** The number of cells of the area along X, Y and Z, which is the size of the velocity texture. Set by Connect. */
+    FIntVector CellCounts = FIntVector::ZeroValue;
 
     /** Set by Connect. */
     FBox VelocityBounds = FBox(ForceInit);

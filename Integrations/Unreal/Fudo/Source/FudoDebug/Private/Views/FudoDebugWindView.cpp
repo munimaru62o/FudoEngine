@@ -10,6 +10,8 @@
 #include "Views/FudoDebugArrows.h"
 #include "World/FudoWorldSubsystem.h"
 
+#include "fudo/core/grid/CellBoxLayout.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/wind/Wind.h"
@@ -33,21 +35,17 @@ void AFudoDebugWindView::Update(const UFudoWorldSubsystem& subsystem)
     const fudo::core::GridSpace space = wind.GetSpace();
     FFudoDebugArrows arrows(FudoConversion::FromFudoLength(space.CellSize), FudoConversion::FromFudoWindVelocity(wind.GetAmbientWind()).Length());
 
-    std::vector<fudo::wind::WindVelocity> velocities(static_cast<size_t>(fudo::core::GetCellsPerChunk(space)));
-    for (int32 chunkIndex = 0; chunkIndex < wind.GetChunkCount(); ++chunkIndex)
-    {
-        wind.GetVelocities(chunkIndex, velocities);
-        const fudo::core::CellCoord firstCell = fudo::core::ChunkToCell(space, wind.GetChunkCoord(chunkIndex));
-        for (int32 index = 0; index < static_cast<int32>(velocities.size()); ++index)
+    const fudo::core::CellBoxLayout layout = wind.GetLayout();
+    std::vector<fudo::wind::WindVelocity> velocities(static_cast<size_t>(layout.GetCellCount()));
+    wind.GetVelocities(velocities);
+    size_t index = 0;
+    fudo::core::ForEachCellInBox(layout.GetCells(), [&](const fudo::core::CellCoord& cell) {
+        const FVector velocity = FudoConversion::FromFudoWindVelocity(velocities[index]);
+        ++index;
+        if (*wind.TryGetSolidShare(cell) < 1.0f)
         {
-            const fudo::core::CellCoord cell = firstCell + fudo::core::IndexToLocal(space, index);
-            if (const float* solidShare = wind.TryGetSolidShare(cell); solidShare != nullptr && *solidShare >= 1.0f)
-            {
-                continue;
-            }
-            const FVector center = FudoConversion::FromFudo(fudo::core::CellToWorldCenter(space, cell));
-            arrows.Add(center, FudoConversion::FromFudoWindVelocity(velocities[static_cast<size_t>(index)]));
+            arrows.Add(FudoConversion::FromFudo(fudo::core::CellToWorldCenter(space, cell)), velocity);
         }
-    }
+    });
     arrows.Draw(*Lines);
 }
