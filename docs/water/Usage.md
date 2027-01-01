@@ -28,7 +28,8 @@ https://github.com/user-attachments/assets/6ddfa27e-2777-43ac-b846-c21a727c4304
 - Digging or building up the terrain at runtime changes where the water flows: it flows into a hole that is dug, or stops at a wall that is built.
 - Water also flows under bridges and through tunnels and caves of the terrain. One actor draws it there with the material of the game (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)).
 - The water at any location (level, depth, velocity), from C++ and Blueprint.
-- The water as a texture for materials, to draw it the way the game wants.
+- Sources and drains, for springs and rivers that keep flowing.
+- The water as a texture for materials, to draw it the way the game wants. Niagara particles can read it too, also under the ground.
 - A component that makes physics bodies float and drift with the flow.
 
 ## Quick start
@@ -38,7 +39,7 @@ flowchart LR
     subgraph Level
         WaterArea["AFudoWaterArea<br/>where the water is"]
         Capture["AFudoCaptureArea<br/>which part of the level<br/>becomes terrain"]
-        Surface["Your water surface actor<br/>+ UFudoWaterParametersComponent"]
+        Surface["Your water surface actor<br/>+ UFudoWaterParametersComponent<br/>+ UFudoLowerWaterSurfaceComponent<br/>(under bridges and in tunnels)"]
         Body["Physics actor<br/>+ UFudoBuoyancyComponent"]
     end
     Subsystem["UFudoWorldSubsystem<br/>(created with the game world)"]
@@ -121,7 +122,7 @@ Elsewhere the height changes nothing, except for `IsUnderwater`. For sources and
 All of them are also Blueprint nodes (category Fudo | Water). The terrain is edited with `UFudoTerrain` (see [Reading and changing the terrain](../terrain/Usage.md#reading-and-changing-the-terrain)): digging into it or building it up changes where the water flows.
 
 The functions are safe to call at any time: after the game world ends, they do nothing and return the values they return on failure.
-The exception is the surface texture: once it is made, it is kept with the last water, and `GetSurfaceTexture` and `GetSurfaceBounds` still return it and its area.
+The textures are null then. Only `GetSurfaceBounds` still returns the area that the water had.
 
 ### Sources and drains
 
@@ -231,7 +232,7 @@ Particles (for example Niagara) are not handled by this component. See [Particle
 
 ## Particles (Niagara)
 
-Niagara systems read the water with `UFudoNiagaraParametersComponent`, as the surface texture and the area it covers.
+Niagara systems read the water with `UFudoNiagaraParametersComponent`: the surface texture, the area it covers, and the water under bridges and in tunnels.
 To keep floating particles on the water near the shore, blend the four columns around them with `FudoWaterBlendOnSurface`.
 See [Using the water and the wind in Niagara](../niagara/Usage.md) for the setup, the shader code and the pitfalls.
 
@@ -262,23 +263,40 @@ In play, the left mouse button digs or places stone (the right one switches betw
 
 ## Limits and troubleshooting
 
+### No water
+
 | Symptom | Cause | What to do |
 |---|---|---|
 | No water at all (`GetWater` is null) | The level has no `AFudoWaterArea`, or the settings are invalid | Place a water area. Check the log for the settings error. |
 | Water added at a location does not appear | The location is outside the area, or the volume is not more than 0 | `EnqueueAdd` returns false and logs why. Check with `IsInArea`. |
 | A source or a drain is not placed | Its box reaches outside the area, or is thinner than a column | `AddSource` and `AddDrain` return 0 and log why. Keep the box inside the area and at least a column across. |
+| Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |
+
+### Where the water flows
+
+| Symptom | Cause | What to do |
+|---|---|---|
 | Water flows through the level as if it were not there | The level was not captured into the terrain | Cover it with `AFudoCaptureArea`s with a solid material. Meshes need simple collision, must not be movable, and must block WorldDynamic (see [Capturing the level](../terrain/Usage.md#capturing-the-level)). |
 | Water flows through a thin wall | The wall is thinner than a column and was missed | Captured walls thinner than a cell fill every column they touch, so check that the wall has simple collision and is inside a capture area. A thin wall that leans can still have openings: make its collision at least one cell thick. |
 | A river on a slope is thin and fast | Nothing slows shallow water more than deep water without friction | Set `WaterBottomFriction` to about 0.013. |
 | Water piles up at the top of a river | `WaterFlowDamping` limits how much water can flow down a slope | Lower `WaterFlowDamping`, for example to 0.1. Waves in deep water then take longer to calm down. |
 | Water stops at an invisible wall | It reached the edge of the water area | Make the area larger. |
+| Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
+| Changed meshes are not reflected | The terrain was baked, or captured when play began | Bake again (`AFudoBakedTerrain`), or edit the terrain at runtime with `UFudoTerrain`. |
+
+### How the water looks
+
+| Symptom | Cause | What to do |
+|---|---|---|
 | Water flows under a bridge or through a tunnel, but is not seen there | The surface texture only holds the water on top of the highest solid cell | Add a `UFudoLowerWaterSurfaceComponent` to the actor that draws the water (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | A seam is seen at the entrance of a tunnel | The material does not hide the surface where the other one is drawn | Use `FudoWaterIsDrawnByOther` in the material (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | The water under the ground is missing in some places, with holes at the entrances | There are more than 1024 surfaces (about one for each water chunk with water under the ground), which the log reports | Make the wet passages fewer, or the columns larger. |
-| Water does not flow under a bridge or through a tunnel | It is less than one open cell high, narrower than a column, or below the bottom of the water area, or there is no terrain below it | Make it larger, make the area deeper, or put terrain below it: the bed of the river has to be captured or placed too. |
-| Water added at a location disappears into the ground | The location is below the ground, and there is an open space (e.g. a cave) there | Use a location on the ground or above it. |
+
+### Floating and speed
+
+| Symptom | Cause | What to do |
+|---|---|---|
 | Floating bodies fall through the floor | The floor exists only as Fudo terrain | Give the level real collision. Fudo terrain is not a physics collider. |
-| Changed meshes are not reflected | The terrain was baked, or captured when play began | Bake again (`AFudoBakedTerrain`), or edit the terrain at runtime with `UFudoTerrain`. |
 | The world runs slower than real time | Frames take longer than `MaxStepsPerFrame` steps | Make the area smaller, the columns larger, or `StepsPerSecond` lower. |
 
 ## Work in progress
