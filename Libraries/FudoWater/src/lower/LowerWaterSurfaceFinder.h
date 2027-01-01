@@ -136,6 +136,19 @@ class LowerWaterSurfaceArea
 };
 
 /**
+ * @struct LowerWaterSurfaceShape
+ * @brief One surface of a chunk, without its water.
+ */
+struct LowerWaterSurfaceShape
+{
+    /** The layer of the surface in each column of the area. */
+    std::vector<LowerWaterSurfaceLayer> Layers;
+
+    /** The columns with a lower layer that the surface draws, and those around them that it goes on into (see LowerWaterSurfaceWallColumns). */
+    std::vector<bool> ColumnsNearLower;
+};
+
+/**
  * @struct LowerWaterSurfaceShapes
  * @brief Everything about the surfaces of a chunk that depends only on the ground, and not on the water.
  */
@@ -159,8 +172,8 @@ struct LowerWaterSurfaceShapes
      */
     std::vector<bool> HighGroundColumns;
 
-    /** For each surface that draws something in the chunk, its layer in each column of the area. */
-    std::vector<std::vector<LowerWaterSurfaceLayer>> Surfaces;
+    /** The surfaces that draw something in the chunk. */
+    std::vector<LowerWaterSurfaceShape> Surfaces;
 };
 
 [[nodiscard]] LowerWaterSurfaceShapes FindLowerWaterSurfaceShapes(const WaterGrids& grids, const LowerWaterLayers& layers, int32_t chunk);

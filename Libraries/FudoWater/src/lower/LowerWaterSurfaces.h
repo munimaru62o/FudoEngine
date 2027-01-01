@@ -51,7 +51,7 @@ class LowerWaterSurfaces
         core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const;
 
     /** Writes where the surfaces are drawn in a chunk, as Water::GetLowerSurfaceHeights describes. */
-    bool GetHeights(int32_t chunk, std::span<WaterSurfaceHeights> heights) const;
+    bool GetHeights(int32_t chunk, std::span<HeightRange> heights) const;
 
     /**
      * The newest revision of the chunks that the surfaces of a chunk are made from, as Water::GetLowerSurfaceRevision describes.
