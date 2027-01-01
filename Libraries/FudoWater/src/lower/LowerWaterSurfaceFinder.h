@@ -65,6 +65,14 @@ class LowerWaterSurfaceArea
         return isInside(index % Size) && isInside(index / Size);
     }
 
+    /** The square of the distance between the centers of two columns, in columns. */
+    [[nodiscard]] int32_t GetSquaredDistance(int32_t first, int32_t second) const
+    {
+        const int32_t x = first % Size - second % Size;
+        const int32_t y = first / Size - second / Size;
+        return x * x + y * y;
+    }
+
     /** Calls fn(index) for the columns of the area next to one, on its four sides. */
     template <class Fn>
     void ForEachSide(int32_t index, Fn&& fn) const
@@ -89,19 +97,24 @@ class LowerWaterSurfaceArea
         }
     }
 
-    /** Calls fn(index) for a column and those around it in the area, also the diagonal ones. */
+    /** Calls fn(index) for a column and those around it in the area, also the diagonal ones, up to some columns away. */
     template <class Fn>
-    void ForEachAround(int32_t index, Fn&& fn) const
+    void ForEachAround(int32_t index, int32_t distance, Fn&& fn) const
     {
         const int32_t x = index % Size;
         const int32_t y = index / Size;
-        for (int32_t aroundY = std::max(y - 1, 0); aroundY <= std::min(y + 1, Size - 1); ++aroundY)
+        for (int32_t aroundY = std::max(y - distance, 0); aroundY <= std::min(y + distance, Size - 1); ++aroundY)
         {
-            for (int32_t aroundX = std::max(x - 1, 0); aroundX <= std::min(x + 1, Size - 1); ++aroundX)
+            for (int32_t aroundX = std::max(x - distance, 0); aroundX <= std::min(x + distance, Size - 1); ++aroundX)
             {
                 fn(aroundY * Size + aroundX);
             }
         }
+    }
+    template <class Fn>
+    void ForEachAround(int32_t index, Fn&& fn) const
+    {
+        ForEachAround(index, 1, fn);
     }
 
     /**

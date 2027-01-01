@@ -1552,6 +1552,145 @@ TEST_CASE("A passage that goes over itself has a surface for each turn", "[water
     CHECK(surfaces[0].Get(ring.front()).Level != Approx(surfaces[1].Get(ring.front()).Level).margin(1.0));
 }
 
+TEST_CASE("A shelf in the wall of a cave does not divide the surface of the lake under it", "[water][layers][surface]")
+{
+    constexpr float LakeDepth = 2.0f;
+    constexpr ColumnCoord Shelf{ 0, 0 };
+    const Scene scene = [&](const ColumnCoord& column) {
+        return column == Shelf ? Column{ 30.0f, { Gap{ 23.0f, 24.0f }, Gap{ 0.0f, 20.0f } } } : Column{ 30.0f, { Gap{ 0.0f, 25.0f } } };
+    };
+    Water water = MakeArea(ValidDesc, scene);
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, LakeDepth); });
+    water.Step();
+
+    // Each column of the lake is drawn with the lake in all columns around it
+    const ColumnBox chunk{ Shelf, ColumnCoord{ 3, 3 } };
+    fudo::core::ForEachColumnInBox(chunk, [&](const ColumnCoord& column) {
+        CAPTURE(column);
+        int32_t drawnCount = 0;
+        for (const LowerSurface& surface : GetLowerSurfaces(water, column))
+        {
+            const LowerWaterSurfaceColumn& drawn = surface.Get(column);
+            if (drawn.Depth == 0.0f || IsDrawnByOther(drawn, drawn.Level))
+            {
+                continue;
+            }
+            ++drawnCount;
+            const ColumnBox around{ column - ColumnCoord{ 1, 1 }, column + ColumnCoord{ 1, 1 } };
+            fudo::core::ForEachColumnInBox(around, [&](const ColumnCoord& next) {
+                CAPTURE(next);
+                CHECK(surface.Get(next).Level == Approx(LakeDepth));
+                CHECK(surface.Get(next).Depth == Approx(LakeDepth));
+            });
+        }
+        CHECK(drawnCount == 1);
+    });
+}
+
+TEST_CASE("The surface of a dry shelf is not drawn over the lake under it", "[water][layers][surface]")
+{
+    constexpr float LakeDepth = 2.0f;
+    constexpr ColumnCoord Shelf{ 0, 0 };
+    // Where the shelf is under the sky, it is the ground of the top layer
+    const float shelfCeiling = GENERATE(24.0f, std::numeric_limits<float>::infinity());
+    CAPTURE(shelfCeiling);
+    const Scene scene = [&](const ColumnCoord& column) {
+        if (column != Shelf)
+        {
+            return Column{ 30.0f, { Gap{ 0.0f, 25.0f } } };
+        }
+        const bool isOpen = shelfCeiling > 30.0f;
+        return isOpen ? Column{ 23.0f, { Gap{ 0.0f, 20.0f } } } : Column{ 30.0f, { Gap{ 23.0f, shelfCeiling }, Gap{ 0.0f, 20.0f } } };
+    };
+    Water water = MakeArea(ValidDesc, scene);
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, LakeDepth); });
+    water.Step();
+
+    // In a dry column, a surface is drawn at the level of the water around it
+    int32_t lakeCount = 0;
+    for (const LowerSurface& surface : GetLowerSurfaces(water, Shelf))
+    {
+        const LowerWaterSurfaceColumn& shelf = surface.Get(Shelf);
+        const bool isLake = shelf.Depth > 0.0f;
+        lakeCount += isLake ? 1 : 0;
+        CHECK(IsDrawnByOther(shelf, LakeDepth) == !isLake);
+    }
+    CHECK(lakeCount == 1);
+}
+
+TEST_CASE("The walls around a lake are drawn by exactly one surface", "[water][layers][surface]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(0, 1, 2, 3);
+    CAPTURE(desc.Space.ChunkShift);
+    constexpr float LakeDepth = 2.0f;
+    // With walls across the chunks, and a dry shelf over a part of the lake and its walls
+    constexpr float LakeRadius = 5.5f;
+    const Scene scene = [&](const ColumnCoord& column) {
+        const float distance = std::hypot(static_cast<float>(column.X), static_cast<float>(column.Y));
+        Column result{ 30.0f, {} };
+        if (column.X + column.Y > 5)
+        {
+            result.LowerGaps.push_back(Gap{ 10.0f, 12.0f });
+        }
+        if (distance < LakeRadius)
+        {
+            result.LowerGaps.push_back(Gap{ 0.0f, column.X + column.Y > 5 ? 9.0f : 11.0f });
+        }
+        return result;
+    };
+    Water water = MakeArea(desc, scene);
+    const auto isLake = [&](const ColumnCoord& column) {
+        return std::hypot(static_cast<float>(column.X), static_cast<float>(column.Y)) < LakeRadius;
+    };
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        if (isLake(column))
+        {
+            Add(water, column, 0.0, LakeDepth);
+        }
+    });
+    water.Step();
+
+    // --- How many surfaces are drawn at the level of the lake ---
+    const ColumnSpace& space = water.GetSpace();
+    std::vector<std::pair<ColumnCoord, int32_t>> drawnCounts;
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { drawnCounts.emplace_back(column, 0); });
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        const ColumnCoord first = ChunkToCell(space, water.GetDepthView(i).GetCoord());
+        // A mesh goes this far past its chunk
+        const ColumnCoord wallColumns{ LowerWaterSurfaceWallColumns, LowerWaterSurfaceWallColumns };
+        const int32_t lastLocal = GetChunkSizeInCells(space) - 1;
+        const ColumnBox mesh{ first - wallColumns, first + ColumnCoord{ lastLocal, lastLocal } + wallColumns };
+        for (const LowerSurface& surface : GetLowerSurfaces(water, first))
+        {
+            for (auto& [column, count] : drawnCounts)
+            {
+                const bool isInMesh = mesh.Min.X <= column.X && column.X <= mesh.Max.X && mesh.Min.Y <= column.Y && column.Y <= mesh.Max.Y;
+                if (!isInMesh || IsDrawnByOther(surface.Get(column), LakeDepth))
+                {
+                    continue;
+                }
+                // A dry column is drawn only next to water
+                bool isNextToWater = false;
+                const ColumnBox around{ column - ColumnCoord{ 1, 1 }, column + ColumnCoord{ 1, 1 } };
+                fudo::core::ForEachColumnInBox(
+                    around, [&](const ColumnCoord& next) { isNextToWater = isNextToWater || surface.Get(next).Depth > 0.0f; });
+                count += isNextToWater ? 1 : 0;
+            }
+        }
+    }
+
+    for (const auto& [column, count] : drawnCounts)
+    {
+        CAPTURE(column);
+        bool isNextToLake = false;
+        const ColumnBox around{ column - ColumnCoord{ 1, 1 }, column + ColumnCoord{ 1, 1 } };
+        fudo::core::ForEachColumnInBox(around, [&](const ColumnCoord& next) { isNextToLake = isNextToLake || isLake(next); });
+        CHECK(count == (isNextToLake ? 1 : 0));
+    }
+}
+
 TEST_CASE("All water is drawn by exactly one surface", "[water][layers][surface]")
 {
     WaterDesc desc = ValidDesc;

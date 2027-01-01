@@ -4,6 +4,7 @@
 #include "lower/LowerWaterSurfaceFinder.h"
 
 #include <algorithm>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -250,6 +251,16 @@ std::size_t LowerWaterSurfaceFinder::GetFoundIndex(int32_t index, int32_t layer)
 
 void LowerWaterSurfaceFinder::ForEachSurfaceFrom(bool isInChunk, core::FunctionRef<void(std::span<const LowerWaterSurfaceLayer>)> fn)
 {
+    struct Start
+    {
+        // In this order, so the layers with the same floor are in the order of their columns
+        auto operator<=>(const Start&) const = default;
+
+        float Floor;
+        int32_t Index;
+        int32_t Layer;
+    };
+    std::vector<Start> starts;
     for (int32_t index = 0; index < Area.GetCount(); ++index)
     {
         if (Area.IsInChunk(index) != isInChunk)
@@ -259,11 +270,22 @@ void LowerWaterSurfaceFinder::ForEachSurfaceFrom(bool isInChunk, core::FunctionR
         const LayerRange range = GetRange(index);
         for (int32_t layer = range.First; layer < range.End; ++layer)
         {
-            if (!FoundLayers[GetFoundIndex(index, layer)])
-            {
-                FindSurface(index, layer);
-                fn(std::span<const LowerWaterSurfaceLayer>(Surface));
-            }
+            // A column with lower layers has a top layer too
+            const LayerId& top = *Area.GetTop(index);
+            const float floor = Layers.GetSpace(Grids, LayerId{ top.Chunk, top.Column, layer }).Floor;
+            starts.push_back(Start{ floor, index, layer });
+        }
+    }
+
+    // From the lowest one up. A surface that starts at a dry shelf in the wall of a cave would take the column from the lake under it,
+    // and divide the surface of the lake there
+    std::ranges::sort(starts);
+    for (const Start& start : starts)
+    {
+        if (!FoundLayers[GetFoundIndex(start.Index, start.Layer)])
+        {
+            FindSurface(start.Index, start.Layer);
+            fn(std::span<const LowerWaterSurfaceLayer>(Surface));
         }
     }
 }

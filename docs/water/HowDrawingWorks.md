@@ -55,7 +55,7 @@ The way it finds the level near the shore is different (it looks at the column o
 The water of the [lower layers](HowItWorks.md#water-under-the-ground) is put together into **surfaces**, and each surface gets a flat mesh and a square part (a **tile**) of a second texture (see [Tiles](#tiles)).
 They are found for each chunk:
 
-1. Start at a lower layer that is in no surface yet, and go on from column to column through the lower layers that water can pass between.
+1. Start at the lowest lower layer that is in no surface yet, and go on from column to column through the lower layers that water can pass between.
 2. Add the open water in front of the entrances, 3 columns far (see [Where the surfaces meet](#where-the-surfaces-meet)).
 3. Leave the surface out if there is no water in it or right next to it.
 4. In the walls around it, go on flat with the level of the columns next to them, so the surface ends inside the wall.
@@ -92,6 +92,7 @@ The surface of the top layer and that of the lower layers meet in the open water
 Under a bridge, the top layer is the dry deck, so a surface drawn from it would fade out toward the entrance. A little in front of it, both have the same values.
 
 For each column, Fudo also gives the heights that the other surface draws at, and the material hides itself there. Otherwise the two would cover each other.
+It is the same in the walls around the water, which several surfaces can go on into, for example those of two chunks: only the one with the nearest water is drawn there.
 
 ## Particles under the ground
 
