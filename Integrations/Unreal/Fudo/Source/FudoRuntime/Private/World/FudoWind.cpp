@@ -6,11 +6,11 @@
 #include "Engine/VolumeTexture.h"
 #include "FudoConversion.h"
 #include "FudoLog.h"
-#include "RHICommandList.h"
+#include "Profiling/FudoProfiler.h"
 #include "RHIGlobals.h"
-#include "RenderingThread.h"
-#include "TextureResource.h"
+#include "Rendering/FudoFloatTexture.h"
 
+#include "fudo/core/base/Profiler.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/grid/CellBoxLayout.h"
 #include "fudo/core/space/Coord.h"
@@ -75,7 +75,7 @@ bool UFudoWind::IsInArea(const FVector& Location) const
     }
     const fudo::wind::Wind& wind = *FudoWorld->GetWind();
     const fudo::core::Result<fudo::core::CellCoord> cell = fudo::core::TryWorldToCell(wind.GetSpace(), FudoConversion::ToFudo(Location));
-    return cell.HasValue() && wind.TryGetSolidShare(*cell) != nullptr;
+    return cell.HasValue() && wind.GetLayout().Contains(*cell);
 }
 
 FVector UFudoWind::FindVelocity(const FVector& Location) const
@@ -86,32 +86,14 @@ FVector UFudoWind::FindVelocity(const FVector& Location) const
 
 UVolumeTexture* UFudoWind::GetVelocityTexture()
 {
-    if (VelocityTexture != nullptr || FudoWorld == nullptr)
+    if (FudoWorld == nullptr)
     {
-        return VelocityTexture;
-    }
-    const int32 maxSize = static_cast<int32>(GMaxVolumeTextureDimensions);
-    if (CellCounts.GetMax() > maxSize)
-    {
-        UE_LOG(LogFudo,
-            Error,
-            TEXT("GetVelocityTexture: the wind has %d x %d x %d cells, more than a volume texture can have (%d)"),
-            CellCounts.X,
-            CellCounts.Y,
-            CellCounts.Z,
-            maxSize);
         return nullptr;
     }
-
-    VelocityTexture = UVolumeTexture::CreateTransient(CellCounts.X, CellCounts.Y, CellCounts.Z, PF_A32B32G32R32F, TEXT("FudoWindVelocity"));
-    VelocityTexture->SRGB = false;
-    // Values, not colors: a shader samples it as linear colors without any decoding
-    VelocityTexture->CompressionSettings = TC_HDR;
-    VelocityTexture->Filter = TF_Bilinear;
-    VelocityTexture->AddressMode = TA_Clamp;
-    VelocityTexture->NeverStream = true;
-    VelocityTexture->UpdateResource();
-    WriteVelocityTexture();
+    if (VelocityTexture == nullptr)
+    {
+        CreateVelocityTexture();
+    }
     return VelocityTexture;
 }
 
@@ -122,45 +104,61 @@ void UFudoWind::Connect(fudo::world::World& world)
 
     const fudo::wind::Wind& wind = *world.GetWind();
     const fudo::core::CellBoxLayout layout = wind.GetLayout();
-    CellCounts = FudoConversion::FromFudoCell(layout.GetSizes());
-    const double cellSize = FudoConversion::FromFudoLength(wind.GetSpace().CellSize);
     const FVector first(FudoConversion::FromFudoCell(layout.GetCells().Min));
-    VelocityBounds = FBox(first * cellSize, (first + FVector(CellCounts)) * cellSize);
+    const FVector cellCounts(FudoConversion::FromFudoCell(layout.GetSizes()));
+    const double cellSize = FudoConversion::FromFudoLength(wind.GetSpace().CellSize);
+    VelocityBounds = FBox(first * cellSize, (first + cellCounts) * cellSize);
 }
 
 void UFudoWind::Disconnect()
 {
     FudoWorld = nullptr;
+    VelocityTexture = nullptr;
 }
 
 void UFudoWind::Update()
 {
-    if (FudoWorld != nullptr)
+    if (FudoWorld == nullptr)
     {
-        Forces.RemoveGone(*FudoWorld, &EnqueueRemoveForce);
+        return;
     }
+    Forces.RemoveGone(*FudoWorld, &EnqueueRemoveForce);
+
     // The wind is calculated only every few steps of the world, and the texture changes only then
-    if (VelocityTexture != nullptr && FudoWorld != nullptr && FudoWorld->GetWind()->GetRevision() != TextureRevision)
+    if (VelocityTexture != nullptr && FudoWorld->GetWind()->GetRevision() != TextureRevision)
     {
         WriteVelocityTexture();
     }
 }
 
-void UFudoWind::WriteVelocityTexture()
+void UFudoWind::CreateVelocityTexture()
 {
-    check(VelocityTexture != nullptr && FudoWorld != nullptr);
-    const fudo::wind::Wind& wind = *FudoWorld->GetWind();
-    TextureRevision = wind.GetRevision();
-    FTextureResource* resource = VelocityTexture->GetResource();
-    if (resource == nullptr)
+    const FIntVector cellCounts = FudoConversion::FromFudoCell(FudoWorld->GetWind()->GetLayout().GetSizes());
+    const int32 maxSize = static_cast<int32>(GMaxVolumeTextureDimensions);
+    if (cellCounts.GetMax() > maxSize)
     {
+        UE_LOG(LogFudo,
+            Error,
+            TEXT("The wind has no texture: it has %d x %d x %d cells, more than a volume texture can have (%d)"),
+            cellCounts.X,
+            cellCounts.Y,
+            cellCounts.Z,
+            maxSize);
         return;
     }
+    VelocityTexture = FudoFloatTexture::CreateVolume(cellCounts, PF_A32B32G32R32F, TF_Bilinear, TEXT("FudoWindVelocity"));
+    WriteVelocityTexture();
+}
 
-    // Both go along X, Y and Z in the same order
+void UFudoWind::WriteVelocityTexture()
+{
+    const fudo::core::ProfileScope scope(FudoProfiler::Get(), "Fudo Wind Texture");
+    const fudo::wind::Wind& wind = *FudoWorld->GetWind();
     TArray<fudo::wind::WindVelocity> velocities;
     velocities.SetNum(wind.GetLayout().GetCellCount());
     wind.GetVelocities(FudoConversion::ToFudoSpan(MakeArrayView(velocities)));
+
+    // Both go along X, Y and Z in the same order
     TArray<FLinearColor> texels;
     texels.Reserve(velocities.Num());
     for (const fudo::wind::WindVelocity& windVelocity : velocities)
@@ -168,18 +166,6 @@ void UFudoWind::WriteVelocityTexture()
         const FVector velocity = FudoConversion::FromFudoWindVelocity(windVelocity);
         texels.Emplace(static_cast<float>(velocity.X), static_cast<float>(velocity.Y), static_cast<float>(velocity.Z), 0.0f);
     }
-
-    // The render thread releases the resource only after the commands queued before, so it is still there when this runs
-    ENQUEUE_RENDER_COMMAND(FudoUpdateWindVelocityTexture)
-    ([resource, texels = MoveTemp(texels), counts = CellCounts](FRHICommandListImmediate& rhiCommandList) {
-        FRHITexture* texture = resource->GetTextureRHI();
-        if (texture == nullptr)
-        {
-            return;
-        }
-        constexpr uint32 BytesPerTexel = sizeof(FLinearColor);
-        const FUpdateTextureRegion3D region(0, 0, 0, 0, 0, 0, counts.X, counts.Y, counts.Z);
-        rhiCommandList.UpdateTexture3D(
-            texture, 0, region, counts.X * BytesPerTexel, counts.X * counts.Y * BytesPerTexel, reinterpret_cast<const uint8*>(texels.GetData()));
-    });
+    FudoFloatTexture::WriteVolume(*VelocityTexture, MoveTemp(texels));
+    TextureRevision = wind.GetRevision();
 }

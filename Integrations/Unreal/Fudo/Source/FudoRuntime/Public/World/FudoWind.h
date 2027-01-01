@@ -37,7 +37,7 @@ class FUDORUNTIME_API UFudoWind : public UObject
 {
     GENERATED_BODY()
 
-    // Calls Connect and Disconnect, which are private since nothing else may do so
+    // Calls Connect, Disconnect and Update, which are private since nothing else may do so
     friend class UFudoWorldSubsystem;
 
   public:
@@ -105,7 +105,7 @@ class FUDORUNTIME_API UFudoWind : public UObject
      * while FindVelocity gives the ambient wind itself outside the area.
      *
      * Created at the first call, and updated after each frame in which the wind was calculated, so a game that never calls this pays nothing.
-     * Null if the game world has ended before the first call, or the area has more cells along an axis than a volume texture can have.
+     * Null after the game world has ended, or if the area has more cells along an axis than a volume texture can have.
      *
      * @note It blends the centers of the cells, while FindVelocity blends their faces, so the two can differ a little.
      */
@@ -130,15 +130,15 @@ class FUDORUNTIME_API UFudoWind : public UObject
     void Update();
 
   private:
-    /** Writes the wind into the velocity texture, which must exist, while the game world has not ended. */
+    /** Makes the velocity texture, with the wind as it is now. Leaves it null if the area has too many cells for one (logged). */
+    void CreateVelocityTexture();
+
+    /** Writes the wind into the velocity texture, which must exist. */
     void WriteVelocityTexture();
 
   private:
     /** The world of the subsystem that created this, or null after the game world ended. It always has wind. */
     fudo::world::World* FudoWorld = nullptr;
-
-    /** The number of cells of the area along X, Y and Z, which is the size of the velocity texture. Set by Connect. */
-    FIntVector CellCounts = FIntVector::ZeroValue;
 
     /** Set by Connect. */
     FBox VelocityBounds = FBox(ForceInit);
@@ -146,7 +146,7 @@ class FUDORUNTIME_API UFudoWind : public UObject
     /** The revision of the wind (fudo::wind::Wind::GetRevision) that the velocity texture was last written with. */
     uint64 TextureRevision = 0;
 
-    /** Null until GetVelocityTexture is called. Kept after the game world ends, with the last wind. */
+    /** Null until GetVelocityTexture is called, and after the game world has ended. */
     UPROPERTY()
     TObjectPtr<UVolumeTexture> VelocityTexture;
 
