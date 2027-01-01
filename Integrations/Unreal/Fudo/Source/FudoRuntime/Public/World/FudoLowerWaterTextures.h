@@ -117,6 +117,9 @@ class FUDORUNTIME_API UFudoLowerWaterTextures : public UObject
     /** Finds the highest ceiling under the ground in each column. */
     void UpdateCeilings(const fudo::water::Water& water);
 
+    /** The pixels along X of the surface and heights textures. */
+    [[nodiscard]] int32 GetTextureWidth() const { return TilesPerRow * TileColumns; }
+
     /** The first pixel of a tile in the textures. */
     [[nodiscard]] FIntPoint GetFirstPixel(int32 tile) const { return FIntPoint(tile % TilesPerRow, tile / TilesPerRow) * TileColumns; }
 

@@ -207,7 +207,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
     if (FudoWorld->GetWater() != nullptr)
     {
         Water = NewObject<UFudoWater>(this);
-        Water->Connect(*FudoWorld);
+        Water->Connect(*FudoWorld, worldDesc.WaterArea);
     }
     if (FudoWorld->GetWind() != nullptr)
     {

@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <span>
+
+#include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
 
 #include "fudo/core/material/Material.h"
@@ -84,9 +87,21 @@ inline constexpr double CentimetersPerMeter = 100.0;
     return FIntVector(cell.X, cell.Y, cell.Z);
 }
 
+[[nodiscard]] inline FIntPoint FromFudoColumn(const fudo::core::ColumnCoord& column)
+{
+    return FIntPoint(column.X, column.Y);
+}
+
 [[nodiscard]] inline FIntVector FromFudoChunk(const fudo::core::ChunkCoord& chunk)
 {
     return FIntVector(chunk.X, chunk.Y, chunk.Z);
+}
+
+/** An array for the core to read or write. From a TArray: ToFudoSpan(MakeArrayView(array)). */
+template <class T>
+[[nodiscard]] std::span<T> ToFudoSpan(TArrayView<T> array)
+{
+    return std::span<T>(array.GetData(), static_cast<std::size_t>(array.Num()));
 }
 
 /**
