@@ -12,6 +12,12 @@
 /** Textures of 32-bit floats that are written again and again, to give values to materials. */
 namespace FudoFloatTexture
 {
+/** Where a pixel is in an array of pixels that goes along X first, then Y. */
+[[nodiscard]] inline int32 GetPixelIndex(const FIntPoint& pixel, int32 width)
+{
+    return pixel.Y * width + pixel.X;
+}
+
 /** Makes a texture without any values in it yet. */
 [[nodiscard]] inline UTexture2D* Create(const FIntPoint& size, EPixelFormat format, TextureFilter filter, const TCHAR* name)
 {

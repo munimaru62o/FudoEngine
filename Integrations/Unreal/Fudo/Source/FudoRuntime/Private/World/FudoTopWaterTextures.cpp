@@ -3,9 +3,8 @@
 
 #include "World/FudoTopWaterTextures.h"
 
-#include <span>
-
 #include "Engine/Texture2D.h"
+#include "FudoConversion.h"
 #include "FudoLog.h"
 #include "RenderUtils.h"
 #include "Rendering/FudoFloatTexture.h"
@@ -42,7 +41,7 @@ bool UFudoTopWaterTextures::SetUp(const fudo::water::Water& water, const FIntPoi
     for (int32 i = 0; i < water.GetChunkCount(); ++i)
     {
         const fudo::core::ColumnCoord first = fudo::core::ChunkToCell(water.GetSpace(), water.GetDepthView(i).GetCoord());
-        const FIntPoint place = (FIntPoint(first.X, first.Y) - FirstColumn) / chunkSize;
+        const FIntPoint place = (FudoConversion::FromFudoColumn(first) - FirstColumn) / chunkSize;
         ChunkIndices[place.Y * chunkCounts.X + place.X] = i;
     }
 
@@ -122,7 +121,7 @@ void UFudoTopWaterTextures::WriteSurfacePixels(const fudo::water::Water& water, 
     const fudo::core::ChunkView<float, fudo::core::ColumnSpace> groundHeights = water.GetGroundHeightView(chunk);
     const fudo::core::ColumnCoord firstColumnOfChunk = fudo::core::ChunkToCell(space, depths.GetCoord());
 
-    water.GetVelocities(chunk, std::span<fudo::water::WaterVelocity>(velocities.GetData(), static_cast<std::size_t>(velocities.Num())));
+    water.GetVelocities(chunk, FudoConversion::ToFudoSpan(velocities));
 
     for (int32 columnIndex = 0; columnIndex < velocities.Num(); ++columnIndex)
     {
@@ -130,7 +129,7 @@ void UFudoTopWaterTextures::WriteSurfacePixels(const fudo::water::Water& water, 
         const float depth = depths.GetAt(columnIndex);
         // Added in double: on high ground, a small depth added in float would be rounded away
         const double level = static_cast<double>(groundHeights.GetAt(columnIndex)) + static_cast<double>(depth);
-        const int32 pixelIndex = (column.Y - firstColumn.Y) * width + (column.X - firstColumn.X);
+        const int32 pixelIndex = FudoFloatTexture::GetPixelIndex(FudoConversion::FromFudoColumn(column) - firstColumn, width);
         pixels[pixelIndex] = FudoWaterMaterial::MakeSurfacePixel(level, depth, velocities[columnIndex]);
     }
 }
@@ -153,7 +152,7 @@ void UFudoTopWaterTextures::WriteOtherHeights(const fudo::water::Water& water)
     const int32 chunkCount = IsLowerSurfaceDrawn ? water.GetChunkCount() : 0;
     for (int32 i = 0; i < chunkCount; ++i)
     {
-        if (!water.GetLowerSurfaceHeights(i, std::span<fudo::water::WaterSurfaceHeights>(heights.GetData(), static_cast<std::size_t>(heights.Num()))))
+        if (!water.GetLowerSurfaceHeights(i, FudoConversion::ToFudoSpan(MakeArrayView(heights))))
         {
             continue;
         }
@@ -161,7 +160,7 @@ void UFudoTopWaterTextures::WriteOtherHeights(const fudo::water::Water& water)
         for (int32 columnIndex = 0; columnIndex < heights.Num(); ++columnIndex)
         {
             const fudo::core::ColumnCoord column = firstColumnOfChunk + fudo::core::IndexToLocal(space, columnIndex);
-            const int32 pixelIndex = (column.Y - FirstColumn.Y) * ColumnCounts.X + (column.X - FirstColumn.X);
+            const int32 pixelIndex = FudoFloatTexture::GetPixelIndex(FudoConversion::FromFudoColumn(column) - FirstColumn, ColumnCounts.X);
             pixels[pixelIndex] = FudoWaterMaterial::MakeHeights(heights[columnIndex]);
         }
     }

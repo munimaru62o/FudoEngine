@@ -196,8 +196,12 @@ class FUDORUNTIME_API UFudoWater : public UObject
     static float GetFullyWetDepth();
 
   private:
-    /** Makes the functions use world, which must have water and stay valid until Disconnect. */
-    void Connect(fudo::world::World& world);
+    /**
+     * Makes the functions use world, which must have water and stay valid until Disconnect.
+     *
+     * @param area The one that world was created with.
+     */
+    void Connect(fudo::world::World& world, const fudo::world::WaterAreaDesc& area);
 
     /** Makes the functions do nothing from now on. Called before the world is destroyed. */
     void Disconnect();

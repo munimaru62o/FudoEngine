@@ -81,7 +81,7 @@ bool UFudoLowerWaterTextures::SetUp(const fudo::water::Water& water, const FIntP
             maxTextureSize);
         return false;
     }
-    const int32 pixelsPerRow = TilesPerRow * TileColumns * TileColumns;
+    const int32 pixelsPerRow = GetTextureWidth() * TileColumns;
     MaxTileRows = FMath::Min3(FMath::DivideAndRoundUp(MaxTiles, TilesPerRow), maxTextureSize / TileColumns, MaxPixels / pixelsPerRow);
     if (MaxTileRows == 0)
     {
@@ -167,7 +167,7 @@ int32 UFudoLowerWaterTextures::FindOrAddTile(const FIntVector& surface)
         index = Tiles.AddDefaulted();
         // A row of tiles more in the pixels, if this one is the first in it
         const int32 rowCount = FMath::DivideAndRoundUp(Tiles.Num(), TilesPerRow);
-        const int32 pixelCount = rowCount * TilesPerRow * TileColumns * TileColumns;
+        const int32 pixelCount = rowCount * GetTextureWidth() * TileColumns;
         SurfacePixels.SetNumZeroed(pixelCount);
         HeightsPixels.SetNumZeroed(pixelCount);
     }
@@ -192,7 +192,7 @@ void UFudoLowerWaterTextures::RemoveTilesFrom(FIntVector surface)
 void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water::LowerWaterSurfaceColumn> columns)
 {
     const FIntPoint firstPixel = GetFirstPixel(index);
-    const int32 width = TilesPerRow * TileColumns;
+    const int32 width = GetTextureWidth();
     float lowest = TNumericLimits<float>::Max();
     float highest = TNumericLimits<float>::Lowest();
     for (int32 y = 0; y < TileColumns; ++y)
@@ -202,7 +202,7 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water
             const fudo::water::LowerWaterSurfaceColumn& column = columns[y * TileColumns + x];
             const FVector2f otherHeights = FudoWaterMaterial::MakeHeights(column.OtherHeights);
             const FVector2f ownHeights = FudoWaterMaterial::MakeHeights(column.OwnHeights);
-            const int32 pixelIndex = (firstPixel.Y + y) * width + firstPixel.X + x;
+            const int32 pixelIndex = FudoFloatTexture::GetPixelIndex(firstPixel + FIntPoint(x, y), width);
             SurfacePixels[pixelIndex] = FudoWaterMaterial::MakeSurfacePixel(column.Level, column.Depth, column.Velocity);
             const bool hadPlaces = HasPlaces(HeightsPixels[pixelIndex]);
             HeightsPixels[pixelIndex] = FLinearColor(otherHeights.X, otherHeights.Y, ownHeights.X, ownHeights.Y);
@@ -222,7 +222,7 @@ void UFudoLowerWaterTextures::WriteTile(int32 index, std::span<const fudo::water
 
 void UFudoLowerWaterTextures::WriteTextures()
 {
-    const int32 width = TilesPerRow * TileColumns;
+    const int32 width = GetTextureWidth();
     const int32 height = SurfacePixels.Num() / width;
     if (SurfaceTexture == nullptr || SurfaceTexture->GetSizeY() < height)
     {
@@ -248,7 +248,7 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
         pixels.Emplace(ceiling, NoPixel, NoPixel, NoPixel);
     }
 
-    const int32 width = TilesPerRow * TileColumns;
+    const int32 width = GetTextureWidth();
     for (int32 index = 0; index < Tiles.Num(); ++index)
     {
         if (!Tiles[index].Surface.IsSet())
@@ -264,13 +264,13 @@ void UFudoLowerWaterTextures::WritePixelsTexture()
             for (int32 x = 1; x + 1 < TileColumns; ++x)
             {
                 const FIntPoint place = firstPlace + FIntPoint(x, y);
-                const int32 pixelIndex = (firstPixel.Y + y) * width + firstPixel.X + x;
+                const int32 pixelIndex = FudoFloatTexture::GetPixelIndex(firstPixel + FIntPoint(x, y), width);
                 const bool isInArea = place.X >= 0 && place.Y >= 0 && place.X < ColumnCounts.X && place.Y < ColumnCounts.Y;
                 if (!isInArea || !HasPlaces(HeightsPixels[pixelIndex]))
                 {
                     continue;
                 }
-                FLinearColor& found = pixels[place.Y * ColumnCounts.X + place.X];
+                FLinearColor& found = pixels[FudoFloatTexture::GetPixelIndex(place, ColumnCounts.X)];
                 for (float* channel : { &found.G, &found.B, &found.A })
                 {
                     if (*channel == NoPixel)
@@ -291,7 +291,8 @@ void UFudoLowerWaterTextures::UpdateCeilings(const fudo::water::Water& water)
     for (int32 i = 0; i < water.GetChunkCount(); ++i)
     {
         water.ForEachLowerLayer(i, [&](const fudo::core::ColumnCoord& column, const fudo::water::WaterLayer& layer) {
-            float& ceiling = Ceilings[(column.Y - FirstColumn.Y) * ColumnCounts.X + column.X - FirstColumn.X];
+            const int32 pixelIndex = FudoFloatTexture::GetPixelIndex(FudoConversion::FromFudoColumn(column) - FirstColumn, ColumnCounts.X);
+            float& ceiling = Ceilings[pixelIndex];
             ceiling = std::max(ceiling, static_cast<float>(FudoConversion::FromFudoLength(layer.Ceiling)));
         });
     }

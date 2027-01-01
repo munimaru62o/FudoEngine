@@ -178,32 +178,19 @@ float UFudoWater::GetFullyWetDepth()
     return static_cast<float>(FudoConversion::FromFudoLength(fudo::water::FullyWetDepth));
 }
 
-void UFudoWater::Connect(fudo::world::World& world)
+void UFudoWater::Connect(fudo::world::World& world, const fudo::world::WaterAreaDesc& area)
 {
     check(world.GetWater() != nullptr);
     FudoWorld = &world;
 
-    // --- The area of the water: the box around its chunks ---
-    // The world creates every chunk of the area, which has at least one
-    const fudo::water::Water& water = *world.GetWater();
-    check(water.GetChunkCount() > 0);
-
-    const fudo::core::ColumnSpace space = water.GetSpace();
-    FIntPoint firstChunk(TNumericLimits<int32>::Max(), TNumericLimits<int32>::Max());
-    FIntPoint lastChunk(TNumericLimits<int32>::Min(), TNumericLimits<int32>::Min());
-
-    for (int32 i = 0; i < water.GetChunkCount(); ++i)
-    {
-        const fudo::core::ColumnChunkCoord chunk = water.GetDepthView(i).GetCoord();
-        firstChunk = FIntPoint(FMath::Min(firstChunk.X, chunk.X), FMath::Min(firstChunk.Y, chunk.Y));
-        lastChunk = FIntPoint(FMath::Max(lastChunk.X, chunk.X), FMath::Max(lastChunk.Y, chunk.Y));
-    }
-    const int32 chunkSize = fudo::core::GetChunkSizeInCells(space);
-    const fudo::core::ColumnCoord first = fudo::core::ChunkToCell(space, fudo::core::ColumnChunkCoord{ firstChunk.X, firstChunk.Y });
-    FirstColumn = FIntPoint(first.X, first.Y);
+    // --- The area of the water ---
+    const fudo::core::ColumnSpace space = world.GetWater()->GetSpace();
+    FirstColumn = FudoConversion::FromFudoColumn(fudo::core::ChunkToCell(space, area.MinChunk));
     // In int64 and double: the far edge of a chunk at the end of the coordinates is one past int32
-    const FInt64Point chunkCounts = FInt64Point(lastChunk) - FInt64Point(firstChunk) + FInt64Point(1, 1);
-    ColumnCounts = chunkCounts * chunkSize;
+    const FInt64Point firstChunk(area.MinChunk.X, area.MinChunk.Y);
+    const FInt64Point lastChunk(area.MaxChunk.X, area.MaxChunk.Y);
+    const FInt64Point chunkCounts = lastChunk - firstChunk + FInt64Point(1, 1);
+    ColumnCounts = chunkCounts * fudo::core::GetChunkSizeInCells(space);
 
     const double columnSize = FudoConversion::FromFudoLength(space.CellSize);
     const FVector2D min = FVector2D(FirstColumn) * columnSize;
