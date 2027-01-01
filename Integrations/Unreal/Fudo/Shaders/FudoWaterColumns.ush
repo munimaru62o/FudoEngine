@@ -104,6 +104,18 @@ int2 FudoWaterGetLowerPixel(float pixel, float2 textureSize)
 }
 
 /**
+ * Whether the water of a pixel of the lower textures is the one at a height.
+ *
+ * @param pixel   Its number in the pixels texture. Below 0 for none.
+ * @param heights The heights texture at it.
+ * @param height  cm.
+ */
+bool FudoWaterIsLowerPixelAt(float pixel, float4 heights, float height)
+{
+    return pixel >= 0.0 && height >= heights.b && height <= heights.a;
+}
+
+/**
  * Which pixel of the lower textures has the water at the height of a place, or FUDO_WATER_TOP_PIXEL or FUDO_WATER_DRY_PIXEL.
  * In the ground, a place belongs to the nearest water over or under it.
  *
@@ -113,9 +125,9 @@ int2 FudoWaterGetLowerPixel(float pixel, float2 textureSize)
  */
 float FudoWaterChooseLowerPixel(float4 pixels, float4 firstHeights, float4 secondHeights, float4 thirdHeights, float height)
 {
-    const bool isFirst = pixels.g >= 0.0 && height >= firstHeights.b && height <= firstHeights.a;
-    const bool isSecond = pixels.b >= 0.0 && height >= secondHeights.b && height <= secondHeights.a;
-    const bool isThird = pixels.a >= 0.0 && height >= thirdHeights.b && height <= thirdHeights.a;
+    const bool isFirst = FudoWaterIsLowerPixelAt(pixels.g, firstHeights, height);
+    const bool isSecond = FudoWaterIsLowerPixelAt(pixels.b, secondHeights, height);
+    const bool isThird = FudoWaterIsLowerPixelAt(pixels.a, thirdHeights, height);
     const float other = height <= pixels.r ? FUDO_WATER_DRY_PIXEL : FUDO_WATER_TOP_PIXEL;
     return isFirst ? pixels.g : (isSecond ? pixels.b : (isThird ? pixels.a : other));
 }
