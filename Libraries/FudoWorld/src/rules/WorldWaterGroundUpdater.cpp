@@ -42,8 +42,7 @@ WaterGroundUpdater::WaterGroundUpdater(const core::GridSpace& terrainSpace, cons
 
 void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, water::Water& water)
 {
-    ChangedWaterChunks.clear();
-    ChangedWaterChunkSet.clear();
+    ChangedWaterChunks.Clear();
 
     const core::ChangeReadResult result =
         terrainModule.ForEachChangedChunk(LastSeenRevision, [this](const terrain::TerrainChunkChange& change) { NoteWaterChunksOver(change.Coord); });
@@ -54,7 +53,7 @@ void WaterGroundUpdater::Update(const terrain::Terrain& terrainModule, const cor
     }
     LastSeenRevision = result.Revision;
 
-    for (const core::ColumnChunkCoord& chunk : ChangedWaterChunks)
+    for (const core::ColumnChunkCoord& chunk : ChangedWaterChunks.GetChunks())
     {
         CalculateGround(chunk, terrainModule, materials);
         const core::ValidationResult set = water.SetGroundHeights(chunk, GroundHeights, LowerLayers);
@@ -70,21 +69,13 @@ void WaterGroundUpdater::NoteWaterChunksOver(const core::ChunkCoord& terrainChun
         core::ColumnChunkCoord{ std::max(waterChunks.Min.X, Area.MinChunk.X), std::max(waterChunks.Min.Y, Area.MinChunk.Y) },
         core::ColumnChunkCoord{ std::min(waterChunks.Max.X, Area.MaxChunk.X), std::min(waterChunks.Max.Y, Area.MaxChunk.Y) },
     };
-    core::ForEachColumnChunkInBox(chunksInArea, [this](const core::ColumnChunkCoord& chunk) { NoteWaterChunk(chunk); });
+    core::ForEachColumnChunkInBox(chunksInArea, [this](const core::ColumnChunkCoord& chunk) { ChangedWaterChunks.Add(chunk); });
 }
 
 void WaterGroundUpdater::NoteAllWaterChunks()
 {
     const core::ColumnChunkBox area{ Area.MinChunk, Area.MaxChunk };
-    core::ForEachColumnChunkInBox(area, [this](const core::ColumnChunkCoord& chunk) { NoteWaterChunk(chunk); });
-}
-
-void WaterGroundUpdater::NoteWaterChunk(const core::ColumnChunkCoord& chunk)
-{
-    if (ChangedWaterChunkSet.insert(chunk).second)
-    {
-        ChangedWaterChunks.push_back(chunk);
-    }
+    core::ForEachColumnChunkInBox(area, [this](const core::ColumnChunkCoord& chunk) { ChangedWaterChunks.Add(chunk); });
 }
 
 void WaterGroundUpdater::CalculateGround(

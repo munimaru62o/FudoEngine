@@ -4,6 +4,7 @@
 #include "fudo/terrain/Terrain.h"
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -15,9 +16,13 @@
 
 #include "fudo/core/base/FunctionRef.h"
 #include "fudo/core/geometry/CellTraversal.h"
+#include "fudo/core/grid/DenseChunkedGrid.h"
+#include "fudo/core/material/Material.h"
 #include "fudo/core/space/BoxChunks.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
+#include "fudo/core/space/Coord.h"
+#include "fudo/core/space/GridSpace.h"
 
 namespace fudo::terrain
 {
@@ -37,6 +42,43 @@ core::ValidationResult CheckEdit(const FillBoxCommand& command)
         return core::MakeError(core::ErrorCode::InvalidArgument, "the box of the edit has Min above Max on an axis");
     }
     return core::MakeSuccess();
+}
+
+/**
+ * Calls fn for every cell of a box that a solid material (MaterialDef::IsSolid) fills, chunk by chunk.
+ * Cells in no chunk are empty, so they are left out.
+ *
+ * @param fn Called as fn(const core::CellCoord& cell, uint8_t fill), with the cell in the terrain's own cell coordinates and its TerrainCell::Fill.
+ */
+template <class Fn>
+    requires std::invocable<Fn&, const core::CellCoord&, uint8_t>
+void ForEachSolidCell(const core::DenseChunkedGrid<TerrainCell>& grid, const core::CellBox& box, const core::MaterialRegistry& materials, Fn&& fn)
+{
+    const core::GridSpace& space = grid.GetSpace();
+    core::ForEachChunkInBox(space, box, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
+        const std::span<const TerrainCell> cells = grid.FindChunkData(chunk);
+        if (cells.empty())
+        {
+            return;
+        }
+        const core::CellCoord origin = core::ChunkToCell(space, chunk);
+        for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
+        {
+            for (int32_t y = local.Min.Y; y <= local.Max.Y; ++y)
+            {
+                // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
+                std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.Min.X, y, z }));
+                for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++index)
+                {
+                    const TerrainCell& cell = cells[index];
+                    if (materials.Get(cell.Material).IsSolid)
+                    {
+                        std::invoke(fn, origin + core::CellCoord{ x, y, z }, cell.Fill);
+                    }
+                }
+            }
+        }
+    });
 }
 } // namespace
 
@@ -82,12 +124,11 @@ void Terrain::ApplyCommands()
 {
     Commands.ConsumeAll([this](const EditCommand& command) { std::visit([this](const auto& edit) { Apply(edit); }, command); });
 
-    for (const core::ChunkCoord& chunk : ChangedChunks)
+    for (const core::ChunkCoord& chunk : ChangedChunks.GetChunks())
     {
         Changes.MarkChanged(chunk);
     }
-    ChangedChunks.clear();
-    ChangedChunkSet.clear();
+    ChangedChunks.Clear();
 }
 
 std::optional<TerrainGround> Terrain::FindGround(const core::ColumnCoord& column, const core::MaterialRegistry& materials) const
@@ -170,32 +211,9 @@ double Terrain::GetSolidShare(const core::CellBox& cells, const core::MaterialRe
     {
         return 0.0;
     }
-    const core::GridSpace& space = Cells.GetSpace();
     // The fills are summed as integers, so a box that solid cells fill to the top gives exactly 1
     uint64_t solidFillSum = 0;
-    core::ForEachChunkInBox(space, cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
-        const std::span<const TerrainCell> chunkCells = Cells.FindChunkData(chunk);
-        if (chunkCells.empty())
-        {
-            return;
-        }
-        for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
-        {
-            for (int32_t y = local.Min.Y; y <= local.Max.Y; ++y)
-            {
-                // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
-                std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.Min.X, y, z }));
-                for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++index)
-                {
-                    const TerrainCell& cell = chunkCells[index];
-                    if (materials.Get(cell.Material).IsSolid)
-                    {
-                        solidFillSum += cell.Fill;
-                    }
-                }
-            }
-        }
-    });
+    ForEachSolidCell(Cells, cells, materials, [&](const core::CellCoord&, uint8_t fill) { solidFillSum += fill; });
     // In double, since the number of cells can be beyond int64_t for a huge box
     double cellCount = 1.0;
     for (int32_t axis = 0; axis < core::CellCoord::AxisCount; ++axis)
@@ -213,7 +231,6 @@ double Terrain::GetBlockedShare(const core::CellBox& cells, int32_t axis, const 
     {
         return 0.0;
     }
-    const core::GridSpace& space = Cells.GetSpace();
     // The two axes across the lines, and the number of lines along each.
     // In int64_t, since a box can reach across the whole range of cell coordinates
     const auto [acrossAxisA, acrossAxisB] = core::CellCoord::GetOtherAxes(axis);
@@ -222,36 +239,13 @@ double Terrain::GetBlockedShare(const core::CellBox& cells, int32_t axis, const 
     // How far each line is blocked, as a fill (0 to FullFill), the largest of the cells on it.
     // The cells of a line can be in several chunks, so they are gathered for every line before they are summed
     std::vector<uint8_t> lineFills(static_cast<std::size_t>(lineCountA * lineCountB), uint8_t{ 0 });
-    core::ForEachChunkInBox(space, cells, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
-        const std::span<const TerrainCell> chunkCells = Cells.FindChunkData(chunk);
-        if (chunkCells.empty())
-        {
-            return;
-        }
-        const core::CellCoord origin = core::ChunkToCell(space, chunk);
-        for (int32_t z = local.Min.Z; z <= local.Max.Z; ++z)
-        {
-            for (int32_t y = local.Min.Y; y <= local.Max.Y; ++y)
-            {
-                // X is the fastest axis of the chunk's array, so the cells of a row are next to each other
-                std::size_t index = static_cast<std::size_t>(core::LocalToIndex(space, core::CellCoord{ local.Min.X, y, z }));
-                for (int32_t x = local.Min.X; x <= local.Max.X; ++x, ++index)
-                {
-                    const TerrainCell& cell = chunkCells[index];
-                    if (cell.Fill == 0 || !materials.Get(cell.Material).IsSolid)
-                    {
-                        continue;
-                    }
-                    const core::CellCoord coord = origin + core::CellCoord{ x, y, z };
-                    const int64_t lineA = int64_t{ coord[acrossAxisA] } - cells.Min[acrossAxisA];
-                    const int64_t lineB = int64_t{ coord[acrossAxisB] } - cells.Min[acrossAxisB];
-                    uint8_t& lineFill = lineFills[static_cast<std::size_t>(lineB * lineCountA + lineA)];
-                    // The fill starts at the bottom, so it blocks a line along Z completely
-                    const uint8_t blockedFill = axis == core::AxisZ ? FullFill : cell.Fill;
-                    lineFill = std::max(lineFill, blockedFill);
-                }
-            }
-        }
+    ForEachSolidCell(Cells, cells, materials, [&](const core::CellCoord& cell, uint8_t fill) {
+        const int64_t lineA = int64_t{ cell[acrossAxisA] } - cells.Min[acrossAxisA];
+        const int64_t lineB = int64_t{ cell[acrossAxisB] } - cells.Min[acrossAxisB];
+        uint8_t& lineFill = lineFills[static_cast<std::size_t>(lineB * lineCountA + lineA)];
+        // The fill starts at the bottom, so it blocks a line along Z completely
+        const uint8_t blockedFill = axis == core::AxisZ ? FullFill : fill;
+        lineFill = std::max(lineFill, blockedFill);
     });
     // The fills are summed as integers, so a box with every line blocked completely gives exactly 1
     uint64_t blockedFillSum = 0;
@@ -316,20 +310,9 @@ void Terrain::GetHighestSolidFills(
         core::CellCoord{ columns.Min.X, columns.Min.Y, firstZ },
         core::CellCoord{ columns.Max.X, columns.Max.Y, firstZ + lastLocal },
     };
-    core::ForEachChunkInBox(space, box, [&](const core::ChunkCoord& chunk, const core::CellBox& local) {
-        const std::span<const TerrainCell> cells = Cells.FindChunkData(chunk);
-        if (cells.empty())
-        {
-            return;
-        }
-        core::ForEachCellInBox(local, [&](const core::CellCoord& cell) {
-            const TerrainCell& terrainCell = cells[static_cast<std::size_t>(core::LocalToIndex(space, cell))];
-            if (materials.Get(terrainCell.Material).IsSolid)
-            {
-                uint8_t& fill = fills[static_cast<std::size_t>(cell.Z)];
-                fill = std::max(fill, terrainCell.Fill);
-            }
-        });
+    ForEachSolidCell(Cells, box, materials, [&](const core::CellCoord& cell, uint8_t fill) {
+        uint8_t& highestFill = fills[static_cast<std::size_t>(cell.Z - firstZ)];
+        highestFill = std::max(highestFill, fill);
     });
 }
 
@@ -342,27 +325,10 @@ std::span<TerrainCell> Terrain::CreateChunk(const core::ChunkCoord& chunk)
 
 void Terrain::Apply(const SetMaterialCommand& command)
 {
-    const TerrainCell value = MakeTerrainCell(command.Material, command.Fill);
     const core::GridSpace& space = Cells.GetSpace();
-    const core::ChunkCoord chunk = core::CellToChunk(space, command.Cell);
-    std::span<TerrainCell> cells = Cells.FindChunkData(chunk);
-    if (cells.empty())
-    {
-        // A missing chunk is all empty, so emptying a cell changes nothing
-        if (value == TerrainCell{})
-        {
-            return;
-        }
-        cells = CreateChunk(chunk);
-    }
-
-    TerrainCell& target = cells[static_cast<std::size_t>(core::LocalToIndex(space, core::CellToLocal(space, command.Cell)))];
-    if (target == value)
-    {
-        return;
-    }
-    target = value;
-    NoteChanged(chunk);
+    const core::CellCoord local = core::CellToLocal(space, command.Cell);
+    const core::CellBox oneCell{ local, local };
+    FillChunk(core::CellToChunk(space, command.Cell), oneCell, MakeTerrainCell(command.Material, command.Fill));
 }
 
 void Terrain::Apply(const FillBoxCommand& command)
@@ -407,15 +373,7 @@ void Terrain::FillChunk(const core::ChunkCoord& chunk, const core::CellBox& loca
     }
     if (hasChanged)
     {
-        NoteChanged(chunk);
-    }
-}
-
-void Terrain::NoteChanged(const core::ChunkCoord& chunk)
-{
-    if (ChangedChunkSet.insert(chunk).second)
-    {
-        ChangedChunks.push_back(chunk);
+        ChangedChunks.Add(chunk);
     }
 }
 } // namespace fudo::terrain

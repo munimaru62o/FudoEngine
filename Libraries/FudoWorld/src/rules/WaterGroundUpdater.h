@@ -5,10 +5,10 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <unordered_set>
 #include <vector>
 
 #include "fudo/core/base/Result.h"
+#include "fudo/core/grid/UniqueChunkList.h"
 #include "fudo/core/material/Material.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
@@ -60,8 +60,7 @@ class WaterGroundUpdater
         const core::GridSpace& terrainSpace, const core::ColumnSpace& waterSpace, const WaterAreaDesc& area);
 
   public:
-    // Move-only like the modules, with noexcept moves so the rule can be stored in a Result.
-    // Some standard libraries do not mark that of unordered_set, but without exceptions a failed allocation stops the program either way.
+    // Move-only like the modules, with noexcept moves so the rule can be stored in a Result
     WaterGroundUpdater(const WaterGroundUpdater&) = delete;
     WaterGroundUpdater(WaterGroundUpdater&&) noexcept = default;
     ~WaterGroundUpdater() = default;
@@ -81,14 +80,11 @@ class WaterGroundUpdater
     void Update(const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials, water::Water& water);
 
   private:
-    /** Notes the water chunks of the area over a terrain chunk. */
+    /** Adds the water chunks of the area over a terrain chunk to ChangedWaterChunks. */
     void NoteWaterChunksOver(const core::ChunkCoord& terrainChunk);
 
-    /** Notes every water chunk of the area. */
+    /** Adds every water chunk of the area to ChangedWaterChunks. */
     void NoteAllWaterChunks();
-
-    /** Notes a water chunk whose ground has to be calculated again, once per chunk. */
-    void NoteWaterChunk(const core::ColumnChunkCoord& chunk);
 
     /** Fills GroundHeights and LowerLayers with those of a water chunk. */
     void CalculateGround(const core::ColumnChunkCoord& waterChunk, const terrain::Terrain& terrainModule, const core::MaterialRegistry& materials);
@@ -103,11 +99,8 @@ class WaterGroundUpdater
 
     // Only used during an Update. Kept as members, so their capacity is reused from step to step.
 
-    /** The water chunks to calculate again, in the order they were noted. */
-    std::vector<core::ColumnChunkCoord> ChangedWaterChunks;
-
-    /** The same chunks, to tell quickly whether a chunk is already in ChangedWaterChunks. */
-    std::unordered_set<core::ColumnChunkCoord, core::ChunkCoordHash> ChangedWaterChunkSet;
+    /** The water chunks whose ground has to be calculated again. */
+    core::UniqueChunkList<core::ColumnChunkCoord> ChangedWaterChunks;
 
     /** The ground heights of one water chunk, in the order of LocalToIndex. */
     std::vector<float> GroundHeights;

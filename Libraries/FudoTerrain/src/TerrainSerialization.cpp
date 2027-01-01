@@ -282,7 +282,7 @@ core::Result<Terrain> Deserialize(const TerrainDesc& desc, const core::MaterialR
         {
             return core::Unexpected{ read.GetError() };
         }
-        terrain->NoteChanged(chunk);
+        terrain->ChangedChunks.Add(chunk);
     }
     if (!reader.IsAtEnd())
     {
