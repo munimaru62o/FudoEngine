@@ -30,18 +30,20 @@ template <class ReadFace, class ReadOutside>
 {
     core::CellCoord first;
     std::array<float, core::CellCoord::AxisCount> fractions{};
-    for (int32_t d = 0; d < core::CellCoord::AxisCount; ++d)
+    for (int32_t posAxis = 0; posAxis < core::CellCoord::AxisCount; ++posAxis)
     {
         // At the centers of the cells along the other axes
-        const double faceOffset = d == axis ? 1.0 : 0.5;
-        const core::AxisBlend blend = core::GetAxisBlend(pos[d], cellSize, faceOffset);
+        const double faceOffset = posAxis == axis ? 1.0 : 0.5;
+        const core::AxisBlend blend = core::GetAxisBlend(pos[posAxis], cellSize, faceOffset);
         // From -1 to the size - 1, since pos is in the layout. First itself can be one past int32_t
-        first[d] = static_cast<int32_t>(blend.First - layout.GetCells().Min[d]);
-        fractions[d] = static_cast<float>(blend.Fraction);
+        first[posAxis] = static_cast<int32_t>(blend.First - layout.GetCells().Min[posAxis]);
+        fractions[posAxis] = static_cast<float>(blend.Fraction);
     }
     const core::CellCoord last = first + core::CellCoord{ 1, 1, 1 };
 
-    // In the order of BlendCorners: along X first, then Y, then Z
+    // In the order of BlendCorners: along X first, then Y, then Z.
+    // So each bit of the number of a corner (0 to 7) tells its side along one axis, 0 for first and 1 for last:
+    // the lowest bit for X, the next for Y, the highest for Z (e.g. 5 = 0b101 is last along X and Z, and first along Y)
     std::array<float, 8> corners{};
     if (layout.ContainsLocal(first) && layout.ContainsLocal(last))
     {
@@ -51,6 +53,7 @@ template <class ReadFace, class ReadOutside>
         const std::size_t nextZ = layout.GetStride(core::AxisZ);
         for (std::size_t i = 0; i < corners.size(); ++i)
         {
+            // From the index of first, one step along each axis whose bit is 1 (a step along X is 1)
             corners[i] = std::invoke(readFace, base + (i & 1) + ((i >> 1) & 1) * nextY + ((i >> 2) & 1) * nextZ);
         }
     }

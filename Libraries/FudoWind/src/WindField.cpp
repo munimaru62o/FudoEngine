@@ -82,8 +82,8 @@ void WindField::UpdateFreeFacesOfLayer(int32_t z)
             {
                 core::CellCoord next = local;
                 ++next[axis];
-                const std::size_t a = static_cast<std::size_t>(axis);
-                FreeShares[a][index] = IsAmbientFace(isInside, IsInside(next), AmbientWind[axis]) ? 0.0f : OpenShares[a][index];
+                const std::size_t axisIndex = static_cast<std::size_t>(axis);
+                FreeShares[axisIndex][index] = IsAmbientFace(isInside, IsInside(next), AmbientWind[axis]) ? 0.0f : OpenShares[axisIndex][index];
             }
         }
     }
@@ -124,9 +124,9 @@ void WindField::AdvectLayer(int32_t z, int32_t axis, double stepSeconds)
 {
     const core::CellCoord sizes = Layout.GetSizes();
     const double halfCell = Space.CellSize / 2.0;
-    const std::size_t a = static_cast<std::size_t>(axis);
-    const std::vector<float>& freeShares = FreeShares[a];
-    std::vector<float>& advectedVelocities = AdvectedVelocities[a];
+    const std::size_t axisIndex = static_cast<std::size_t>(axis);
+    const std::vector<float>& freeShares = FreeShares[axisIndex];
+    std::vector<float>& advectedVelocities = AdvectedVelocities[axisIndex];
     std::size_t index = Layout.ToIndex(core::CellCoord{ 0, 0, z });
     for (int32_t y = 0; y < sizes.Y; ++y)
     {
@@ -135,7 +135,7 @@ void WindField::AdvectLayer(int32_t z, int32_t axis, double stepSeconds)
             if (freeShares[index] <= 0.0f)
             {
                 // Fixed: a closed face has no wind, even where the ambient wind would blow
-                advectedVelocities[index] = OpenShares[a][index] > 0.0f ? AmbientWind[axis] : 0.0f;
+                advectedVelocities[index] = OpenShares[axisIndex][index] > 0.0f ? AmbientWind[axis] : 0.0f;
                 continue;
             }
             const core::CellCoord local{ x, y, z };
@@ -143,10 +143,10 @@ void WindField::AdvectLayer(int32_t z, int32_t axis, double stepSeconds)
             // Beyond the box, the ambient wind blows in
             core::WorldPos from = core::CellToWorldCenter(Space, Layout.GetCells().Min + local);
             from[axis] += halfCell;
-            for (int32_t d = 0; d < AxisCount; ++d)
+            for (int32_t posAxis = 0; posAxis < AxisCount; ++posAxis)
             {
-                const double velocity = d == axis ? Velocities[a][index] : BlendAtFace(local, index, axis, d);
-                from[d] -= velocity * stepSeconds;
+                const double velocity = posAxis == axis ? Velocities[axisIndex][index] : BlendAtFace(local, index, axis, posAxis);
+                from[posAxis] -= velocity * stepSeconds;
             }
             advectedVelocities[index] = SampleVelocity(from, axis);
         }
@@ -365,8 +365,8 @@ float WindField::SampleVelocity(const core::WorldPos& pos, int32_t axis) const
 
 float WindField::GetAverageVelocity(std::size_t index, int32_t axis) const
 {
-    const std::size_t a = static_cast<std::size_t>(axis);
-    return OpenShares[a][index] * Velocities[a][index];
+    const std::size_t axisIndex = static_cast<std::size_t>(axis);
+    return OpenShares[axisIndex][index] * Velocities[axisIndex][index];
 }
 
 float WindField::GetAverageEdgeVelocity(std::size_t index, int32_t axis) const

@@ -64,7 +64,7 @@ bool UFudoWind::RemoveForce(int32 ForceId)
 
 FVector UFudoWind::GetAmbientWind() const
 {
-    return FudoWorld != nullptr ? FudoConversion::FromFudoWindVelocity(FudoWorld->GetWind()->GetAmbientWind()) : FVector::ZeroVector;
+    return FudoWorld ? FudoConversion::FromFudoWindVelocity(FudoWorld->GetWind()->GetAmbientWind()) : FVector::ZeroVector;
 }
 
 bool UFudoWind::IsInArea(const FVector& Location) const
@@ -80,8 +80,8 @@ bool UFudoWind::IsInArea(const FVector& Location) const
 
 FVector UFudoWind::FindVelocity(const FVector& Location) const
 {
-    return FudoWorld != nullptr ? FudoConversion::FromFudoWindVelocity(FudoWorld->GetWind()->FindVelocity(FudoConversion::ToFudo(Location)))
-                                : FVector::ZeroVector;
+    return FudoWorld ? FudoConversion::FromFudoWindVelocity(FudoWorld->GetWind()->FindVelocity(FudoConversion::ToFudo(Location)))
+                     : FVector::ZeroVector;
 }
 
 UVolumeTexture* UFudoWind::GetVelocityTexture()

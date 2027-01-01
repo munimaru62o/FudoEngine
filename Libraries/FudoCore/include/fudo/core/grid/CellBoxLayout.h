@@ -92,7 +92,15 @@ class CellBoxLayout
     [[nodiscard]] std::size_t GetStride(int32_t axis) const
     {
         FUDO_ASSERT_MSG(axis >= 0 && axis < CellCoord::AxisCount, "the axis must be 0, 1 or 2");
-        return static_cast<std::size_t>(axis == AxisX ? 1 : axis == AxisY ? Sizes.X : Sizes.X * Sizes.Y);
+        if (axis == AxisX)
+        {
+            return 1;
+        }
+        if (axis == AxisY)
+        {
+            return static_cast<std::size_t>(Sizes.X);
+        }
+        return static_cast<std::size_t>(Sizes.X * Sizes.Y);
     }
 
   private:
