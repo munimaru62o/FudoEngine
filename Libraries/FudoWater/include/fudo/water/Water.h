@@ -31,6 +31,7 @@ namespace fudo::water
 class LowerWater;
 class LowerWaterSurfaces;
 class TopWater;
+class WaterRest;
 struct ColumnWater;
 struct LayerId;
 struct WaterGrids;
@@ -295,7 +296,7 @@ class Water
      * The value of GetRevision when something in the i-th chunk last changed: its ground, or the depth or the velocity in any of its layers.
      * So a reader (e.g. what draws the water) keeps the GetRevision of its last read, and reads only the chunks with a higher one.
      *
-     * @note It also goes up where the water only could have changed: in and next to every chunk with water, even if the water is still.
+     * @note It also goes up where the water only could have changed: in and next to every chunk with water, unless it rests (see WaterDesc::RestFlow).
      */
     [[nodiscard]] uint64_t GetChunkRevision(int32_t index) const { return ChunkRevisions[static_cast<std::size_t>(index)]; }
 
@@ -340,10 +341,16 @@ class Water
     [[nodiscard]] const WaterGrids& GetTopGrids() const;
     [[nodiscard]] const LowerWater& GetLower() const { return *Lower; }
 
+    /** Lets the next steps calculate a chunk, also if its water rests. To be called when something other than the flows changes its water. */
+    void WakeUp(int32_t index);
+
     // The first parts of a Step
 
     void ApplyCommands();
     void ApplySourcesAndDrains();
+
+    /** Finds the chunks that this step can leave out because their water stands still. */
+    void UpdateRest(float restFlow);
 
     /** The last part of a Step: updates the revisions of the chunks that it calculated. */
     void UpdateChunkRevisions();
@@ -374,6 +381,7 @@ class Water
 
     std::unique_ptr<TopWater> Top;
     std::unique_ptr<LowerWater> Lower;
+    std::unique_ptr<WaterRest> Rest;
     /** It reads Top and Lower, which stay at the same place when the water is moved. */
     std::unique_ptr<LowerWaterSurfaces> LowerSurfaces;
 };

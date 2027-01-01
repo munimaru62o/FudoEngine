@@ -8,6 +8,7 @@
 
 #include "WaterFlow.h"
 #include "WaterGrids.h"
+#include "WaterRest.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 
@@ -40,17 +41,20 @@ class TopWater
     // and reads only what the parts before it wrote, so the result does not depend on the order of the chunks.
 
     /** Updates the flows, with the friction. Also finds which chunks the step has to calculate, from the water at its start. */
-    void UpdateFlows(const FlowSettings& settings);
+    void UpdateFlows(const WaterRest& rest, const FlowSettings& settings);
     void UpdateOutflowScales(const FlowSettings& settings);
     void LimitFlows();
     void MoveWater(const FlowSettings& settings);
+
+    /** Whether a flow that belongs to the i-th chunk is at least minFlow (m^3/s), in either direction. */
+    [[nodiscard]] bool HasFlowFrom(int32_t index, float minFlow) const;
 
     [[nodiscard]] WaterGrids& GetGrids() { return Grids; }
     [[nodiscard]] const WaterGrids& GetGrids() const { return Grids; }
 
   private:
     /** Updates WaterGrids::Activities, and sets the flows to 0 where they ended. */
-    void UpdateActiveChunks();
+    void UpdateActiveChunks(const WaterRest& rest);
 
   private:
     WaterGrids Grids;

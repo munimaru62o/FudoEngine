@@ -47,6 +47,16 @@ struct WaterDesc
      * About 0.013 is typical for a river, and larger values make it deeper and slower. With 0 there is no friction.
      */
     double BottomFriction = 0.0;
+
+    /**
+     * How slow the water has to be to come to rest: the largest flow for each meter of width (m^2/s). 0 or more, and 0 for never.
+     * A chunk where every flow stays below it for a second is left out of the steps until something moves its water again,
+     * so still water costs almost nothing. About 1e-5 is typical: water of 1 m that moves 1 cm in 1000 seconds.
+     *
+     * @note Water that rests keeps the small differences in its level, and a very thin film of water stays on a slope.
+     *       Larger values let the water rest sooner, but leave larger differences.
+     */
+    double RestFlow = 0.0;
 };
 
 /**

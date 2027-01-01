@@ -4,6 +4,7 @@
 #include "TopWater.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,6 +14,7 @@
 #include "WaterChunkActivity.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
+#include "WaterRest.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/water/WaterLayer.h"
@@ -139,9 +141,9 @@ void TopWater::SetGroundHeights(int32_t index, std::span<const float> groundHeig
     std::copy(groundHeights.begin(), groundHeights.end(), Grids.GroundHeights.GetChunkData(index).begin());
 }
 
-void TopWater::UpdateFlows(const FlowSettings& settings)
+void TopWater::UpdateFlows(const WaterRest& rest, const FlowSettings& settings)
 {
-    UpdateActiveChunks();
+    UpdateActiveChunks(rest);
     std::vector<float> nextGroundHeights = MakeColumnValues(Grids.GroundHeights);
     std::vector<float> nextDepths = MakeColumnValues(Grids.Depths);
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
@@ -216,11 +218,24 @@ void TopWater::MoveWater(const FlowSettings& settings)
     }
 }
 
-void TopWater::UpdateActiveChunks()
+bool TopWater::HasFlowFrom(int32_t index, float minFlow) const
 {
-    const auto isWet = [this](int32_t chunk) { return std::ranges::any_of(std::as_const(Grids.Depths).GetChunkData(chunk), IsWet); };
+    // Without flows, all are 0
+    if (!Grids.GetActivity(index).HasFlows)
+    {
+        return false;
+    }
+    const auto isFast = [minFlow](float flow) { return std::abs(flow) >= minFlow; };
+    return std::ranges::any_of(Grids.FlowsX.GetChunkData(index), isFast) || std::ranges::any_of(Grids.FlowsY.GetChunkData(index), isFast);
+}
+
+void TopWater::UpdateActiveChunks(const WaterRest& rest)
+{
+    const auto hasActiveWater = [&](int32_t chunk) {
+        return !rest.IsResting(chunk) && std::ranges::any_of(std::as_const(Grids.Depths).GetChunkData(chunk), IsWet);
+    };
     const auto getNeighbors = [this](int32_t chunk) { return Grids.Depths.FindNeighbors(Grids.Depths.GetChunkCoord(chunk)); };
-    UpdateActivities(Grids.Activities, isWet, getNeighbors);
+    UpdateActivities(Grids.Activities, hasActiveWater, getNeighbors);
     for (int32_t i = 0; i < Grids.Depths.GetChunkCount(); ++i)
     {
         if (const WaterChunkActivity& activity = Grids.GetActivity(i); activity.HadFlows && !activity.HasFlows)

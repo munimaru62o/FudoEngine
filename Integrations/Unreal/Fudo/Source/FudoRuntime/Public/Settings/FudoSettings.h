@@ -84,6 +84,14 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     double WaterBottomFriction = 0.0;
 
     /**
+     * How slow the water has to be to come to rest: the largest flow for each meter of its width, in m^2/s. 0 or more, and 0 for never.
+     * Still water is then left out of the steps and of writing the textures until something moves it again. About 0.00001 is typical.
+     * With larger values the water rests sooner, but keeps larger differences in its level.
+     */
+    UPROPERTY(config, EditAnywhere, Category = "Water")
+    double WaterRestFlow = 0.0;
+
+    /**
      * The edge of one wind cell, in meters. A power of two, and not smaller than TerrainCellSize.
      * A few meters is typical: the wind is calculated in 3D, and each cell costs far more than a column of water.
      */

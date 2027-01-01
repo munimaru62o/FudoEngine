@@ -48,6 +48,9 @@ struct FlowSettings
 
     /** How strongly one step of friction slows a flow through a whole pipe (s). 0 for none. See GetFlowAfterFriction. */
     float Friction = 0.0f;
+
+    /** Water with only flows below this comes to rest (m^3/s, through one pipe). 0 for never. See WaterDesc::RestFlow. */
+    float RestFlow = 0.0f;
 };
 
 // The factors of FlowSettings, in double so that they can be checked before they become float
@@ -74,6 +77,11 @@ struct FlowSettings
     return desc.PipeDepth * desc.StepSeconds * desc.BottomFriction / desc.Space.CellSize;
 }
 
+[[nodiscard]] inline double GetRestFlow(const WaterDesc& desc)
+{
+    return desc.RestFlow * desc.Space.CellSize;
+}
+
 /**
  * Whether the factors are from MinFlowFactor to MaxFlowFactor.
  * FlowKept is not checked, since it is always from 0 to 1, and 0 only means that no flow is kept.
@@ -84,9 +92,11 @@ struct FlowSettings
     const auto isInRange = [](double factor) { return factor >= MinFlowFactor && factor <= MaxFlowFactor; };
     // It may be below MinFlowFactor, since 0 only means that there is no friction
     const bool isFrictionInRange = GetFriction(desc) <= MaxFlowFactor;
+    // In the same way, 0 only means that no water rests
+    const bool isRestFlowInRange = GetRestFlow(desc) <= MaxFlowFactor;
     const bool isFlowPerLevelInRange = isInRange(GetFlowPerLevel(desc, gravity));
     const bool isDepthPerFlowInRange = isInRange(GetDepthPerFlow(desc));
-    return isFrictionInRange && isFlowPerLevelInRange && isDepthPerFlowInRange;
+    return isFrictionInRange && isRestFlowInRange && isFlowPerLevelInRange && isDepthPerFlowInRange;
 }
 
 /** @param desc Must have passed Validate() with gravity, which checks the range of the factors. */
@@ -97,6 +107,7 @@ struct FlowSettings
         static_cast<float>(GetFlowKept(desc)),
         static_cast<float>(GetDepthPerFlow(desc)),
         static_cast<float>(GetFriction(desc)),
+        static_cast<float>(GetRestFlow(desc)),
     };
 }
 

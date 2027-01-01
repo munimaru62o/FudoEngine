@@ -2024,7 +2024,9 @@ TEST_CASE("Only the chunks with a new revision have changed", "[water][layers]")
 {
     WaterDesc desc = ValidDesc;
     desc.Space.ChunkShift = GENERATE(0, 1, 2);
-    CAPTURE(desc.Space.ChunkShift);
+    // So large that water rests while it still moves a lot
+    desc.RestFlow = GENERATE(0.0, 0.1);
+    CAPTURE(desc.Space.ChunkShift, desc.RestFlow);
     const Scene scene = GENERATE(Scene(RandomLayers), Scene(Tunnel), Scene(Bridge));
     Water water = MakeArea(desc, scene);
     /** Everything that can be read from a chunk. */
@@ -2098,7 +2100,9 @@ TEST_CASE("Only the surfaces with a new revision have changed", "[water][layers]
 {
     WaterDesc desc = ValidDesc;
     desc.Space.ChunkShift = GENERATE(1, 2);
-    CAPTURE(desc.Space.ChunkShift);
+    // So large that water rests while it still moves a lot
+    desc.RestFlow = GENERATE(0.0, 0.1);
+    CAPTURE(desc.Space.ChunkShift, desc.RestFlow);
     const Scene scene = GENERATE(Scene(RandomLayers), Scene(Tunnel), Scene(Bridge));
     Water water = MakeWater(desc);
     /** Every value of the surfaces of a chunk. */
@@ -2373,4 +2377,45 @@ TEST_CASE("A surface goes away when the ground over it is removed", "[water][lay
 
     ChangeGround(water, [](const ColumnCoord&) { return Column{}; });
     CHECK(GetLowerSurfaces(water, ColumnCoord{ 0, 0 }).empty());
+}
+
+TEST_CASE("Water that rests under a bridge moves again like water that never rested", "[water][layers][rest]")
+{
+    const auto makeCalm = [](double restFlow) {
+        WaterDesc desc = ValidDesc;
+        desc.RestFlow = restFlow;
+        Water water = MakeArea(desc, Bridge);
+        Add(water, ColumnCoord{ -6, 0 }, 0.0, 256.0f);
+        RunSteps(water, 3000);
+        return water;
+    };
+    Water resting = makeCalm(1e-5);
+    Water reference = makeCalm(0.0);
+    for (int32_t i = 0; i < resting.GetChunkCount(); ++i)
+    {
+        REQUIRE(resting.GetChunkRevision(i) < resting.GetRevision());
+        REQUIRE(resting.GetLowerSurfaceRevision(i) < resting.GetRevision());
+    }
+
+    // On both sides of the bridge, and under it
+    const int32_t addedX = GENERATE(-6, 0, 6);
+    CAPTURE(addedX);
+    for (Water* water : { &resting, &reference })
+    {
+        Add(*water, ColumnCoord{ addedX, 0 }, 0.0, 30.0f);
+    }
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        resting.Step();
+        reference.Step();
+        const std::vector<float> depths = GetDepths(resting);
+        const std::vector<float> expected = GetDepths(reference);
+        for (std::size_t layer = 0; layer < depths.size(); ++layer)
+        {
+            CAPTURE(i, layer);
+            REQUIRE(depths[layer] == Approx(expected[layer]).margin(0.001));
+        }
+    }
+    RunSteps(resting, 3000);
+    CHECK(GetTotalDepth(resting) == Approx(286.0).epsilon(VolumeTolerance));
 }

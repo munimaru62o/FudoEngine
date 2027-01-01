@@ -20,6 +20,7 @@ and [In the code](#in-the-code) lists where each of them is.
 - [One step](#one-step)
   - [The top layers and the lower ones](#the-top-layers-and-the-lower-ones)
   - [Leaving out dry chunks](#leaving-out-dry-chunks)
+  - [Letting still water rest](#letting-still-water-rest)
 - [Ground from the terrain](#ground-from-the-terrain)
   - [When the ground changes](#when-the-ground-changes)
 - [The area and its edges](#the-area-and-its-edges)
@@ -241,7 +242,25 @@ So the grids of the top layers stay simple and fast, and only the few columns at
 
 No water can leave a dry column. So a chunk is left out of the step if it and the chunks around it are dry, and the result is exactly the same.
 This is decided at the start of each step, for the top layers and for the lower ones on their own.
-Chunks where the water stands still are calculated like all others.
+
+### Letting still water rest
+
+Water that has calmed down still has tiny flows, far too slow to see. With a `RestFlow` above 0, a chunk is left out like a dry one when **every** flow in it,
+and every flow into it, stays below `RestFlow` (per meter of width) for a second. Its flows become 0, and its depths stay as they are, so no water is lost.
+
+A chunk that rests is calculated again when:
+
+- a flow of at least `RestFlow` reaches it from a chunk next to it
+- water is added to it, or a source or a drain changes its water
+- its ground or that of a chunk next to it changes
+
+A chunk that rests next to one that does not can still get a little water from it, too slowly to wake it up.
+So that this water does not pile up at its edge, such a chunk is also calculated for a second about every 10 seconds.
+
+Unlike leaving out dry chunks, this changes the result a little: the small differences in the level that are left stay, and so does a very thin film of water on a slope.
+For example, a pond of 192 m × 192 m with a `RestFlow` of 0.00001 m²/s came to rest after about five minutes.
+A step then took about 0.1 ms instead of 2 ms, and no depth was more than 0.01 mm away from that of water that never rests.
+Rivers, and water that a source keeps moving, do not rest. With a `RestFlow` of 0, no water does.
 
 ## Ground from the terrain
 
@@ -354,7 +373,7 @@ Every frame, before physics, each point asks the water at its position, and the 
 ## What takes time
 
 - **Chunks with water, and the ones next to them.** Dry ones are [left out](#leaving-out-dry-chunks), so the size of the area matters far less than how much of it is wet.
-  Water that stands still takes as long as water that flows.
+  Water that stands still takes as long as water that flows, unless it [rests](#letting-still-water-rest).
 - **The size of a column.** Columns of half the size are four times as many, and a wave crosses more of them in a step, so the steps may have to be shorter too (see [Stability](#stability)).
 - **Lower layers**, only in the chunks that have them.
 - **Changes of the ground**, only in the chunks over the terrain that changed, and only in the steps that change it.
@@ -400,6 +419,7 @@ In the order that is easiest to read:
 | The formulas of the [pipes](#virtual-pipes) and of each [stage](#one-step) | [`WaterFlow.h`](../../Libraries/FudoWater/src/WaterFlow.h) |
 | The stages for the top layers | [`TopWater.cpp`](../../Libraries/FudoWater/src/TopWater.cpp) |
 | Which chunks are [left out](#leaving-out-dry-chunks) | [`WaterChunkActivity.h`](../../Libraries/FudoWater/src/WaterChunkActivity.h) |
+| Which chunks [rest](#letting-still-water-rest) | [`WaterRest.h`](../../Libraries/FudoWater/src/WaterRest.h) |
 | The whole step, and what the water offers to others | [`WaterMain.cpp`](../../Libraries/FudoWater/src/WaterMain.cpp) (`Water::Step`), [`Water.h`](../../Libraries/FudoWater/include/fudo/water/Water.h) |
 | The [lower layers](#water-under-the-ground) and the [pipes between layers](#pipes-between-layers) | [`LowerWaterLayers.h`](../../Libraries/FudoWater/src/lower/LowerWaterLayers.h), [`LowerWaterLayers.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterLayers.cpp) |
 | The stages for the lower layers | [`LowerWater.cpp`](../../Libraries/FudoWater/src/lower/LowerWater.cpp) |

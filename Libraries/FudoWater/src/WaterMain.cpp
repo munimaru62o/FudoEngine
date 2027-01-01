@@ -20,6 +20,7 @@
 #include "WaterChunkActivity.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
+#include "WaterRest.h"
 #include "WaterSurfaceBlend.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
@@ -72,11 +73,12 @@ Water::Water(const WaterDesc& desc, double gravity)
     , Gravity(gravity)
     , Top(std::make_unique<TopWater>(desc.Space))
     , Lower(std::make_unique<LowerWater>())
+    , Rest(std::make_unique<WaterRest>(desc.StepSeconds))
     , LowerSurfaces(std::make_unique<LowerWaterSurfaces>(Top->GetGrids(), Lower->GetLayers()))
 {
 }
 
-// Here, where TopWater, LowerWater and LowerWaterSurfaces are complete
+// Here, where the classes of the members are complete
 Water::Water(Water&&) noexcept = default;
 Water::~Water() = default;
 Water& Water::operator=(Water&&) noexcept = default;
@@ -97,6 +99,7 @@ core::ValidationResult Water::CreateChunk(
     Lower->CreateChunk(Top->GetGrids(), lowerLayers);
     // Its revision is set right after, together with those of the chunks next to it
     ChunkRevisions.push_back(0);
+    Rest->AddChunk();
     MarkGroundChanged(GetChunkCount() - 1);
     return core::MakeSuccess();
 }
@@ -146,8 +149,18 @@ void Water::MarkGroundChanged(int32_t index)
 
     ++Revision;
     const FloatGrid& depths = GetTopGrids().Depths;
-    depths.ForEachChunkAndNeighbor(
-        depths.GetChunkCoord(index), [this](int32_t chunk) { ChunkRevisions[static_cast<std::size_t>(chunk)] = Revision; });
+    depths.ForEachChunkAndNeighbor(depths.GetChunkCoord(index), [this](int32_t chunk) {
+        ChunkRevisions[static_cast<std::size_t>(chunk)] = Revision;
+        // The water next to the chunk can flow into it now
+        WakeUp(chunk);
+    });
+}
+
+void Water::WakeUp(int32_t index)
+{
+    Rest->WakeUp(index);
+    // So its revision goes up at the next step even if the water that rested is gone then
+    Top->GetGrids().Activities[static_cast<std::size_t>(index)] = WaterChunkActivity{};
 }
 
 core::ValidationResult Water::Enqueue(const WaterCommand& command)
@@ -232,11 +245,15 @@ void Water::Step()
 
     // The same at each step. Not kept, since it is cheap to calculate and FlowSettings is not public
     const FlowSettings settings = MakeFlowSettings(Desc, Gravity);
+    if (settings.RestFlow > 0.0f)
+    {
+        UpdateRest(settings.RestFlow);
+    }
     {
         const core::ProfileScope scope(Profiler, "Fudo Water Flows");
         Lower->KeepTopFlows(grids);
-        Top->UpdateFlows(settings);
-        Lower->UpdateFlows(grids, settings);
+        Top->UpdateFlows(*Rest, settings);
+        Lower->UpdateFlows(grids, *Rest, settings);
         Top->UpdateOutflowScales(settings);
         Lower->UpdateOutflowScales(grids, settings);
         Top->LimitFlows();
@@ -248,6 +265,16 @@ void Water::Step()
         Lower->MoveWater(grids, settings);
     }
     UpdateChunkRevisions();
+}
+
+void Water::UpdateRest(float restFlow)
+{
+    const WaterGrids& grids = GetTopGrids();
+    const LowerWaterLayers& layers = GetLower().GetLayers();
+    const auto isFlowing = [&](int32_t chunk) { return Top->HasFlowFrom(chunk, restFlow) || Lower->HasFlowFrom(chunk, restFlow); };
+    const auto isCalculated = [&](int32_t chunk) { return grids.GetActivity(chunk).HasFlowsAround || layers.GetActivity(chunk).HasFlowsAround; };
+    const auto getNeighbors = [&grids](int32_t chunk) { return grids.Depths.FindNeighbors(grids.Depths.GetChunkCoord(chunk)); };
+    Rest->Update(isFlowing, isCalculated, getNeighbors);
 }
 
 void Water::UpdateChunkRevisions()
@@ -276,6 +303,7 @@ void Water::ApplyCommands()
             const auto [chunk, column] = grids.Depths.GetCellPlace(core::WorldToCell(Desc.Space, command.Position));
             const LayerId layer = Lower->GetLayers().FindLayer(chunk, column, command.Position.Z);
             Lower->AddDepth(grids, layer, static_cast<float>(GetAddedDepth(command, Desc)));
+            WakeUp(chunk);
         }
         else if constexpr (std::same_as<T, SetWaterSourceCommand>)
         {
@@ -315,6 +343,7 @@ void Water::ApplySourcesAndDrains()
             const auto [chunk, column] = grids.Depths.GetCellPlace(coord);
             const LayerId layer = layers.FindLayer(chunk, column, source.Height);
             Lower->AddDepth(grids, layer, source.StepDepth);
+            WakeUp(chunk);
         });
     }
     for (const auto& entry : DrainsById)
@@ -322,7 +351,13 @@ void Water::ApplySourcesAndDrains()
         const PlacedDrain& drain = entry.second;
         core::ForEachColumnInBox(drain.Columns, [&](const core::ColumnCoord& coord) {
             const auto [chunk, column] = grids.Depths.GetCellPlace(coord);
-            layers.ForEachLayerBetween(chunk, column, drain.Bottom, drain.Top, [&](const LayerId& id) { Lower->SetDepth(grids, id, 0.0f); });
+            layers.ForEachLayerBetween(chunk, column, drain.Bottom, drain.Top, [&](const LayerId& id) {
+                if (IsWet(layers.GetDepth(grids, id)))
+                {
+                    Lower->SetDepth(grids, id, 0.0f);
+                    WakeUp(id.Chunk);
+                }
+            });
         });
     }
 }

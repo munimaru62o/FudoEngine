@@ -4,6 +4,7 @@
 #include "lower/LowerWater.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <ranges>
@@ -15,6 +16,7 @@
 #include "WaterChunkActivity.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
+#include "WaterRest.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/water/WaterLayer.h"
@@ -106,9 +108,9 @@ void LowerWater::KeepTopFlows(const WaterGrids& grids)
     }
 }
 
-void LowerWater::UpdateFlows(WaterGrids& grids, const FlowSettings& settings)
+void LowerWater::UpdateFlows(WaterGrids& grids, const WaterRest& rest, const FlowSettings& settings)
 {
-    UpdateActiveChunks(grids);
+    UpdateActiveChunks(grids, rest);
     UpdateWeights(grids);
     ForEachPipeWithFlow(grids, [&](Pipe& pipe) {
         UpdatePipeFlow(grids, pipe, settings);
@@ -188,6 +190,16 @@ void LowerWater::MoveWater(WaterGrids& grids, const FlowSettings& settings)
     }
 }
 
+bool LowerWater::HasFlowFrom(int32_t chunk, float minFlow) const
+{
+    // Without flows, all are 0
+    if (!Layers.GetActivity(chunk).HasFlows)
+    {
+        return false;
+    }
+    return std::ranges::any_of(Layers.GetChunk(chunk).Pipes, [minFlow](const Pipe& pipe) { return std::abs(pipe.Flow) >= minFlow; });
+}
+
 WaterLayer LowerWater::GetLayer(const LayerId& id, float cellSize) const
 {
     return MakeWaterLayer(Layers.GetChunk(id.Chunk), static_cast<std::size_t>(id.Layer), cellSize);
@@ -212,16 +224,20 @@ void LowerWater::ForEachLayerInChunk(int32_t chunk, float cellSize, core::Functi
     }
 }
 
-void LowerWater::UpdateActiveChunks(const WaterGrids& grids)
+void LowerWater::UpdateActiveChunks(const WaterGrids& grids, const WaterRest& rest)
 {
-    const auto isWet = [&](int32_t chunk) {
+    const auto hasActiveWater = [&](int32_t chunk) {
+        if (rest.IsResting(chunk))
+        {
+            return false;
+        }
         const ChunkLayers& layers = Layers.GetChunk(chunk);
         const std::span<const float> topDepths = grids.Depths.GetChunkData(chunk);
         const auto isTopWet = [&](int32_t column) { return IsWet(topDepths[static_cast<std::size_t>(column)]); };
         return std::ranges::any_of(layers.Depths, IsWet) || std::ranges::any_of(layers.JoinedColumns, isTopWet);
     };
 
-    UpdateActivities(Layers.GetActivities(), isWet, [this](int32_t chunk) { return Layers.GetChunk(chunk).Neighbors; });
+    UpdateActivities(Layers.GetActivities(), hasActiveWater, [this](int32_t chunk) { return Layers.GetChunk(chunk).Neighbors; });
     for (int32_t i = 0; i < Layers.GetChunkCount(); ++i)
     {
         ChunkLayers& layers = Layers.GetChunk(i);
