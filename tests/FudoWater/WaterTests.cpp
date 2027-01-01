@@ -57,6 +57,9 @@ constexpr WaterDesc ValidDesc{ ColumnSpace{ 1.0, 2 }, StepSeconds, 1.0, 0.5 };
 /** Typical for a river. */
 constexpr double RiverFriction = 0.013;
 
+/** Typical for a game, and for the slow flows that are left when water calms down. */
+constexpr double TypicalRestFlow = 1e-5;
+
 /** The test area: columns from -8 to 7 on each axis. It has the same columns for every ChunkShift up to 3. */
 constexpr int32_t AreaFirst = -8;
 constexpr int32_t AreaLast = 7;
@@ -210,11 +213,14 @@ TEST_CASE("Water is created only from valid settings", "[water]")
     damping.FlowDamping = bad;
     WaterDesc friction = ValidDesc;
     friction.BottomFriction = bad;
+    WaterDesc rest = ValidDesc;
+    rest.RestFlow = bad;
     CHECK(Validate(space, EarthGravity).HasError());
     CHECK(Validate(step, EarthGravity).HasError());
     CHECK(Validate(pipe, EarthGravity).HasError());
     CHECK(Validate(damping, EarthGravity).HasError() == (bad != 0.0)); // Only no damping at all is allowed
     CHECK(Validate(friction, EarthGravity).HasError() == (bad != 0.0));
+    CHECK(Validate(rest, EarthGravity).HasError() == (bad != 0.0));
     CHECK(Validate(ValidDesc, bad).HasError());
     CHECK(Validate(WaterDesc{}, EarthGravity).HasError());
 }
@@ -239,7 +245,8 @@ TEST_CASE("Settings with factors out of range are rejected", "[water]")
     const WaterDesc desc = GENERATE(WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e40, 1e-82, 0.0 }, // DepthPerFlow is too large
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 1e-41, 1e80, 0.0 },                             // FlowPerLevel is too large, and DepthPerFlow too small
         WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1e-40, 0.0 },                             // FlowPerLevel is too small, so water would never flow
-        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1.0, 0.0, 1e40 });                        // Friction is too large
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1.0, 0.0, 1e40 },                         // Friction is too large
+        WaterDesc{ ColumnSpace{ 1.0, 2 }, 0.01, 1.0, 0.0, 0.0, 1e40 });                   // RestFlow is too large
     CAPTURE(desc.StepSeconds, desc.PipeDepth);
     REQUIRE(fudo::water::IsFlowStable(desc, EarthGravity));
 
@@ -822,4 +829,170 @@ TEST_CASE("Overlapping sources give the same water whatever order they were plac
         return GetDepths(water);
     };
     CHECK(run(false) == run(true));
+}
+
+namespace
+{
+/** Whether the last step left out every chunk. */
+bool IsAllResting(const Water& water)
+{
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        if (water.GetChunkRevision(i) == water.GetRevision())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** The largest difference between the depths of a column in two waters (m). */
+float GetLargestDifference(const Water& water, const Water& other)
+{
+    const std::vector<float> depths = GetDepths(water);
+    const std::vector<float> otherDepths = GetDepths(other);
+    float largest = 0.0f;
+    for (std::size_t i = 0; i < depths.size(); ++i)
+    {
+        largest = std::max(largest, std::abs(depths[i] - otherDepths[i]));
+    }
+    return largest;
+}
+
+/** Water of 0.5 m that calmed down. */
+Water MakeCalmWater(double restFlow)
+{
+    WaterDesc desc = ValidDesc;
+    desc.RestFlow = restFlow;
+    Water water = MakeArea(desc, FlatGround);
+    Add(water, ColumnCoord{ -3, 2 }, 128.0f);
+    RunSteps(water, 3000);
+    return water;
+}
+} // namespace
+
+TEST_CASE("Still water comes to rest", "[water][rest]")
+{
+    Water water = MakeCalmWater(TypicalRestFlow);
+    CHECK(IsAllResting(water));
+    CHECK(GetLargestDifference(water, MakeCalmWater(0.0)) < 1e-4f);
+    CHECK(GetTotalDepth(water) == Approx(128.0).epsilon(VolumeTolerance));
+    for (const WaterVelocity& velocity : GetVelocities(water))
+    {
+        REQUIRE(velocity.X == 0.0f);
+        REQUIRE(velocity.Y == 0.0f);
+    }
+
+    const std::vector<float> depths = GetDepths(water);
+    RunSteps(water, 1000);
+    CHECK(IsAllResting(water));
+    CHECK(GetDepths(water) == depths);
+}
+
+TEST_CASE("Water never rests without a RestFlow", "[water][rest]")
+{
+    CHECK_FALSE(IsAllResting(MakeCalmWater(0.0)));
+}
+
+TEST_CASE("Water that rests moves again like water that never rested", "[water][rest]")
+{
+    Water resting = MakeCalmWater(TypicalRestFlow);
+    Water reference = MakeCalmWater(0.0);
+    REQUIRE(IsAllResting(resting));
+
+    // At each corner, so the waves reach the chunks from every side
+    const ColumnCoord corner{ GENERATE(AreaFirst, AreaLast), GENERATE(AreaFirst, AreaLast) };
+    const int32_t change = GENERATE(0, 1, 2, 3);
+    CAPTURE(corner, change);
+    for (Water* water : { &resting, &reference })
+    {
+        if (change == 0)
+        {
+            Add(*water, corner, 10.0f);
+        }
+        else if (change == 1)
+        {
+            REQUIRE(water->Enqueue(MakeSource(*water, 1, corner, corner, 5.0f)).IsSuccess());
+        }
+        else if (change == 2)
+        {
+            REQUIRE(water->Enqueue(MakeDrain(*water, 1, corner, corner)).IsSuccess());
+        }
+        else
+        {
+            const auto groundAt = [&corner](const ColumnCoord& column) { return column == corner ? -3.0f : 0.0f; };
+            const ColumnChunkCoord chunk = CellToChunk(ValidDesc.Space, corner);
+            REQUIRE(water->SetGroundHeights(chunk, MakeGround(ValidDesc.Space, chunk, groundAt)).IsSuccess());
+        }
+    }
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        resting.Step();
+        reference.Step();
+        CAPTURE(i);
+        REQUIRE(GetLargestDifference(resting, reference) < 1e-3f);
+    }
+}
+
+TEST_CASE("Water that rests flows into a dry chunk that is dug out next to it", "[water][rest]")
+{
+    WaterDesc desc = ValidDesc;
+    desc.RestFlow = TypicalRestFlow;
+    // Dry ground in the chunks along one side of the water, before or after them
+    const bool isDryAfter = GENERATE(false, true);
+    CAPTURE(isDryAfter);
+    const auto isDry = [isDryAfter](const ColumnCoord& column) { return isDryAfter ? column.X >= 4 : column.X < -4; };
+    Water water = MakeArea(desc, [&isDry](const ColumnCoord& column) { return isDry(column) ? 2.0f : 0.0f; });
+    // Flat from the start, so no wave leaves water on the dry ground
+    ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        if (!isDry(column))
+        {
+            Add(water, column, 0.5f);
+        }
+    });
+    RunSteps(water, 60);
+    REQUIRE(IsAllResting(water));
+
+    const ColumnCoord dug{ isDryAfter ? 4 : -5, 0 };
+    const auto groundAt = [&](const ColumnCoord& column) { return isDry(column) && !(column == dug) ? 2.0f : 0.0f; };
+    const ColumnChunkCoord chunk = CellToChunk(desc.Space, dug);
+    REQUIRE(water.SetGroundHeights(chunk, MakeGround(desc.Space, chunk, groundAt)).IsSuccess());
+    RunSteps(water, 3000);
+    CHECK(water.GetDepth(dug) == Approx(96.0 / 193.0).margin(0.001)); // 12 x 16 columns and the one dug out
+    CHECK(GetTotalDepth(water) == Approx(96.0).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("The revisions go up when water that rests is drained away at once", "[water][rest]")
+{
+    Water water = MakeCalmWater(TypicalRestFlow);
+    REQUIRE(IsAllResting(water));
+    REQUIRE(water.Enqueue(MakeDrain(water, 1, Area.Min, Area.Max)).IsSuccess());
+    water.Step();
+    CHECK(GetTotalDepth(water) == 0.0);
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        CHECK(water.GetChunkRevision(i) == water.GetRevision());
+    }
+
+    // The drain has nothing more to take, so nothing changes
+    RunSteps(water, 2);
+    CHECK(IsAllResting(water));
+}
+
+TEST_CASE("Water from a source slower than the RestFlow still spreads over water that rests", "[water][rest]")
+{
+    // Through the four sides of the column of the source, each flow stays below it
+    constexpr double RestFlow = 1e-3;
+    constexpr float VolumePerSecond = 2e-3f;
+    Water water = MakeCalmWater(RestFlow);
+    REQUIRE(IsAllResting(water));
+    REQUIRE(water.Enqueue(MakeSource(water, 1, ColumnCoord{ -7, -7 }, ColumnCoord{ -7, -7 }, VolumePerSecond)).IsSuccess());
+    constexpr int32_t StepCount = 18000;
+    RunSteps(water, StepCount);
+
+    const std::vector<float> depths = GetDepths(water);
+    const auto [lowest, highest] = std::ranges::minmax_element(depths);
+    INFO("lowest " << *lowest << " highest " << *highest);
+    CHECK(*highest - *lowest < 0.002f);
+    CHECK(GetTotalDepth(water) == Approx(128.0 + VolumePerSecond * StepSeconds * StepCount).epsilon(VolumeTolerance));
 }

@@ -14,7 +14,7 @@
 
 namespace fudo::water
 {
-void UpdateActivities(std::span<WaterChunkActivity> activities, core::FunctionRef<bool(int32_t)> isWet,
+void UpdateActivities(std::span<WaterChunkActivity> activities, core::FunctionRef<bool(int32_t)> hasActiveWater,
     core::FunctionRef<core::ChunkNeighbors<core::ColumnCoord::AxisCount>(int32_t)> getNeighbors)
 {
     const int32_t count = static_cast<int32_t>(activities.size());
@@ -23,12 +23,13 @@ void UpdateActivities(std::span<WaterChunkActivity> activities, core::FunctionRe
         WaterChunkActivity& activity = activities[i];
         activity.HadFlows = activity.HasFlows;
         activity.HadFlowsAround = activity.HasFlowsAround;
-        activity.IsWet = isWet(i);
+        activity.HasActiveWater = hasActiveWater(i);
     }
-    const auto isWetAt = [activities](const std::optional<int32_t>& chunk) { return chunk.has_value() && activities[*chunk].IsWet; };
+    const auto hasActiveWaterAt = [activities](
+                                      const std::optional<int32_t>& chunk) { return chunk.has_value() && activities[*chunk].HasActiveWater; };
     for (int32_t i = 0; i < count; ++i)
     {
-        activities[i].HasFlows = activities[i].IsWet || std::ranges::any_of(getNeighbors(i).Nexts, isWetAt);
+        activities[i].HasFlows = activities[i].HasActiveWater || std::ranges::any_of(getNeighbors(i).Nexts, hasActiveWaterAt);
     }
     const auto hasFlowsAt = [activities](const std::optional<int32_t>& chunk) { return chunk.has_value() && activities[*chunk].HasFlows; };
     for (int32_t i = 0; i < count; ++i)

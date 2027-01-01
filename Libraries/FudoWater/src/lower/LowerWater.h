@@ -9,6 +9,7 @@
 #include "TopWater.h"
 #include "WaterFlow.h"
 #include "WaterGrids.h"
+#include "WaterRest.h"
 #include "fudo/core/base/FunctionRef.h"
 #include "fudo/water/WaterLayer.h"
 #include "lower/LowerWaterLayers.h"
@@ -43,10 +44,13 @@ class LowerWater
 
     // The parts of a step, each after the one of the top layer
 
-    void UpdateFlows(WaterGrids& grids, const FlowSettings& settings);
+    void UpdateFlows(WaterGrids& grids, const WaterRest& rest, const FlowSettings& settings);
     void UpdateOutflowScales(WaterGrids& grids, const FlowSettings& settings);
     void LimitFlows(const WaterGrids& grids);
     void MoveWater(WaterGrids& grids, const FlowSettings& settings);
+
+    /** Like TopWater::HasFlowFrom, for the pipes that are not in the grids. */
+    [[nodiscard]] bool HasFlowFrom(int32_t chunk, float minFlow) const;
 
     [[nodiscard]] const LowerWaterLayers& GetLayers() const { return Layers; }
 
@@ -69,7 +73,7 @@ class LowerWater
 
   private:
     /** Updates LowerWaterLayers::GetActivities, and sets the flows to 0 where they ended. */
-    void UpdateActiveChunks(const WaterGrids& grids);
+    void UpdateActiveChunks(const WaterGrids& grids, const WaterRest& rest);
 
     /**
      * Divides the width between the pipes that share a side, by how deep the water is where it passes through each of them.

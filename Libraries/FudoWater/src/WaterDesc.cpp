@@ -31,6 +31,10 @@ core::ValidationResult Validate(const WaterDesc& desc, double gravity)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::BottomFriction must be 0 or more");
     }
+    if (!std::isfinite(desc.RestFlow) || desc.RestFlow < 0.0)
+    {
+        return core::MakeError(core::ErrorCode::InvalidArgument, "WaterDesc::RestFlow must be 0 or more");
+    }
     if (!std::isfinite(gravity) || gravity <= 0.0)
     {
         return core::MakeError(core::ErrorCode::InvalidArgument, "the gravity of the water must be more than 0");
@@ -38,7 +42,7 @@ core::ValidationResult Validate(const WaterDesc& desc, double gravity)
     if (!AreFactorsInRange(desc, gravity))
     {
         return core::MakeError(core::ErrorCode::InvalidArgument,
-            "CellSize, StepSeconds, PipeDepth or BottomFriction of the WaterDesc, or the gravity, is too large or too small");
+            "CellSize, StepSeconds, PipeDepth, BottomFriction or RestFlow of the WaterDesc, or the gravity, is too large or too small");
     }
     if (!IsFlowStable(desc, gravity))
     {

@@ -72,6 +72,7 @@ The settings are in Project Settings > Plugins > Fudo. The values of the sample 
 | `WaterPipeDepth` | 1.0 m | The typical depth of the water. Waves travel at about √(gravity × depth), about 3 m/s for 1 m. Larger values need more steps per second or larger columns. |
 | `WaterFlowDamping` | 0.1 /s | How fast the water calms down. With 0 and no friction, waves never settle. It also limits how much water can flow down a slope (see [How the water works](HowItWorks.md#friction-and-rivers)). |
 | `WaterBottomFriction` | 0.013 | How strongly the ground slows the water, without a unit. It slows shallow water far more than deep water, which gives a river on a slope its depth. About 0.013 is typical for a river, and 0 is no friction (the default). |
+| `WaterRestFlow` | 0.00001 m²/s | How slow the water has to be to come to rest (the flow for each meter of its width). Still water then costs almost nothing until something moves it again. Larger values let it rest sooner, but leave larger differences in its level. With 0 it never rests (the default). See [Letting still water rest](HowItWorks.md#letting-still-water-rest). |
 | `StepsPerSecond` | 30 | Fixed steps per second of game time. |
 | `MaxStepsPerFrame` | 4 | The most steps in one frame. When a frame is slower, the world runs slower instead of making the next frames slower still. |
 | `TerrainCellSize`, `TerrainChunkShift`, `TerrainMaxTrackedChunks` | 0.5 m, 4, 1024 | The terrain grid. |

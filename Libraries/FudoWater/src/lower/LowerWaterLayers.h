@@ -230,7 +230,7 @@ class LowerWaterLayers
 
     /**
      * What a step has to calculate in each chunk, for Pipes and the layers they join.
-     * IsWet means water in a lower layer, or in a top layer that is joined to one. Without flows around, Flows and TopToLowerFlows are all 0.
+     * HasActiveWater is about the water in the lower layers, and in the top layers that are joined to one. Without flows around, Flows and TopToLowerFlows are all 0.
      */
     [[nodiscard]] std::span<WaterChunkActivity> GetActivities() { return Activities; }
     [[nodiscard]] const WaterChunkActivity& GetActivity(int32_t chunk) const { return Activities[static_cast<std::size_t>(chunk)]; }
