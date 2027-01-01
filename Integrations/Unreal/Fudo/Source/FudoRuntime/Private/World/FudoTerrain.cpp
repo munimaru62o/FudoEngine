@@ -9,27 +9,57 @@
 #include "FudoLog.h"
 
 #include "fudo/core/base/Result.h"
+#include "fudo/core/material/Material.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
 #include "fudo/terrain/Terrain.h"
 
+namespace
+{
+/**
+ * @struct FMaterialFill
+ * @brief The material and the fill of an edit, in the types of the core.
+ */
+struct FMaterialFill
+{
+    fudo::core::MaterialId Material;
+    uint8_t Fill;
+};
+
+/**
+ * The material and the fill that Blueprint gave to an edit, or unset with a warning in the log if one is outside its range.
+ *
+ * @param functionName The function that was called, for the warning.
+ */
+TOptional<FMaterialFill> ToMaterialFill(const TCHAR* functionName, int32 materialId, float fill)
+{
+    const TOptional<fudo::core::MaterialId> fudoMaterial = FudoConversion::ToFudoMaterialId(materialId);
+    if (!fudoMaterial.IsSet())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("%s: the material ID %d is outside 0 to %d"), functionName, materialId, fudo::core::MaxMaterialId);
+        return {};
+    }
+    const TOptional<uint8_t> fudoFill = FudoConversion::ToFudoFill(fill);
+    if (!fudoFill.IsSet())
+    {
+        UE_LOG(LogFudo, Warning, TEXT("%s: the fill %g is outside 0 to 1"), functionName, fill);
+        return {};
+    }
+    return FMaterialFill{ *fudoMaterial, *fudoFill };
+}
+} // namespace
+
 bool UFudoTerrain::EnqueueSetMaterial(const FIntVector& Cell, int32 MaterialId, float Fill)
 {
-    const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
-    if (!material.IsSet())
+    const TOptional<FMaterialFill> materialFill = ToMaterialFill(TEXT("EnqueueSetMaterial"), MaterialId, Fill);
+    if (!materialFill.IsSet())
     {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
         return false;
     }
-    const TOptional<uint8_t> fill = FudoConversion::ToFudoFill(Fill);
-    if (!fill.IsSet())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueSetMaterial: the fill %g is outside 0 to 1"), Fill);
-        return false;
-    }
-    return Enqueue(TEXT("EnqueueSetMaterial"), fudo::terrain::SetMaterialCommand{ FudoConversion::ToFudoCell(Cell), *material, *fill });
+    return Enqueue(TEXT("EnqueueSetMaterial"),
+        fudo::terrain::SetMaterialCommand{ FudoConversion::ToFudoCell(Cell), materialFill->Material, materialFill->Fill });
 }
 
 bool UFudoTerrain::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, int32 MaterialId, float Fill)
@@ -46,19 +76,12 @@ bool UFudoTerrain::EnqueueFillBox(const FIntVector& Min, const FIntVector& Max, 
             MaxFillCells);
         return false;
     }
-    const TOptional<fudo::core::MaterialId> material = FudoConversion::ToFudoMaterialId(MaterialId);
-    if (!material.IsSet())
+    const TOptional<FMaterialFill> materialFill = ToMaterialFill(TEXT("EnqueueFillBox"), MaterialId, Fill);
+    if (!materialFill.IsSet())
     {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the material ID %d is outside 0 to %d"), MaterialId, fudo::core::MaxMaterialId);
         return false;
     }
-    const TOptional<uint8_t> fill = FudoConversion::ToFudoFill(Fill);
-    if (!fill.IsSet())
-    {
-        UE_LOG(LogFudo, Warning, TEXT("EnqueueFillBox: the fill %g is outside 0 to 1"), Fill);
-        return false;
-    }
-    return Enqueue(TEXT("EnqueueFillBox"), fudo::terrain::FillBoxCommand{ box, *material, *fill });
+    return Enqueue(TEXT("EnqueueFillBox"), fudo::terrain::FillBoxCommand{ box, materialFill->Material, materialFill->Fill });
 }
 
 int32 UFudoTerrain::GetMaterialId(const FIntVector& Cell) const
