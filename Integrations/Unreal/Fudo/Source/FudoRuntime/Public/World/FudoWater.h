@@ -42,6 +42,47 @@ struct FUDORUNTIME_API FFudoWaterSurface
 };
 
 /**
+ * @struct FFudoWaterfall
+ * @brief A place where water falls over an edge, as wide as one column of the water, from UFudoWater::FindWaterfalls.
+ */
+USTRUCT(BlueprintType)
+struct FUDORUNTIME_API FFudoWaterfall
+{
+    GENERATED_BODY()
+
+    /** The middle of the edge, at the height of the ground that the water leaves (cm). */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    FVector Location = FVector::ZeroVector;
+
+    /** The way that the water goes over the edge: along X or Y, with a length of 1. */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    FVector Direction = FVector::ForwardVector;
+
+    /** The width of the edge, which is the size of a column (cm). */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    double Width = 0.0;
+
+    /** The depth of the water over the edge (cm). */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    double Depth = 0.0;
+
+    /** The height that the water falls to (cm): the level of the water below, or the ground if it is dry. */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    double LowerLevel = 0.0;
+
+    /**
+     * How fast the water goes over the edge (cm/s). 0 where it is thinner than 1 mm.
+     * Often faster than real water, since the whole drop drives the flow over the edge. Limit it to draw the fall.
+     */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    double Speed = 0.0;
+
+    /** How much water falls. More than 0. */
+    UPROPERTY(BlueprintReadOnly, Category = "Fudo|Water")
+    float CubicMetersPerSecond = 0.0f;
+};
+
+/**
  * @class UFudoWater
  * @brief The water of a Fudo world: adds water, places sources and drains, and reads it.
  *
@@ -141,6 +182,18 @@ class FUDORUNTIME_API UFudoWater : public UObject
      */
     UFUNCTION(BlueprintPure, Category = "Fudo|Water")
     bool FindSurface(const FVector& Location, FFudoWaterSurface& OutSurface) const;
+
+    /**
+     * Finds every place in the area where water falls over an edge into water or onto ground that is at least MinDrop lower (cm),
+     * e.g. to draw waterfalls: Fudo does not calculate the fall, so the water is at once below. Also in caves and out of tunnels.
+     * A wide waterfall gives one element for each column along its edge. They only change with a step of the world.
+     *
+     * OutWaterfalls is emptied first. It stays empty after the game world has ended.
+     * Even the thinnest flow counts, e.g. down a steep slope, so leave out what is too little to see by CubicMetersPerSecond.
+     * It visits all the water of the area, so call it at most once per frame.
+     */
+    UFUNCTION(BlueprintCallable, Category = "Fudo|Water")
+    void FindWaterfalls(double MinDrop, TArray<FFudoWaterfall>& OutWaterfalls) const;
 
     /**
      * The water as a texture, to draw it (e.g. with a material that lifts a mesh to the water level).

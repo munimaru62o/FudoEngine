@@ -378,7 +378,7 @@ flowchart LR
 | Fudo での扱い | その結果 |
 |---|---|
 | 1 つの層の水は、すべて同じ流速で、水平方向にだけ流れます。 | 深さによって異なる流れや、下へ引き込む渦はできません。 |
-| 1 つの層の水は、床から水面まで途切れることなく連続します。 | 滝は計算しません。縁を越えた水は、すぐに下の地面の上の水になります。 |
+| 1 つの層の水は、床から水面まで途切れることなく連続します。 | 滝は計算しません。縁を越えた水は、すぐに下の地面の上の水になります。描画のために、その場所を `FindWaterfalls` で取得できます（[滝](Usage.ja.md#滝) を参照）。 |
 | 波の速さは、実際の深さではなく `PipeDepth` で決まります（[仮想パイプ](#仮想パイプ) を参照）。 | 浜辺の波のように、浅い場所で遅くなることはありません。 |
 | 満水のトンネルは、水圧を余分な深さとして保持します（[層の間のパイプ](#層の間のパイプ) を参照）。 | 実際に入る量より多くの水を持ちます。 |
 | 空気は計算しません。 | 天井の下に閉じ込められた空気が、水の浸入を防ぐことはありません。 |
@@ -417,5 +417,6 @@ UFudoWorldSubsystem
 | [地形からの地面の高さ](#地形からの地面の高さ) | [`WorldWaterGroundUpdater.cpp`](../../Libraries/FudoWorld/src/rules/WorldWaterGroundUpdater.cpp) |
 | [地面が変わったとき](#地面が変わったとき) の水の動き | [`LowerWaterHandover.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterHandover.cpp)（`ChangeGround`） |
 | [任意座標における水の状態](#任意座標における水の状態) | [`WaterMain.cpp`](../../Libraries/FudoWater/src/WaterMain.cpp)（`Water::FindSurface`）、[`WaterSurfaceBlend.h`](../../Libraries/FudoWater/src/WaterSurfaceBlend.h) |
+| [縁から落ちる水](#簡略化していること) の場所 | [`WaterfallFinder.cpp`](../../Libraries/FudoWater/src/WaterfallFinder.cpp) |
 | [浮かぶ物体](#浮かぶ物体) | [`FudoBuoyancyComponent.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Physics/FudoBuoyancyComponent.cpp) |
 | 描画に関するすべて | [水の描画の仕組み](HowDrawingWorks.ja.md#コードの場所) |

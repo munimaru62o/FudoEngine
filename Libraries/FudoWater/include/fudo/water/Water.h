@@ -25,6 +25,7 @@
 #include "fudo/water/WaterLayer.h"
 #include "fudo/water/WaterSurface.h"
 #include "fudo/water/WaterVelocity.h"
+#include "fudo/water/Waterfall.h"
 
 namespace fudo::water
 {
@@ -254,6 +255,18 @@ class Water
      * In the order of LocalToIndex, and from the highest to the lowest in a column. It costs almost nothing in a chunk without lower layers.
      */
     FUDO_WATER_API void ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::ColumnCoord&, const WaterLayer&)> fn) const;
+
+    /**
+     * Calls fn for each side of a column where water falls into the next column, e.g. to draw waterfalls:
+     * the water flows over the edge, and the water below (or the ground, if it is dry) is at least minDrop under that edge (m).
+     * A minDrop below 0 is the same as 0. Also for the water of the lower layers, e.g. where it comes out of a tunnel in a cliff.
+     *
+     * Each waterfall is given once: those of the i-th chunk are on the sides from its columns to the next ones along X and Y,
+     * so the column that the water falls from can be in the next chunk. Without a Step since the ground changed, they can be out of date.
+     *
+     * @note Even the thinnest flow counts, e.g. down the steps of a steep slope. Leave out what is too little to see by Waterfall::Flow.
+     */
+    FUDO_WATER_API void ForEachWaterfall(int32_t index, float minDrop, core::FunctionRef<void(const Waterfall&)> fn) const;
 
     // --- Drawing the surfaces under the top layer ---
     /**
