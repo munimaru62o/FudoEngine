@@ -3,7 +3,7 @@
 [English](HowItWorks.md) | 日本語
 
 このページでは、Fudo が地面の上と下の水をどのように計算するかを説明します。  
-計算した水を描画側へ渡す仕組みは、[水の描画の仕組み](../drawing/HowItWorks.ja.md) で説明しています。  
+計算した水を描画側へ渡す仕組みは、[水の描画の仕組み](HowDrawingWorks.ja.md) で説明しています。  
 Unreal Engine で水を使う方法については、[水の使い方](Usage.ja.md) を参照してください。
 
 各関数の詳細はヘッダーのコメントに記載されています。このページでは、その考え方と各要素がどのように組み合わさっているかを説明します。
@@ -285,7 +285,7 @@ flowchart LR
 
 水は **エリア（area）** の中にだけ存在します。エリアはチャンクの長方形であり、ワールドと同時にすべて生成されます。
 乾いているチャンクは、ステップの計算コストがほとんどかかりません（[乾いたチャンクの省略](#乾いたチャンクの省略) を参照）。  
-サーフェステクスチャの書き込みも同様です（[テクスチャが書き込まれるタイミング](../drawing/HowItWorks.ja.md#テクスチャが書き込まれるタイミング) を参照）。  
+サーフェステクスチャの書き込みも同様です（[テクスチャが書き込まれるタイミング](HowDrawingWorks.ja.md#テクスチャが書き込まれるタイミング) を参照）。  
 ただし、すべてのカラムがメモリを使うため、エリアはやはり必要十分な大きさに留めるべきです。
 
 ```mermaid
@@ -350,7 +350,7 @@ flowchart LR
 - **カラムのサイズ**：サイズを半分にすると、カラムの数は 4 倍になります。1 ステップで波が横切るカラムも増えるため、ステップを短くする必要が出ることもあります（[安定性](#安定性) を参照）。
 - **下の層**：下の層があるチャンクだけで時間がかかります。
 - **地面の変化**：変更された地形の上にあるチャンクだけで、変更のあったステップにだけ時間がかかります。
-- **テクスチャ**：フレーム内のステップがすべて終わった後に書き込みます（[テクスチャが書き込まれるタイミング](../drawing/HowItWorks.ja.md#テクスチャが書き込まれるタイミング) を参照）。
+- **テクスチャ**：フレーム内のステップがすべて終わった後に書き込みます（[テクスチャが書き込まれるタイミング](HowDrawingWorks.ja.md#テクスチャが書き込まれるタイミング) を参照）。
 - **メモリ**：濡れているかどうかにかかわらず、エリアのすべてのカラムが使います。
 
 実際のレベルで計測する方法は、[処理時間の計測](../profiling/Usage.ja.md) を参照してください。
@@ -399,4 +399,4 @@ UFudoWorldSubsystem
 | [地面が変わったとき](#地面が変わったとき) の水の動き | [`LowerWaterHandover.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterHandover.cpp)（`ChangeGround`） |
 | [任意座標における水の状態](#任意座標における水の状態) | [`WaterMain.cpp`](../../Libraries/FudoWater/src/WaterMain.cpp)（`Water::FindSurface`）、[`WaterSurfaceBlend.h`](../../Libraries/FudoWater/src/WaterSurfaceBlend.h) |
 | [浮かぶ物体](#浮かぶ物体) | [`FudoBuoyancyComponent.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Physics/FudoBuoyancyComponent.cpp) |
-| 描画に関するすべて | [水の描画の仕組み](../drawing/HowItWorks.ja.md#コードの場所) |
+| 描画に関するすべて | [水の描画の仕組み](HowDrawingWorks.ja.md#コードの場所) |

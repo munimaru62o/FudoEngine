@@ -101,8 +101,8 @@ See [Drawing the water](water/Usage.md#drawing-the-water) and [Using the water a
 | Overall | | [How Fudo works](HowItWorks.md) |
 | Grid | | [How the grid works](grid/HowItWorks.md) |
 | Terrain | [Using the terrain](terrain/Usage.md) | [How the terrain works](terrain/HowItWorks.md) |
-| Water | [Using the water](water/Usage.md) | [How the water works](water/HowItWorks.md) |
+| Water | [Using the water](water/Usage.md) | [How the water works](water/HowItWorks.md)<br>[How drawing the water works](water/HowDrawingWorks.md) |
 | Wind | [Using the wind](wind/Usage.md) | [How the wind works](wind/HowItWorks.md) |
-| Drawing | [Drawing the water with a material](water/Usage.md#drawing-the-water)<br>[Using the water and the wind in Niagara](niagara/Usage.md) | [How drawing the water works](drawing/HowItWorks.md) |
+| Niagara | [Using the water and the wind in Niagara](niagara/Usage.md) | |
 | Debug views | [Seeing the terrain, the water and the wind](debug/Usage.md) | |
 | Profiling | [Measuring where the time goes](profiling/Usage.md) | |

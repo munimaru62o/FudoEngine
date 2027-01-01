@@ -163,7 +163,7 @@ void AMySpring::BeginPlay()
 ## 水の描画
 
 Fudo が水のデータを提供し、見た目をどう作るかはゲーム側が決めます。  
-この節では設定の手順を説明します。テクスチャがどのように作られるかは、[水の描画の仕組み](../drawing/HowItWorks.ja.md) を参照してください。
+この節では設定の手順を説明します。テクスチャがどのように作られるかは、[水の描画の仕組み](HowDrawingWorks.ja.md) を参照してください。
 
 ```mermaid
 flowchart LR

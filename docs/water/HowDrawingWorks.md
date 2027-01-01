@@ -1,10 +1,10 @@
 # How drawing the water works
 
-English | [日本語](HowItWorks.ja.md)
+English | [日本語](HowDrawingWorks.ja.md)
 
 This page explains how Fudo gives the water to what draws it: the textures, the surfaces under bridges and in tunnels, and when they are written.
-To draw the water, see [Drawing the water](../water/Usage.md#drawing-the-water), and for particles [Using the water and the wind in Niagara](../niagara/Usage.md).
-How the water itself is calculated is in [How the water works](../water/HowItWorks.md).
+To draw the water, see [Drawing the water](Usage.md#drawing-the-water), and for particles [Using the water and the wind in Niagara](../niagara/Usage.md).
+How the water itself is calculated is in [How the water works](HowItWorks.md).
 
 - [Overview](#overview)
 - [On top of the ground](#on-top-of-the-ground)
@@ -47,12 +47,12 @@ The surface texture has one pixel for each column of the area. It holds the top 
 | B, A | Velocity along X and Y (cm/s) |
 
 The shader file `FudoWater.ush` has functions for materials that read it, for example to lift a mesh to the water level and hide it where it is dry.
-It counts a column as wet from the same `FullyWetDepth` as [the water at a position](../water/HowItWorks.md#the-water-at-a-position), so the shore that is drawn and the shore that things float on agree.
+It counts a column as wet from the same `FullyWetDepth` as [the water at a position](HowItWorks.md#the-water-at-a-position), so the shore that is drawn and the shore that things float on agree.
 The way it finds the level near the shore is different (it looks at the column of the vertex and the eight around it), so the two can differ a little there.
 
 ## Under the ground
 
-The water of the [lower layers](../water/HowItWorks.md#water-under-the-ground) is put together into **surfaces**, and each surface gets a flat mesh and a square part (a **tile**) of a second texture (see [Tiles](#tiles)).
+The water of the [lower layers](HowItWorks.md#water-under-the-ground) is put together into **surfaces**, and each surface gets a flat mesh and a square part (a **tile**) of a second texture (see [Tiles](#tiles)).
 They are found for each chunk:
 
 1. Start at a lower layer that is in no surface yet, and go on from column to column through the lower layers that water can pass between.

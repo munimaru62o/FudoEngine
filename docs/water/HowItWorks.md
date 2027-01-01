@@ -3,7 +3,7 @@
 English | [日本語](HowItWorks.ja.md)
 
 This page explains how Fudo calculates the water on the ground and under it.
-How it is given to what draws it is on its own page: [How drawing the water works](../drawing/HowItWorks.md).
+How it is given to what draws it is on its own page: [How drawing the water works](HowDrawingWorks.md).
 To use the water in Unreal Engine, see [Using the water](Usage.md).
 
 The details of each function are in the comments of the headers. This page gives the ideas and how the parts fit together,
@@ -291,7 +291,7 @@ Where there are lower layers in the chunk or next to it, the water is handed ove
 
 The water exists only in an **area**: a rectangle of chunks, all created with the world.
 Dry chunks cost almost nothing in a step (see [Leaving out dry chunks](#leaving-out-dry-chunks)).
-The same goes for writing the surface texture (see [When the textures are written](../drawing/HowItWorks.md#when-the-textures-are-written)).
+The same goes for writing the surface texture (see [When the textures are written](HowDrawingWorks.md#when-the-textures-are-written)).
 But every column takes up memory, so the area should still be only as large as needed.
 
 ```mermaid
@@ -358,7 +358,7 @@ Every frame, before physics, each point asks the water at its position, and the 
 - **The size of a column.** Columns of half the size are four times as many, and a wave crosses more of them in a step, so the steps may have to be shorter too (see [Stability](#stability)).
 - **Lower layers**, only in the chunks that have them.
 - **Changes of the ground**, only in the chunks over the terrain that changed, and only in the steps that change it.
-- **The textures**, after the steps of a frame (see [When the textures are written](../drawing/HowItWorks.md#when-the-textures-are-written)).
+- **The textures**, after the steps of a frame (see [When the textures are written](HowDrawingWorks.md#when-the-textures-are-written)).
 - **Memory** is taken by every column of the area, wet or dry.
 
 To measure these in a level, see [Measuring where the time goes](../profiling/Usage.md).
@@ -407,4 +407,4 @@ In the order that is easiest to read:
 | What happens to the water [when the ground changes](#when-the-ground-changes) | [`LowerWaterHandover.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterHandover.cpp) (`ChangeGround`) |
 | The [water at a position](#the-water-at-a-position) | [`WaterMain.cpp`](../../Libraries/FudoWater/src/WaterMain.cpp) (`Water::FindSurface`), [`WaterSurfaceBlend.h`](../../Libraries/FudoWater/src/WaterSurfaceBlend.h) |
 | The [floating objects](#floating-objects) | [`FudoBuoyancyComponent.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Physics/FudoBuoyancyComponent.cpp) |
-| Everything about drawing | [How drawing the water works](../drawing/HowItWorks.md#in-the-code) |
+| Everything about drawing | [How drawing the water works](HowDrawingWorks.md#in-the-code) |
