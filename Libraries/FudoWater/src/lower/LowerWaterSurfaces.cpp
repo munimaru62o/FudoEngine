@@ -222,6 +222,67 @@ void FillWallLevels(const LowerWaterSurfaceArea& area, std::vector<bool> leveled
 }
 
 /**
+ * The heights of the layers under a layer in its column, up to the highest ceiling.
+ * Without an end below, since their surfaces go on flat in the ground between and under them too.
+ * None if it is the lowest one.
+ */
+HeightRange GetHeightsUnder(const WaterGrids& grids, const LowerWaterLayers& layers, const LayerId& id)
+{
+    const LayerRange range = GetLayerRange(layers.GetChunk(id.Chunk), id.Column);
+    // The layers of a column go down from range.First, and the top layer is over all of them
+    const int32_t next = id.Layer == TopLayer ? range.First : id.Layer + 1;
+    if (next >= range.End)
+    {
+        return HeightRange{};
+    }
+    return HeightRange{ WholeColumnHeights.Floor, layers.GetSpace(grids, LayerId{ id.Chunk, id.Column, next }).Ceiling };
+}
+
+/**
+ * Whether the surface is the one that goes on flat into a dry column next to the water, e.g. a wall.
+ * Several can have the same level there: those of the chunks around it, and one that has the water next to it only for its values.
+ * It is one that draws some of the nearest water: that of the chunk of the column if it does, or else of the chunk with the smallest coordinate.
+ * The surfaces of the other chunks come to the same answer from their own areas.
+ *
+ * @param columns With the water from SetWater.
+ */
+bool GoesOnInto(const WaterGrids& grids, const LowerWaterSurfaceArea& area, std::span<const LowerWaterSurfaceLayer> surface,
+    std::span<const LowerWaterSurfaceColumn> columns, int32_t dryColumn)
+{
+    // The mesh of a chunk covers only the near half of the columns furthest from it, so nearer water comes first
+    const int32_t dryChunk = area.GetTop(dryColumn)->Chunk;
+    const core::ColumnChunkCoord ownCoord = grids.Depths.GetChunkCoord(area.GetChunk());
+    int32_t nearest = std::numeric_limits<int32_t>::max();
+    bool hasOwnWater = false;
+    bool isOfOtherChunk = false;
+    area.ForEachAround(dryColumn, LowerWaterSurfaceWallColumns, [&](int32_t around) {
+        const LowerWaterSurfaceLayer& layer = surface[static_cast<std::size_t>(around)];
+        const int32_t distance = area.GetSquaredDistance(dryColumn, around);
+        const bool isLowerLayer = layer.Id.has_value() && layer.Id->Layer != TopLayer;
+        if (distance > nearest || !isLowerLayer || !IsWet(columns[static_cast<std::size_t>(around)].Depth))
+        {
+            return;
+        }
+        if (distance < nearest)
+        {
+            nearest = distance;
+            hasOwnWater = false;
+            isOfOtherChunk = false;
+        }
+        hasOwnWater = hasOwnWater || layer.IsDrawn;
+        const int32_t chunk = layer.Id->Chunk;
+        if (chunk != area.GetChunk() && area.GetChunk() != dryChunk)
+        {
+            const core::ColumnChunkCoord coord = grids.Depths.GetChunkCoord(chunk);
+            const bool isBefore = coord.Y < ownCoord.Y || (coord.Y == ownCoord.Y && coord.X < ownCoord.X);
+            isOfOtherChunk = isOfOtherChunk || chunk == dryChunk || isBefore;
+        }
+    });
+    const bool hasWater = nearest != std::numeric_limits<int32_t>::max();
+    return !hasWater || (hasOwnWater && !isOfOtherChunk);
+}
+
+/**
  * Sets the heights that other surfaces draw at in each column. The levels must be set already, also in the walls.
  * OwnHeights are only those of the layer, and in a wall only the level. DivideOwnHeights adds the ground around them.
  *
@@ -247,6 +308,13 @@ void SetHeights(const WaterGrids& grids, const LowerWaterLayers& layers, const L
         {
             // Only under the ground, as in a wall. The surface of the top layer draws the water on it
             column.OtherHeights = layers.GetSpace(grids, *layer.Id);
+            const LayerId other = layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level));
+            const HeightRange space = layers.GetSpace(grids, other);
+            if (isWall && other.Layer != TopLayer && space.Floor <= column.Level && column.Level <= space.Ceiling)
+            {
+                // Not in the ground, but in a cave under it that has its own surface
+                column.OtherHeights = WholeColumnHeights;
+            }
             if (isWall && nearColumns[static_cast<std::size_t>(index)])
             {
                 column.OwnHeights = HeightRange{ column.Level, column.Level };
@@ -256,6 +324,14 @@ void SetHeights(const WaterGrids& grids, const LowerWaterLayers& layers, const L
         if (layer.IsDrawn)
         {
             column.OwnHeights = layers.GetSpace(grids, *layer.Id);
+            // Where the layer is dry, the surface goes on flat under its floor, at the level of the water next to it.
+            // That can be in another space there, e.g. from a shelf in the wall of a cave over the lake that goes on under the shelf
+            column.OtherHeights = GetHeightsUnder(grids, layers, *layer.Id);
+            const bool isDryLayer = layer.Id->Layer != TopLayer && !IsWet(column.Depth);
+            if (isDryLayer && !GoesOnInto(grids, area, surface.Layers, columns, index))
+            {
+                column.OtherHeights = HeightRange{ WholeColumnHeights.Floor, column.OwnHeights.Floor };
+            }
             continue;
         }
         // Only if this surface is open to it: a cave deep under an entrance has walls there
@@ -266,12 +342,31 @@ void SetHeights(const WaterGrids& grids, const LowerWaterLayers& layers, const L
             column.OtherHeights = WholeColumnHeights;
             continue;
         }
-        // Behind a thin wall, there can be another space at the height of this surface
-        const LayerId other = isWall ? layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level)) : *layer.Id;
-        column.OtherHeights = layers.GetSpace(grids, other);
         if (isWall)
         {
+            // Behind a thin wall, there can be another space at the height of this surface
+            const LayerId behind = layers.FindLayer(top->Chunk, top->Column, static_cast<double>(column.Level));
+            const bool goesOn = GoesOnInto(grids, area, surface.Layers, columns, index);
+            column.OtherHeights = goesOn ? layers.GetSpace(grids, behind) : WholeColumnHeights;
             column.OwnHeights = HeightRange{ column.Level, column.Level };
+            continue;
+        }
+
+        // --- A layer that another surface draws ---
+        column.OtherHeights = layers.GetSpace(grids, *layer.Id);
+        if (layer.Id->Layer == TopLayer)
+        {
+            continue;
+        }
+        // Where it is dry, this surface can be the one that goes on flat under its floor, as in the columns that it draws
+        const bool goesOnUnder = !IsWet(column.Depth) && GoesOnInto(grids, area, surface.Layers, columns, index);
+        if (goesOnUnder)
+        {
+            column.OtherHeights.Floor = std::min(column.OtherHeights.Floor, GetHeightsUnder(grids, layers, *layer.Id).Floor);
+        }
+        else
+        {
+            column.OtherHeights = WholeColumnHeights;
         }
     }
 }
