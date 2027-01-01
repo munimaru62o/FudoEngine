@@ -13,9 +13,9 @@
 
 #include "WaterFlow.h"
 #include "WaterGrids.h"
-#include "WaterSort.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/base/Result.h"
+#include "fudo/core/base/Sort.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/water/WaterLayer.h"
 
@@ -131,11 +131,11 @@ void LowerWaterLayers::AddChunk(const WaterGrids& grids, ChunkLayers layers)
     FUDO_ASSERT_MSG(GetChunkCount() == grids.Depths.GetChunkCount(), "the chunks must be the same ones as in the grids");
 }
 
-bool LowerWaterLayers::HasLayersAround(const WaterGrids& grids, int32_t chunk) const
+bool LowerWaterLayers::HasLayersAround(const WaterGrids& grids, int32_t chunk, int32_t distance) const
 {
     bool hasLayers = false;
-    grids.Depths.ForEachChunkAndNeighbor(
-        grids.Depths.GetChunkCoord(chunk), [&](int32_t index) { hasLayers = hasLayers || !GetChunk(index).Layers.empty(); });
+    grids.Depths.ForEachChunkAround(
+        grids.Depths.GetChunkCoord(chunk), distance, [&](int32_t index) { hasLayers = hasLayers || !GetChunk(index).Layers.empty(); });
     return hasLayers;
 }
 
@@ -242,7 +242,7 @@ void LowerWaterLayers::FindJoinedColumns(const WaterGrids& grids, int32_t chunk)
             columns.push_back(id.Column);
         }
     });
-    SortAndRemoveRepeated(columns);
+    core::SortAndRemoveRepeated(columns);
     layers.TopToLowerFlows.assign(columns.empty() ? 0 : static_cast<std::size_t>(core::GetCellsPerChunk(grids.Depths.GetSpace())), ColumnFlows{});
 }
 

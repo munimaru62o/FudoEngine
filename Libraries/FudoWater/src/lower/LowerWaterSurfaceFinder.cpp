@@ -126,6 +126,39 @@ std::vector<bool> FindHighGroundColumns(const WaterGrids& grids, const LowerWate
     }
     return highGroundColumns;
 }
+
+/** See LowerWaterSurfaceShape::ColumnsNearLower. */
+std::vector<bool> FindColumnsNearLower(const LowerWaterSurfaceArea& area, std::span<const LowerWaterSurfaceLayer> surface)
+{
+    std::vector<bool> nearColumns(surface.size());
+    std::vector<int32_t> found;
+    for (int32_t index = 0; index < area.GetCount(); ++index)
+    {
+        const LowerWaterSurfaceLayer& layer = surface[static_cast<std::size_t>(index)];
+        if (layer.IsDrawn && layer.Id.has_value() && layer.Id->Layer != TopLayer)
+        {
+            nearColumns[static_cast<std::size_t>(index)] = true;
+            found.push_back(index);
+        }
+    }
+    // Only from the columns that the last round added, so each one is gone around once
+    std::size_t first = 0;
+    for (int32_t i = 0; i < LowerWaterSurfaceWallColumns; ++i)
+    {
+        const std::size_t end = found.size();
+        for (; first < end; ++first)
+        {
+            area.ForEachAround(found[first], [&](int32_t around) {
+                if (!nearColumns[static_cast<std::size_t>(around)])
+                {
+                    nearColumns[static_cast<std::size_t>(around)] = true;
+                    found.push_back(around);
+                }
+            });
+        }
+    }
+    return nearColumns;
+}
 } // namespace
 
 LowerWaterSurfaceArea::LowerWaterSurfaceArea(const WaterGrids& grids, int32_t chunk)
@@ -166,8 +199,9 @@ LowerWaterSurfaceShapes FindLowerWaterSurfaceShapes(const WaterGrids& grids, con
     const LowerWaterSurfaceArea area(grids, chunk);
     LowerWaterSurfaceShapes shapes{ area, FindOpenColumns(grids, layers, area), FindHighGroundColumns(grids, layers, area), {} };
     LowerWaterSurfaceFinder finder(grids, layers, area, shapes.OpenColumns);
-    finder.ForEachSurface(
-        [&shapes](std::span<const LowerWaterSurfaceLayer> surface) { shapes.Surfaces.emplace_back(surface.begin(), surface.end()); });
+    finder.ForEachSurface([&](std::span<const LowerWaterSurfaceLayer> surface) {
+        shapes.Surfaces.push_back(LowerWaterSurfaceShape{ { surface.begin(), surface.end() }, FindColumnsNearLower(area, surface) });
+    });
     return shapes;
 }
 

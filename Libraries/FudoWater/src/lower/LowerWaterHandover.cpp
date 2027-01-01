@@ -14,7 +14,7 @@
 
 #include "TopWater.h"
 #include "WaterGrids.h"
-#include "WaterSort.h"
+#include "fudo/core/base/Sort.h"
 #include "lower/LowerWaterLayers.h"
 
 namespace fudo::water
@@ -245,7 +245,7 @@ void RemakePipes(WaterGrids& grids, LowerWaterLayers& lowerLayers, int32_t chunk
             }
         }
     }
-    SortAndRemoveRepeated(group.Receivers);
+    core::SortAndRemoveRepeated(group.Receivers);
     return group;
 }
 
@@ -361,13 +361,16 @@ void HandOverWater(WaterGrids& grids, const ChunkLayers& oldLayers, int32_t chun
         });
     }
 }
+
+/** How many columns away from a chunk its pipes reach. Without lower layers up to there, all its water is in the grids. */
+constexpr int32_t PipeReach = 1;
 } // namespace
 
 void AddChunkLayers(WaterGrids& grids, LowerWaterLayers& lowerLayers, std::span<const LowerWaterLayer> newLayers)
 {
     lowerLayers.AddChunk(grids, MakeChunkLayers(grids.Depths.GetSpace(), newLayers));
     const int32_t chunk = lowerLayers.GetChunkCount() - 1;
-    if (lowerLayers.HasLayersAround(grids, chunk))
+    if (lowerLayers.HasLayersAround(grids, chunk, PipeReach))
     {
         RemakePipes(grids, lowerLayers, chunk, TakeFlows(grids, lowerLayers, chunk));
     }
@@ -377,7 +380,7 @@ void ChangeGround(TopWater& topWater, LowerWaterLayers& lowerLayers, int32_t chu
     std::span<const LowerWaterLayer> newLayers)
 {
     WaterGrids& grids = topWater.GetGrids();
-    if (newLayers.empty() && !lowerLayers.HasLayersAround(grids, chunk))
+    if (newLayers.empty() && !lowerLayers.HasLayersAround(grids, chunk, PipeReach))
     {
         topWater.SetGroundHeights(chunk, newGroundHeights);
         return;

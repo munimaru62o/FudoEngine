@@ -13,7 +13,7 @@
 #include "fudo/core/grid/ChunkView.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
-#include "fudo/water/LowerWaterSurfaceColumn.h"
+#include "fudo/water/HeightRange.h"
 #include "fudo/water/Water.h"
 #include "fudo/water/WaterVelocity.h"
 
@@ -69,11 +69,21 @@ void UFudoTopWaterTextures::Update(const fudo::water::Water& water)
     }
 }
 
-void UFudoTopWaterTextures::SetLowerSurfaceDrawn(const fudo::water::Water& water, bool isDrawn)
+void UFudoTopWaterTextures::BeginDrawingLowerSurface(const fudo::water::Water& water)
 {
-    if (IsLowerSurfaceDrawn != isDrawn)
+    ++LowerSurfaceDrawerCount;
+    if (LowerSurfaceDrawerCount == 1)
     {
-        IsLowerSurfaceDrawn = isDrawn;
+        WriteOtherHeights(water);
+    }
+}
+
+void UFudoTopWaterTextures::EndDrawingLowerSurface(const fudo::water::Water& water)
+{
+    check(LowerSurfaceDrawerCount > 0);
+    --LowerSurfaceDrawerCount;
+    if (LowerSurfaceDrawerCount == 0)
+    {
         WriteOtherHeights(water);
     }
 }
@@ -143,13 +153,13 @@ void UFudoTopWaterTextures::WriteOtherHeights(const fudo::water::Water& water)
     const fudo::core::ColumnSpace space = water.GetSpace();
 
     TArray<FVector2f> pixels;
-    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::water::WaterSurfaceHeights{}), ColumnCounts.X * ColumnCounts.Y);
+    pixels.Init(FudoWaterMaterial::MakeHeights(fudo::water::HeightRange{}), ColumnCounts.X * ColumnCounts.Y);
 
-    TArray<fudo::water::WaterSurfaceHeights> heights;
+    TArray<fudo::water::HeightRange> heights;
     heights.SetNum(fudo::core::GetCellsPerChunk(space));
 
     // Without anything that draws the lower surfaces, the one on top of the ground goes on up to the entrances
-    const int32 chunkCount = IsLowerSurfaceDrawn ? water.GetChunkCount() : 0;
+    const int32 chunkCount = LowerSurfaceDrawerCount > 0 ? water.GetChunkCount() : 0;
     for (int32 i = 0; i < chunkCount; ++i)
     {
         if (!water.GetLowerSurfaceHeights(i, FudoConversion::ToFudoSpan(MakeArrayView(heights))))

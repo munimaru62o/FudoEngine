@@ -3,12 +3,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 
+#include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/GridSpace.h"
@@ -30,6 +32,9 @@ namespace fudo::core
  *     if (const float* next = heats.TryGetNext(local, AxisX); next != nullptr) { ... }   // The cell toward +X
  * });
  * @endcode
+ *
+ * For a loop that the compiler can turn into SIMD instructions, CopyNexts and CopyBefores give the neighbors of all cells at once,
+ * in the same order as the values of the chunk. The water calculates its top layer with them.
  *
  * @tparam T         The value of a cell.
  * @tparam SpaceType GridSpace for a grid of cells, or ColumnSpace for a grid with one value per column (which has no AxisZ).
@@ -86,6 +91,40 @@ class ChunkNeighborReader
         const std::size_t stride = static_cast<std::size_t>(GetIndexStride(Space, axis));
         // The cell after the last one is the first one along the axis in the next chunk
         return local[axis] < LastLocal ? At(Center, index + stride) : At(Nexts[axis], index - static_cast<std::size_t>(LastLocal) * stride);
+    }
+
+    // Writes the values that TryGetNext or TryGetBefore gives for every cell of the chunk, in the order of LocalToIndex.
+    // Where there is no chunk, neighbors keeps what it had. The chunk itself must exist, and neighbors must have one value for each of its cells
+
+    void CopyNexts(int32_t axis, std::span<T> neighbors) const
+    {
+        FUDO_ASSERT_MSG(neighbors.size() == Center.size(), "one value is needed for each cell of an existing chunk");
+        const std::size_t stride = static_cast<std::size_t>(GetIndexStride(Space, axis));
+        const std::size_t inside = static_cast<std::size_t>(LastLocal) * stride;
+        // Each line has all cells along the axis. Lines of cells next to each other along the axes before it are copied together
+        for (std::size_t first = 0; first < Center.size(); first += inside + stride)
+        {
+            std::ranges::copy(Center.subspan(first + stride, inside), neighbors.begin() + static_cast<std::ptrdiff_t>(first));
+            if (!Nexts[axis].empty())
+            {
+                std::ranges::copy(Nexts[axis].subspan(first, stride), neighbors.begin() + static_cast<std::ptrdiff_t>(first + inside));
+            }
+        }
+    }
+
+    void CopyBefores(int32_t axis, std::span<T> neighbors) const
+    {
+        FUDO_ASSERT_MSG(neighbors.size() == Center.size(), "one value is needed for each cell of an existing chunk");
+        const std::size_t stride = static_cast<std::size_t>(GetIndexStride(Space, axis));
+        const std::size_t inside = static_cast<std::size_t>(LastLocal) * stride;
+        for (std::size_t first = 0; first < Center.size(); first += inside + stride)
+        {
+            std::ranges::copy(Center.subspan(first, inside), neighbors.begin() + static_cast<std::ptrdiff_t>(first + stride));
+            if (!Befores[axis].empty())
+            {
+                std::ranges::copy(Befores[axis].subspan(first + inside, stride), neighbors.begin() + static_cast<std::ptrdiff_t>(first));
+            }
+        }
     }
 
   private:

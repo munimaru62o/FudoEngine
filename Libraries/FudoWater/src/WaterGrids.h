@@ -59,6 +59,10 @@ struct WaterGrids
     /** One for each chunk. TopWater::UpdateFlows updates them. */
     std::vector<WaterChunkActivity> Activities;
 
+    /** FlowsX or FlowsY. */
+    [[nodiscard]] FloatGrid& GetFlows(int32_t axis) { return axis == core::AxisX ? FlowsX : FlowsY; }
+    [[nodiscard]] const FloatGrid& GetFlows(int32_t axis) const { return axis == core::AxisX ? FlowsX : FlowsY; }
+
     [[nodiscard]] const WaterChunkActivity& GetActivity(int32_t chunk) const { return Activities[static_cast<std::size_t>(chunk)]; }
 };
 
@@ -66,14 +70,12 @@ struct WaterGrids
 
 [[nodiscard]] inline float GetGridFlow(const WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column)
 {
-    const FloatGrid& flows = axis == core::AxisX ? grids.FlowsX : grids.FlowsY;
-    return flows.GetChunkData(chunk)[static_cast<std::size_t>(column)];
+    return grids.GetFlows(axis).GetChunkData(chunk)[static_cast<std::size_t>(column)];
 }
 
 inline void SetGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column, float flow)
 {
-    FloatGrid& flows = axis == core::AxisX ? grids.FlowsX : grids.FlowsY;
-    flows.GetChunkData(chunk)[static_cast<std::size_t>(column)] = flow;
+    grids.GetFlows(axis).GetChunkData(chunk)[static_cast<std::size_t>(column)] = flow;
 }
 
 inline void AddGridFlow(WaterGrids& grids, int32_t axis, int32_t chunk, int32_t column, float flow)

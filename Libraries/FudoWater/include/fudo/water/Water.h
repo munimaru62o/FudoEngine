@@ -145,6 +145,8 @@ class Water
      *
      * The flows go on where the layers of two columns are still open to each other at some of the same heights.
      *
+     * If the ground and the layers are the same as before, nothing changes, also not the revisions.
+     *
      * Fails with ErrorCode::OutOfRange if the chunk does not exist, or ErrorCode::InvalidArgument for wrong heights or layers.
      *
      * @note Water under pressure is deeper than its layer (see WaterLayer::Depth).
@@ -280,13 +282,13 @@ class Water
      * @return Whether there are any such heights in the chunk.
      * @warning The same as for ForEachLowerSurface: not from several threads at once for the same chunk.
      */
-    FUDO_WATER_API bool GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const;
+    FUDO_WATER_API bool GetLowerSurfaceHeights(int32_t index, std::span<HeightRange> heights) const;
 
     // --- What has changed ---
-    /** Goes up each time the ground or the layers of a chunk are set (CreateChunk, SetGroundHeights). Never goes down. */
+    /** Goes up each time a chunk gets other ground or layers (CreateChunk, SetGroundHeights). Never goes down. */
     [[nodiscard]] uint64_t GetGroundRevision() const { return GroundRevision; }
 
-    /** Goes up at each Step, and each time the ground of a chunk is set. Never goes down. */
+    /** Goes up at each Step, and each time GetGroundRevision does. Never goes down. */
     [[nodiscard]] uint64_t GetRevision() const { return Revision; }
 
     /**

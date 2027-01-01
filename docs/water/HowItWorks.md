@@ -232,7 +232,7 @@ So the column runs dry, but never below 0. Water that flows in during the same s
 
 ### The top layers and the lower ones
 
-Each stage runs for all top layers first, as if there were nothing under them, and then for the lower layers.
+Each stage (the first two together) runs for all top layers first, as if there were nothing under them, and then for the lower layers.
 The second part also corrects the top layers that are joined to a lower one, for example the river in front of a bridge:
 the pipe to the next top layer gets only its share of the width, and the water that flows to and from the lower layer is counted too.
 So the grids of the top layers stay simple and fast, and only the few columns at the entrances need more work.

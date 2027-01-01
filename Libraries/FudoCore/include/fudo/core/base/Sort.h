@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace fudo::water
+namespace fudo::core
 {
 /** Sorts the values, and keeps each only once. */
 template <class T>
@@ -16,4 +16,4 @@ void SortAndRemoveRepeated(std::vector<T>& values)
     const auto repeated = std::ranges::unique(values);
     values.erase(repeated.begin(), repeated.end());
 }
-} // namespace fudo::water
+} // namespace fudo::core

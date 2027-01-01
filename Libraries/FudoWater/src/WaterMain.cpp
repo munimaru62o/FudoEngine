@@ -113,6 +113,12 @@ core::ValidationResult Water::SetGroundHeights(
     {
         return valid;
     }
+    // E.g. after an edit deep under the ground, or of only the material. Readers would update all that depends on the ground
+    const bool isSameGround = std::ranges::equal(groundHeights, GetTopGrids().GroundHeights.GetChunkData(*index));
+    if (isSameGround && std::ranges::equal(lowerLayers, GetLower().GetLayers().GetChunk(*index).Layers))
+    {
+        return core::MakeSuccess();
+    }
     Lower->SetGround(*Top, *index, groundHeights, lowerLayers);
     MarkGroundChanged(*index);
     return core::MakeSuccess();
@@ -231,11 +237,6 @@ void Water::Step()
         Lower->KeepTopFlows(grids);
         Top->UpdateFlows(settings);
         Lower->UpdateFlows(grids, settings);
-        if (settings.Friction > 0.0f)
-        {
-            Top->ApplyFriction(settings);
-            Lower->ApplyFriction(grids, settings);
-        }
         Top->UpdateOutflowScales(settings);
         Lower->UpdateOutflowScales(grids, settings);
         Top->LimitFlows();
@@ -496,7 +497,7 @@ void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<
     LowerSurfaces->ForEachSurface(index, [this](const LayerId& id) { return GetLayer(id); }, fn);
 }
 
-bool Water::GetLowerSurfaceHeights(int32_t index, std::span<WaterSurfaceHeights> heights) const
+bool Water::GetLowerSurfaceHeights(int32_t index, std::span<HeightRange> heights) const
 {
     const bool hasRightSize = heights.size() == static_cast<std::size_t>(core::GetCellsPerChunk(Desc.Space));
     FUDO_ASSERT_MSG(hasRightSize, "heights must have one element for each column of a chunk");
