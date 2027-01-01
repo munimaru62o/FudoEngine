@@ -81,7 +81,7 @@ Fudo はプロジェクト設定 > Plugins > Fudo で設定します。
 [地形の使い方](terrain/Usage.ja.md) を参照してください。
 
 **水：** `AFudoWaterArea` を配置し、水が存在しうる範囲にボックスを拡大縮小します。その後、エリア内のアクターに Fudo Water Source コンポーネントを追加すると、プレイ中にそのボックスから水が湧き出します。  
-代わりに一度だけ水を追加する場合は、たとえばレベルブループリントで Fudo World Subsystem を取得し、そこから水（water）を取得して、エリア内の座標と立方メートル単位の体積を指定し Enqueue Add を呼び出します。  
+一度だけ水を追加する場合は、たとえばレベルブループリントから Fudo World Subsystem を取得し、そのサブシステムから水を取得します。次に、エリア内の座標と立方メートル単位の水量を指定して Enqueue Add を呼び出します。  
 [水の使い方](water/Usage.ja.md) を参照してください。
 
 **風：** 風を発生させたい空間に、注目したい範囲より少し大きめに `AFudoWindArea` を配置し、`AmbientWind` を設定します。  
@@ -103,6 +103,6 @@ Fudo 自身はゲーム用に何も描画しません。ワールドの状態を
 | 地形 | [地形の使い方](terrain/Usage.ja.md) | [地形の仕組み](terrain/HowItWorks.ja.md) |
 | 水 | [水の使い方](water/Usage.ja.md) | [水の仕組み](water/HowItWorks.ja.md) |
 | 風 | [風の使い方](wind/Usage.ja.md) | [風の仕組み](wind/HowItWorks.ja.md) |
-| 描画 | [マテリアルでの水の描画](water/Usage.ja.md#水の描画)<br>[Niagara での水と風の使い方](niagara/Usage.ja.md) | [水の描画の仕組み](drawing/HowItWorks.ja.md) |
+| 描画 | [マテリアルを使った水の描画](water/Usage.ja.md#水の描画)<br>[Niagara での水と風の使い方](niagara/Usage.ja.md) | [水の描画の仕組み](drawing/HowItWorks.ja.md) |
 | デバッグビュー | [デバッグビュー](debug/Usage.ja.md) | |
 | プロファイリング | [処理時間の計測](profiling/Usage.ja.md) | |

@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 | 地形 | [地形の使い方](docs/terrain/Usage.ja.md) | [地形の仕組み](docs/terrain/HowItWorks.ja.md) |
 | 水 | [水の使い方](docs/water/Usage.ja.md) | [水の仕組み](docs/water/HowItWorks.ja.md) |
 | 風 | [風の使い方](docs/wind/Usage.ja.md) | [風の仕組み](docs/wind/HowItWorks.ja.md) |
-| 描画 | [マテリアルでの水の描画](docs/water/Usage.ja.md#水の描画)<br>[Niagara での水と風の使い方](docs/niagara/Usage.ja.md) | [水の描画の仕組み](docs/drawing/HowItWorks.ja.md) |
+| 描画 | [マテリアルを使った水の描画](docs/water/Usage.ja.md#水の描画)<br>[Niagara での水と風の使い方](docs/niagara/Usage.ja.md) | [水の描画の仕組み](docs/drawing/HowItWorks.ja.md) |
 | デバッグビュー | [デバッグビュー](docs/debug/Usage.ja.md) | |
 | プロファイリング | [処理時間の計測](docs/profiling/Usage.ja.md) | |
 
