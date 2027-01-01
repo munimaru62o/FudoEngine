@@ -16,25 +16,29 @@ namespace
 /** Long enough that water does not come to rest at the moment when a wave turns around (s). */
 constexpr double SecondsToRest = 1.0;
 
+/** The flows of a chunk that was woken up are only known after a step calculated them, so it must not rest in that step. */
+constexpr int32_t MinStepsToRest = 2;
+
 /**
- * The longest time that a chunk rests next to one that does not (s).
- * While awake for SecondsToRest, a chunk lets those around it count that time. They are at most 6 (see WaterChunkActivity::HasFlowsAround),
- * so this has to be far more than 6 times as long. Otherwise still chunks would keep waking each other up.
+ * The longest time that a chunk rests next to one that does not, as a multiple of the time that brings it to rest.
+ * While awake for that time, a chunk lets those around it count it. They are at most 6 (see WaterChunkActivity::HasFlowsAround),
+ * so this has to be well above 6. Otherwise still chunks would keep waking each other up.
  */
-constexpr double MaxRestingSeconds = 10.0;
+constexpr int32_t MaxRestingFactor = 10;
 
-/** Far below the limit of int32_t, for very short steps. */
-constexpr double MaxSteps = 1.0e9;
+/** For very short steps. MaxRestingFactor times as many are still far below the limit of int32_t. */
+constexpr double MaxStepsToRest = 1.0e8;
 
-int32_t CountSteps(double seconds, double stepSeconds)
+int32_t CountStepsToRest(double stepSeconds)
 {
-    return static_cast<int32_t>(std::min(std::ceil(seconds / stepSeconds), MaxSteps));
+    const double steps = std::min(std::ceil(SecondsToRest / stepSeconds), MaxStepsToRest);
+    return std::max(static_cast<int32_t>(steps), MinStepsToRest);
 }
 } // namespace
 
 WaterRest::WaterRest(double stepSeconds)
-    : StepsToRest(CountSteps(SecondsToRest, stepSeconds))
-    , MaxRestingSteps(CountSteps(MaxRestingSeconds, stepSeconds))
+    : StepsToRest(CountStepsToRest(stepSeconds))
+    , MaxRestingSteps(MaxRestingFactor * StepsToRest)
 {
 }
 

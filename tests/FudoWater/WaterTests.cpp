@@ -962,6 +962,17 @@ TEST_CASE("Water that rests flows into a dry chunk that is dug out next to it", 
     CHECK(GetTotalDepth(water) == Approx(96.0).epsilon(VolumeTolerance));
 }
 
+TEST_CASE("Water moves before it can rest, also with very long steps", "[water][rest]")
+{
+    WaterDesc desc{ ColumnSpace{ 16.0, 2 }, GENERATE(1.0, 2.0), 0.1, 0.0 };
+    desc.RestFlow = TypicalRestFlow;
+    CAPTURE(desc.StepSeconds);
+    Water water = MakeArea(desc, FlatGround);
+    Add(water, ColumnCoord{ 0, 0 }, 40.0f);
+    water.Step();
+    CHECK(water.GetDepth(ColumnCoord{ 1, 0 }) > 0.0f);
+}
+
 TEST_CASE("The revisions go up when water that rests is drained away at once", "[water][rest]")
 {
     Water water = MakeCalmWater(TypicalRestFlow);
