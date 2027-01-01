@@ -25,10 +25,12 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/core/space/FaceStep.h"
 #include "fudo/water/LowerWaterSurfaceColumn.h"
 #include "fudo/water/Water.h"
 #include "fudo/water/WaterCommand.h"
 #include "fudo/water/WaterLayer.h"
+#include "fudo/water/Waterfall.h"
 
 using Catch::Approx;
 using fudo::core::ColumnBox;
@@ -53,6 +55,7 @@ using fudo::water::SetWaterDrainCommand;
 using fudo::water::SetWaterSourceCommand;
 using fudo::water::Water;
 using fudo::water::WaterDesc;
+using fudo::water::Waterfall;
 using fudo::water::WaterLayer;
 using fudo::water::WaterSurface;
 using fudo::water::WaterVelocity;
@@ -238,6 +241,16 @@ Column RandomLayers(const ColumnCoord& column)
         top = floor;
     }
     return result;
+}
+/** The waterfalls of all chunks. */
+std::vector<Waterfall> GetWaterfalls(const Water& water, float minDrop)
+{
+    std::vector<Waterfall> waterfalls;
+    for (int32_t i = 0; i < water.GetChunkCount(); ++i)
+    {
+        water.ForEachWaterfall(i, minDrop, [&waterfalls](const Waterfall& waterfall) { waterfalls.push_back(waterfall); });
+    }
+    return waterfalls;
 }
 } // namespace
 
@@ -2418,4 +2431,98 @@ TEST_CASE("Water that rests under a bridge moves again like water that never res
     }
     RunSteps(resting, 3000);
     CHECK(GetTotalDepth(resting) == Approx(286.0).epsilon(VolumeTolerance));
+}
+
+TEST_CASE("A waterfall is given once for each column along an edge, in every direction and for every chunk size", "[water][layers][waterfall]")
+{
+    constexpr float EdgeHeight = 3.0f;
+    const int32_t axis = GENERATE(fudo::core::AxisX, fudo::core::AxisY);
+    const int32_t delta = GENERATE(1, -1);
+    WaterDesc desc = ValidDesc;
+    desc.Space.ChunkShift = GENERATE(0, 2, 3);
+    CAPTURE(axis, delta, desc.Space.ChunkShift);
+
+    // High ground on the side that the water comes from, and low ground from the middle of the area on
+    const auto isHigh = [&](const ColumnCoord& column) { return delta > 0 ? column[axis] < 0 : column[axis] >= 0; };
+    Water water = MakeArea(desc, [&](const ColumnCoord& column) { return Column{ isHigh(column) ? EdgeHeight : 0.0f, {} }; });
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) {
+        if (isHigh(column))
+        {
+            Add(water, column, 0.0, 1.0f);
+        }
+    });
+    CHECK(GetWaterfalls(water, 0.0f).empty());
+    RunSteps(water, 10);
+
+    const std::vector<Waterfall> waterfalls = GetWaterfalls(water, 1.0f);
+    REQUIRE(waterfalls.size() == static_cast<std::size_t>(AreaLast - AreaFirst + 1));
+    for (const Waterfall& waterfall : waterfalls)
+    {
+        CHECK(waterfall.Column[axis] == (delta > 0 ? -1 : 0));
+        CHECK(waterfall.Direction.Axis == axis);
+        CHECK(waterfall.Direction.Delta == delta);
+        CHECK(waterfall.EdgeHeight == EdgeHeight);
+        // The edge is at 0 along the axis, and in the middle of the column across it
+        const WorldPos edge = GetEdgeCenter(desc.Space, waterfall);
+        const int32_t acrossAxis = axis == fudo::core::AxisX ? fudo::core::AxisY : fudo::core::AxisX;
+        CHECK(edge[axis] == 0.0);
+        CHECK(edge[acrossAxis] == waterfall.Column[acrossAxis] + 0.5);
+        CHECK(edge.Z == EdgeHeight);
+        CHECK(waterfall.Depth == water.GetDepth(waterfall.Column));
+        CHECK(waterfall.LowerLevel == water.GetDepth(*TryStep(waterfall.Column, waterfall.Direction)));
+        CHECK(waterfall.Flow > 0.0f);
+        CHECK(waterfall.Speed == Approx(waterfall.Flow / waterfall.Depth));
+    }
+}
+
+TEST_CASE("Water falls only where the water below is far enough under the edge", "[water][layers][waterfall]")
+{
+    constexpr float EdgeHeight = 2.0f;
+    Water water = MakeArea(ValidDesc, [](const ColumnCoord& column) { return Column{ column.X < 0 ? EdgeHeight : 0.0f, {} }; });
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, 1.0f); });
+    water.Step();
+
+    // The water below is about 1 m deep, so it is about 1 m under the edge
+    CHECK_FALSE(GetWaterfalls(water, 0.5f).empty());
+    CHECK(GetWaterfalls(water, 1.5f).empty());
+    CHECK(GetWaterfalls(water, std::numeric_limits<float>::quiet_NaN()).empty());
+
+    // Above the edge, the water still flows over it, but it does not fall, also not for a drop below 0
+    fudo::core::ForEachColumnInBox(Area, [&](const ColumnCoord& column) { Add(water, column, 0.0, column.X < 0 ? 3.0f : 1.5f); });
+    water.Step();
+    CHECK(GetWaterfalls(water, 0.0f).empty());
+    CHECK(GetWaterfalls(water, -10.0f).empty());
+}
+
+TEST_CASE("Water falls out of a tunnel in a cliff, and over an edge into a cave", "[water][layers][waterfall]")
+{
+    constexpr float EdgeHeight = 3.0f;
+    constexpr float TunnelHeight = 2.0f;
+    const bool isOutOfTunnel = GENERATE(true, false);
+    CAPTURE(isOutOfTunnel);
+    Water water = MakeArea(ValidDesc, [&](const ColumnCoord& column) {
+        if (isOutOfTunnel)
+        {
+            return column.X < 0 ? Column{ 20.0f, { Gap{ EdgeHeight, EdgeHeight + TunnelHeight } } } : Column{};
+        }
+        return column.X < 0 ? Column{ EdgeHeight, {} } : Column{ 20.0f, { Gap{ 0.0f, 10.0f } } };
+    });
+    // More than the height of the tunnel, so its water is under pressure
+    constexpr float AddedDepth = 6.0f;
+    fudo::core::ForEachColumnInBox(
+        ColumnBox{ Area.Min, ColumnCoord{ -1, AreaLast } }, [&](const ColumnCoord& column) { Add(water, column, EdgeHeight, AddedDepth); });
+    water.Step();
+
+    const std::vector<Waterfall> waterfalls = GetWaterfalls(water, 1.0f);
+    REQUIRE(waterfalls.size() == static_cast<std::size_t>(AreaLast - AreaFirst + 1));
+    for (const Waterfall& waterfall : waterfalls)
+    {
+        const float upperDepth = GetLayers(water, waterfall.Column).back().Depth;
+        REQUIRE(upperDepth > TunnelHeight);
+        CHECK(waterfall.Column.X == -1);
+        CHECK(waterfall.EdgeHeight == EdgeHeight);
+        CHECK(waterfall.Depth == (isOutOfTunnel ? TunnelHeight : upperDepth));
+        CHECK(waterfall.LowerLevel == GetLayers(water, ColumnCoord{ 0, waterfall.Column.Y }).back().Depth);
+        CHECK(waterfall.Flow > 0.0f);
+    }
 }

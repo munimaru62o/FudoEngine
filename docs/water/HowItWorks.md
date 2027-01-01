@@ -387,7 +387,7 @@ To measure these in a level, see [Measuring where the time goes](../profiling/Us
 | In Fudo | What follows |
 |---|---|
 | All water of a layer flows with one velocity, and only sideways. | There are no currents that differ with the depth, and no whirls that pull down. |
-| Water reaches from the floor of a layer up to its level without a gap. | A waterfall is not calculated: water that flows over an edge is at once on the ground below. |
+| Water reaches from the floor of a layer up to its level without a gap. | A waterfall is not calculated: water that flows over an edge is at once on the ground below. `FindWaterfalls` tells where, to draw it (see [Waterfalls](Usage.md#waterfalls)). |
 | Waves travel at a speed set by `PipeDepth`, not by the real depth (see [Virtual pipes](#virtual-pipes)). | They do not slow down where the water gets shallow, as waves at a beach do. |
 | A full tunnel keeps its pressure as extra depth (see [Pipes between layers](#pipes-between-layers)). | It holds more water than would really fit in it. |
 | Air is not calculated. | Air that is trapped under a ceiling does not keep the water out. |
@@ -426,5 +426,6 @@ In the order that is easiest to read:
 | The [ground from the terrain](#ground-from-the-terrain) | [`WorldWaterGroundUpdater.cpp`](../../Libraries/FudoWorld/src/rules/WorldWaterGroundUpdater.cpp) |
 | What happens to the water [when the ground changes](#when-the-ground-changes) | [`LowerWaterHandover.cpp`](../../Libraries/FudoWater/src/lower/LowerWaterHandover.cpp) (`ChangeGround`) |
 | The [water at a position](#the-water-at-a-position) | [`WaterMain.cpp`](../../Libraries/FudoWater/src/WaterMain.cpp) (`Water::FindSurface`), [`WaterSurfaceBlend.h`](../../Libraries/FudoWater/src/WaterSurfaceBlend.h) |
+| Where water [falls over an edge](#what-is-simplified) | [`WaterfallFinder.cpp`](../../Libraries/FudoWater/src/WaterfallFinder.cpp) |
 | The [floating objects](#floating-objects) | [`FudoBuoyancyComponent.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Physics/FudoBuoyancyComponent.cpp) |
 | Everything about drawing | [How drawing the water works](HowDrawingWorks.md#in-the-code) |

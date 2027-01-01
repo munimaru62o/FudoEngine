@@ -22,6 +22,7 @@
 #include "WaterGrids.h"
 #include "WaterRest.h"
 #include "WaterSurfaceBlend.h"
+#include "WaterfallFinder.h"
 #include "fudo/core/base/Assert.h"
 #include "fudo/core/grid/ChunkNeighborReader.h"
 #include "fudo/core/grid/DenseChunkedGrid.h"
@@ -525,6 +526,11 @@ void Water::ForEachLowerLayer(int32_t index, core::FunctionRef<void(const core::
     GetLower().ForEachLayerInChunk(index, static_cast<float>(Desc.Space.CellSize), [&](int32_t column, const WaterLayer& layer) {
         fn(firstColumn + core::IndexToLocal(Desc.Space, column), layer);
     });
+}
+
+void Water::ForEachWaterfall(int32_t index, float minDrop, core::FunctionRef<void(const Waterfall&)> fn) const
+{
+    ForEachWaterfallInChunk(GetTopGrids(), GetLower().GetLayers(), index, minDrop, fn);
 }
 
 void Water::ForEachLowerSurface(int32_t index, core::FunctionRef<void(std::span<const LowerWaterSurfaceColumn>)> fn) const

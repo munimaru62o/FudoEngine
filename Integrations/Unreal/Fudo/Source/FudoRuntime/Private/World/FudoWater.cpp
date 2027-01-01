@@ -18,6 +18,7 @@
 #include "fudo/water/Water.h"
 #include "fudo/water/WaterCommand.h"
 #include "fudo/water/WaterLayer.h"
+#include "fudo/water/Waterfall.h"
 
 namespace
 {
@@ -116,6 +117,34 @@ bool UFudoWater::FindSurface(const FVector& Location, FFudoWaterSurface& OutSurf
     OutSurface.Depth = FudoConversion::FromFudoLength(surface->Depth);
     OutSurface.Velocity = FudoConversion::FromFudoWaterVelocity(surface->Velocity);
     return true;
+}
+
+void UFudoWater::FindWaterfalls(double MinDrop, TArray<FFudoWaterfall>& OutWaterfalls) const
+{
+    OutWaterfalls.Reset();
+    if (FudoWorld == nullptr)
+    {
+        return;
+    }
+    const fudo::water::Water& water = *FudoWorld->GetWater();
+    const fudo::core::ColumnSpace space = water.GetSpace();
+    const double width = FudoConversion::FromFudoLength(space.CellSize);
+    const float minDrop = static_cast<float>(FudoConversion::ToFudoLength(MinDrop));
+    const auto add = [&](const fudo::water::Waterfall& waterfall) {
+        FFudoWaterfall& added = OutWaterfalls.AddDefaulted_GetRef();
+        added.Location = FudoConversion::FromFudo(fudo::water::GetEdgeCenter(space, waterfall));
+        added.Direction = FVector::ZeroVector;
+        added.Direction[waterfall.Direction.Axis] = waterfall.Direction.Delta;
+        added.Width = width;
+        added.Depth = FudoConversion::FromFudoLength(waterfall.Depth);
+        added.LowerLevel = FudoConversion::FromFudoLength(waterfall.LowerLevel);
+        added.Speed = FudoConversion::FromFudoLength(waterfall.Speed);
+        added.CubicMetersPerSecond = waterfall.Flow;
+    };
+    for (int32 i = 0; i < water.GetChunkCount(); ++i)
+    {
+        water.ForEachWaterfall(i, minDrop, add);
+    }
 }
 
 UTexture2D* UFudoWater::GetSurfaceTexture()

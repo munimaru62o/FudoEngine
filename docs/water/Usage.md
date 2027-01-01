@@ -112,6 +112,7 @@ if (water != nullptr && water->IsInArea(location))
 | `GetDepth(Location)` | The depth at a location (cm). More than the height of the space in a tunnel that is full of water under pressure. |
 | `IsUnderwater(Location)` | Whether a location is between the floor and the water level. |
 | `FindSurface(Location, OutSurface)` | The level, depth and velocity at a location, blended smoothly from the columns around it. False outside the area. |
+| `FindWaterfalls(MinDrop, OutWaterfalls)` | The places where water falls over an edge (see [Waterfalls](#waterfalls)). |
 | `GetSurfaceTexture()`, `GetSurfaceBounds()` | The water as a texture, and the area it covers (see [Drawing the water](#drawing-the-water)). |
 | `GetOtherHeightsTexture()` | The heights where the surface on top of the ground must not be drawn (see [Under bridges and in tunnels](#under-bridges-and-in-tunnels)). |
 | `GetFullyWetDepth()` | The depth (cm) from which a column counts fully as wet near the shore, for the functions of `FudoWater.ush`. |
@@ -210,6 +211,24 @@ Once this is set up, every level with the actor draws both surfaces.
 The component adds and removes flat meshes as the water flows and the terrain is dug, so nothing has to be changed when a tunnel gets longer.
 Without step 3, the surface of the river and the one under the bridge cover each other at the entrance, and a seam is seen there.
 The material has to lift each vertex from the height it is at, not from 0, since the meshes are placed near the height of their water.
+
+### Waterfalls
+
+Fudo does not calculate water in the air: water that flows over an edge is at once on the ground below.
+`FindWaterfalls` tells where that happens, so the game can draw the falling water there, for example with a mesh or Niagara particles.
+It also finds the waterfalls that appear when the terrain is dug.
+
+```cpp
+TArray<FFudoWaterfall> waterfalls;
+water->FindWaterfalls(100.0, waterfalls);   // Where the water falls 1 m or more
+```
+
+Each element is one column wide, and has the middle of the edge, the direction, the speed and the amount of the water, and the height that it falls to.
+A wide waterfall has several next to each other. Three things to take care of:
+
+- Thin water that runs down a steep slope counts too, at each step of the ground. Leave out the elements with a small `CubicMetersPerSecond`.
+- `Speed` is often higher than that of real water, since the whole drop drives the flow over the edge. Limit it (e.g. to 2 m/s), or the water shoots out far from the edge.
+- The water level below goes up and down, so a fall close to `MinDrop` can come and go. Fade it in and out instead of switching it.
 
 ## Floating objects
 
