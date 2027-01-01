@@ -16,6 +16,7 @@ The details of each function are in the comments of the headers. This page gives
 - [Questions to the terrain](#questions-to-the-terrain)
 - [From a level to cells](#from-a-level-to-cells)
 - [The terrain as bytes](#the-terrain-as-bytes)
+- [In the code](#in-the-code)
 
 ## Overview
 
@@ -177,3 +178,17 @@ A bake is the terrain written as bytes (`Serialize`) into an asset. When the wor
   A value that was damaged but is still possible, for example a wrong material that is registered, is not noticed.
 
 The core only makes and reads the bytes. Where they are kept is up to the host, so a saved game could use the same functions. The plugin only uses them for bakes today.
+
+## In the code
+
+In the order that is easiest to read:
+
+| To see | Read |
+|---|---|
+| What a [cell](#what-a-cell-holds) holds | [`TerrainCell.h`](../../Libraries/FudoTerrain/include/fudo/terrain/TerrainCell.h) |
+| The [materials](#materials) | [`Material.h`](../../Libraries/FudoCore/include/fudo/core/material/Material.h) |
+| The [edits](#edits) | [`EditCommand.h`](../../Libraries/FudoTerrain/include/fudo/terrain/EditCommand.h), [`TerrainMain.cpp`](../../Libraries/FudoTerrain/src/TerrainMain.cpp) |
+| The [questions](#questions-to-the-terrain), and what the terrain offers to others | [`Terrain.h`](../../Libraries/FudoTerrain/include/fudo/terrain/Terrain.h), [`TerrainMain.cpp`](../../Libraries/FudoTerrain/src/TerrainMain.cpp) |
+| How a [level](#from-a-level-to-cells) is captured | [`FudoLevelCapture.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Capture/FudoLevelCapture.cpp), [`FudoCollisionCapture.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Capture/FudoCollisionCapture.cpp), [`ShapeCells.h`](../../Libraries/FudoCore/include/fudo/core/geometry/ShapeCells.h) |
+| The [bytes](#the-terrain-as-bytes) | [`Serialization.h`](../../Libraries/FudoTerrain/include/fudo/terrain/Serialization.h), [`TerrainSerialization.cpp`](../../Libraries/FudoTerrain/src/TerrainSerialization.cpp) |
+| What the game uses in Unreal Engine | [`FudoTerrain.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/World/FudoTerrain.cpp) |

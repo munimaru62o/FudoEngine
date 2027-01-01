@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="236" viewBox="0 0 650 236" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="650" height="236" fill="#ffffff"/>
+  <!-- Left: four chunks seen from above, with a tunnel through three of them, and a cave in the fourth -->
+  <text x="110" y="24" text-anchor="middle" fill="#333">The chunks, from above</text>
+  <rect x="20" y="65" width="90" height="30" fill="#5dade2"/>
+  <rect x="110" y="65" width="60" height="30" fill="#58d68d"/>
+  <rect x="140" y="95" width="30" height="35" fill="#58d68d"/>
+  <rect x="140" y="130" width="30" height="90" fill="#f5b041"/>
+  <rect x="40" y="155" width="45" height="40" fill="#bb8fce"/>
+  <g fill="none" stroke="#555">
+    <rect x="20" y="40" width="90" height="90"/>
+    <rect x="110" y="40" width="90" height="90"/>
+    <rect x="20" y="130" width="90" height="90"/>
+    <rect x="110" y="130" width="90" height="90"/>
+  </g>
+  <text x="65" y="85" text-anchor="middle" fill="#333">A</text>
+  <text x="125" y="85" text-anchor="middle" fill="#333">B</text>
+  <text x="155" y="180" text-anchor="middle" fill="#333">C</text>
+  <text x="62" y="180" text-anchor="middle" fill="#333">D</text>
+  <!-- Middle: the texture with the tiles -->
+  <text x="345" y="24" text-anchor="middle" fill="#333">The texture: one tile for each surface</text>
+  <rect x="245" y="40" width="50" height="50" fill="#5dade2" stroke="#555"/>
+  <text x="270" y="70" text-anchor="middle" fill="#333">A</text>
+  <rect x="295" y="40" width="50" height="50" fill="#f5b041" stroke="#555"/>
+  <text x="320" y="70" text-anchor="middle" fill="#333">C</text>
+  <rect x="345" y="40" width="50" height="50" fill="#f4f6f7" stroke="#555"/>
+  <text x="370" y="70" text-anchor="middle" fill="#333" font-size="11">free</text>
+  <rect x="395" y="40" width="50" height="50" fill="#bb8fce" stroke="#555"/>
+  <text x="420" y="70" text-anchor="middle" fill="#333">D</text>
+  <rect x="245" y="90" width="50" height="50" fill="#58d68d" stroke="#555"/>
+  <text x="270" y="120" text-anchor="middle" fill="#333">B</text>
+  <rect x="295" y="90" width="50" height="50" fill="#f4f6f7" stroke="#555"/>
+  <rect x="345" y="90" width="50" height="50" fill="#f4f6f7" stroke="#555"/>
+  <rect x="395" y="90" width="50" height="50" fill="#f4f6f7" stroke="#555"/>
+  <text x="345" y="160" text-anchor="middle" fill="#333" font-size="12">16 tiles in a row (4 drawn here),</text>
+  <text x="345" y="176" text-anchor="middle" fill="#333" font-size="12">rows are added at the end</text>
+  <!-- Right: one tile -->
+  <text x="555" y="24" text-anchor="middle" fill="#333">One tile</text>
+  <rect x="480" y="40" width="150" height="150" fill="#d6eaf8" stroke="#555"/>
+  <rect x="505" y="65" width="100" height="100" fill="#5dade2" stroke="#555"/>
+  <text x="555" y="112" text-anchor="middle" fill="#333">its chunk</text>
+  <text x="555" y="130" text-anchor="middle" fill="#333" font-size="12">16 &#215; 16</text>
+  <text x="555" y="57" text-anchor="middle" fill="#333" font-size="12">4 columns around it</text>
+  <text x="555" y="208" text-anchor="middle" fill="#333" font-size="12">24 &#215; 24 pixels</text>
+</svg>

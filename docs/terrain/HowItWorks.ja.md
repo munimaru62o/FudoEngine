@@ -15,6 +15,7 @@ Unreal Engine での地形の使い方については [地形の使い方](Usage
 - [地形への問い合わせ](#地形への問い合わせ)
 - [レベルからセルへの変換](#レベルからセルへの変換)
 - [バイト列としての地形](#バイト列としての地形)
+- [コードの場所](#コードの場所)
 
 ## 概要
 
@@ -175,3 +176,17 @@ height = (セルの Z + Fill / 255) × CellSize
   ただし、破損していてもあり得る値（たとえば登録済みの別のマテリアル ID になっているなど）は検出されません。
 
 コアが行うのはバイト列の生成と読み込みだけです。それをどこに保管するかはホスト側に委ねられているため、ゲームのセーブデータにも同じ関数を使えます。現在のプラグインではベイク用途にのみ使用しています。
+
+## コードの場所
+
+読みやすい順に並べています。
+
+| 知りたいこと | 読む場所 |
+|---|---|
+| [セル](#セルが保持するもの) が保持するもの | [`TerrainCell.h`](../../Libraries/FudoTerrain/include/fudo/terrain/TerrainCell.h) |
+| [マテリアル](#マテリアル) | [`Material.h`](../../Libraries/FudoCore/include/fudo/core/material/Material.h) |
+| [編集](#編集) | [`EditCommand.h`](../../Libraries/FudoTerrain/include/fudo/terrain/EditCommand.h)、[`TerrainMain.cpp`](../../Libraries/FudoTerrain/src/TerrainMain.cpp) |
+| [地形への問い合わせ](#地形への問い合わせ) と、地形が外部に提供する機能 | [`Terrain.h`](../../Libraries/FudoTerrain/include/fudo/terrain/Terrain.h)、[`TerrainMain.cpp`](../../Libraries/FudoTerrain/src/TerrainMain.cpp) |
+| [レベル](#レベルからセルへの変換) のキャプチャ | [`FudoLevelCapture.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Capture/FudoLevelCapture.cpp)、[`FudoCollisionCapture.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/Capture/FudoCollisionCapture.cpp)、[`ShapeCells.h`](../../Libraries/FudoCore/include/fudo/core/geometry/ShapeCells.h) |
+| [バイト列](#バイト列としての地形) の読み書き | [`Serialization.h`](../../Libraries/FudoTerrain/include/fudo/terrain/Serialization.h)、[`TerrainSerialization.cpp`](../../Libraries/FudoTerrain/src/TerrainSerialization.cpp) |
+| Unreal Engine でゲームから使う機能 | [`FudoTerrain.cpp`](../../Integrations/Unreal/Fudo/Source/FudoRuntime/Private/World/FudoTerrain.cpp) |

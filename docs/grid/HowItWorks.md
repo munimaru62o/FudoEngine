@@ -7,7 +7,7 @@ how a position finds its cell, how the values are kept in memory, and how grids 
 For what the fields do with it, see [How Fudo works](../HowItWorks.md), [How the terrain works](../terrain/HowItWorks.md), [How the water works](../water/HowItWorks.md)
 and [How the wind works](../wind/HowItWorks.md).
 
-The code is in FudoCore (`fudo/core/space/`, `grid/` and `geometry/`). The details of each function are in the comments of the headers.
+The code is in FudoCore (see [In the code](#in-the-code)). The details of each function are in the comments of the headers.
 
 - [Overview](#overview)
 - [The size of a grid](#the-size-of-a-grid)
@@ -19,6 +19,7 @@ The code is in FudoCore (`fudo/core/space/`, `grid/` and `geometry/`). The detai
 - [Following changes](#following-changes)
 - [From shapes to cells](#from-shapes-to-cells)
 - [Range and precision](#range-and-precision)
+- [In the code](#in-the-code)
 
 ## Overview
 
@@ -209,3 +210,15 @@ These parts know only the grid, not what is in the cells, so any field can use t
 
 - The core counts in meters, and its axes are those of Unreal Engine (Z up, X forward, Y right). The plugin converts between centimeters and meters.
 - A chunk can have up to 1024 cells along each axis (`ChunkShift` 10), so that the index of a cell still fits in `int32_t`.
+
+## In the code
+
+| To see | Read |
+|---|---|
+| The [sizes](#the-size-of-a-grid), and [from a position to a value](#from-a-position-to-a-value) | [`GridSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/GridSpace.h) |
+| The [values in memory](#the-values-in-memory) | [`DenseChunkedGrid.h`](../../Libraries/FudoCore/include/fudo/core/grid/DenseChunkedGrid.h), [`ChunkView.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkView.h) |
+| [Reading neighbors](#reading-neighbors) | [`ChunkNeighborReader.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkNeighborReader.h) |
+| [Grids of columns](#grids-of-columns) | [`ColumnSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/ColumnSpace.h) |
+| [Between two grids](#between-two-grids) | [`GridOverlap.h`](../../Libraries/FudoCore/include/fudo/core/space/GridOverlap.h) |
+| [Following changes](#following-changes) | [`ChangeTracker.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChangeTracker.h) |
+| [From shapes to cells](#from-shapes-to-cells): a box, a line, and the other shapes | [`GridSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/GridSpace.h), [`CellTraversal.h`](../../Libraries/FudoCore/include/fudo/core/geometry/CellTraversal.h), [`ShapeCells.h`](../../Libraries/FudoCore/include/fudo/core/geometry/ShapeCells.h) |

@@ -91,5 +91,6 @@ A module that calls them has to depend on FudoDebug only outside shipping builds
 
 - A view shows the current state as soon as it is turned on. After that, it is updated after each frame in which the Fudo world stepped, not between steps.
 - The cubes and boxes are instanced meshes, and the arrows and outlines are lines. A large area with small cells has many of them, and can slow the editor down.
+- The arrows and outlines of the water under the ground look paler than those on top of it at the same speed or depth, so do not compare the colors of the two.
 - The cubes and boxes do not cast shadows or affect distance fields, so particles that collide with distance fields pass through them.
 - Shipping builds have no debug views and no console.

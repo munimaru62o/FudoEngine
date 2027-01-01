@@ -62,7 +62,7 @@ https://github.com/user-attachments/assets/88b5f7dc-06b1-4b5f-9bce-3efaad3767a3
 | Terrain | [Using the terrain](docs/terrain/Usage.md) | [How the terrain works](docs/terrain/HowItWorks.md) |
 | Water | [Using the water](docs/water/Usage.md) | [How the water works](docs/water/HowItWorks.md) |
 | Wind | [Using the wind](docs/wind/Usage.md) | [How the wind works](docs/wind/HowItWorks.md) |
-| Niagara | [Using the water and the wind in Niagara](docs/niagara/Usage.md) | |
+| Drawing | [Drawing the water with a material](docs/water/Usage.md#drawing-the-water)<br>[Using the water and the wind in Niagara](docs/niagara/Usage.md) | [How drawing the water works](docs/drawing/HowItWorks.md) |
 | Debug views | [Seeing the terrain, the water and the wind](docs/debug/Usage.md) | |
 | Profiling | [Measuring where the time goes](docs/profiling/Usage.md) | |
 

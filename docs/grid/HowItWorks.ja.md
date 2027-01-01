@@ -6,7 +6,7 @@
 ワールドをセルとチャンクへ分割する仕組み、座標からセルを求める計算、メモリ上のデータ配置、さらにサイズの異なるグリッド同士を噛み合わせるルールを扱います。  
 各フィールドがこれをどう利用しているかについては、[Fudo の仕組み](../HowItWorks.ja.md)、[地形の仕組み](../terrain/HowItWorks.ja.md)、[水の仕組み](../water/HowItWorks.ja.md)、および [風の仕組み](../wind/HowItWorks.ja.md) を参照してください。
 
-コードは FudoCore（`fudo/core/space/`、`grid/`、`geometry/`）にあります。各関数の詳細はヘッダーのコメントに記載されています。
+コードは FudoCore にあります（[コードの場所](#コードの場所) を参照）。各関数の詳細はヘッダーのコメントに記載されています。
 
 - [概要](#概要)
 - [グリッドのサイズ](#グリッドのサイズ)
@@ -18,6 +18,7 @@
 - [変更の追跡](#変更の追跡)
 - [形状からセルへの変換](#形状からセルへの変換)
 - [範囲と精度](#範囲と精度)
+- [コードの場所](#コードの場所)
 
 ## 概要
 
@@ -205,3 +206,15 @@ sequenceDiagram
 
 - コアはメートル単位で計算し、軸は Unreal Engine と同じです（Z 上、X 前、Y 右）。プラグインがセンチメートルとメートルの相互変換を行います。
 - セルのインデックスが `int32_t` に収まるよう、1 チャンクの各軸は最大 1024 セル（`ChunkShift` 10）までとなっています。
+
+## コードの場所
+
+| 知りたいこと | 読む場所 |
+|---|---|
+| [グリッドのサイズ](#グリッドのサイズ) と [座標から値への変換](#座標から値への変換) | [`GridSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/GridSpace.h) |
+| [メモリ上の値の保持](#メモリ上の値の保持) | [`DenseChunkedGrid.h`](../../Libraries/FudoCore/include/fudo/core/grid/DenseChunkedGrid.h)、[`ChunkView.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkView.h) |
+| [隣接セルの読み取り](#隣接セルの読み取り) | [`ChunkNeighborReader.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChunkNeighborReader.h) |
+| [カラムのグリッド](#カラムのグリッド) | [`ColumnSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/ColumnSpace.h) |
+| [2 つのグリッド間での連携](#2-つのグリッド間での連携) | [`GridOverlap.h`](../../Libraries/FudoCore/include/fudo/core/space/GridOverlap.h) |
+| [変更の追跡](#変更の追跡) | [`ChangeTracker.h`](../../Libraries/FudoCore/include/fudo/core/grid/ChangeTracker.h) |
+| [形状からセルへの変換](#形状からセルへの変換)：ボックス、線分、その他の形状 | [`GridSpace.h`](../../Libraries/FudoCore/include/fudo/core/space/GridSpace.h)、[`CellTraversal.h`](../../Libraries/FudoCore/include/fudo/core/geometry/CellTraversal.h)、[`ShapeCells.h`](../../Libraries/FudoCore/include/fudo/core/geometry/ShapeCells.h) |

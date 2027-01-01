@@ -113,6 +113,7 @@ Water = float4(column.Level, column.Depth, column.Velocity);
 
 `FudoWaterSurface` only holds the water on top of the highest solid cell. Under a bridge, that is the dry deck, so floating particles would sink there.
 To carry them on, add the three `FudoWaterLower…` parameters to the system, and choose the water by the height of the particle.
+How these textures fit together is in [Particles under the ground](../drawing/HowItWorks.md#particles-under-the-ground).
 
 This Custom HLSL node replaces the one in [Floating on the water](#floating-on-the-water), with the same include file:
 
