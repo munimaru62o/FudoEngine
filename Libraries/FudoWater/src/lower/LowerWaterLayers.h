@@ -19,6 +19,7 @@
 #include "fudo/core/grid/DenseChunkedGrid.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
+#include "fudo/water/HeightRange.h"
 #include "fudo/water/WaterLayer.h"
 
 namespace fudo::water
@@ -50,17 +51,6 @@ struct LayerRange
 {
     int32_t First = 0;
     int32_t End = 0;
-};
-
-/**
- * @struct HeightRange
- * @brief The heights that a layer is open at, or that two layers are open to each other at (m).
- */
-struct HeightRange
-{
-    float Floor;
-    /** Infinity if it is open to the sky. */
-    float Ceiling;
 };
 
 /** The heights that are in both ranges. The ceiling is not above the floor if there are none. */
@@ -302,8 +292,8 @@ class LowerWaterLayers
     [[nodiscard]] std::optional<LayerId> FindLayerOpenTo(
         const WaterGrids& grids, const LayerId& from, int32_t chunk, int32_t column, double height) const;
 
-    /** Whether a chunk or one next to it has lower layers. If not, all its water is in the grids. */
-    [[nodiscard]] bool HasLayersAround(const WaterGrids& grids, int32_t chunk) const;
+    /** Whether a chunk, or one with a column at most some columns away from it along each axis, has lower layers. */
+    [[nodiscard]] bool HasLayersAround(const WaterGrids& grids, int32_t chunk, int32_t distance) const;
 
     /** Calls fn(from, to, axis) for each side between a column of a chunk and the next one along an axis, with the ids of their top layers. */
     template <class Fn>

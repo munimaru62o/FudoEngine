@@ -146,11 +146,20 @@ UTexture2D* UFudoWater::GetOtherHeightsTexture()
     return TopTextures->GetOtherHeightsTexture();
 }
 
-void UFudoWater::SetLowerSurfaceDrawn(bool isDrawn)
+void UFudoWater::BeginDrawingLowerSurface()
 {
     if (GetSurfaceTexture() != nullptr)
     {
-        TopTextures->SetLowerSurfaceDrawn(*FudoWorld->GetWater(), isDrawn);
+        TopTextures->BeginDrawingLowerSurface(*FudoWorld->GetWater());
+    }
+}
+
+void UFudoWater::EndDrawingLowerSurface()
+{
+    // Null after the world ended
+    if (TopTextures != nullptr)
+    {
+        TopTextures->EndDrawingLowerSurface(*FudoWorld->GetWater());
     }
 }
 

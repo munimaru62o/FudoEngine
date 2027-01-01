@@ -170,10 +170,13 @@ class FUDORUNTIME_API UFudoWater : public UObject
     UTexture2D* GetOtherHeightsTexture();
 
     /**
-     * Tells whether something draws the water under the top of the ground, for GetOtherHeightsTexture.
-     * UFudoLowerWaterSurfaceComponent calls it.
+     * Tells that something starts to draw the water under the top of the ground, for GetOtherHeightsTexture.
+     * Each call needs one of EndDrawingLowerSurface later. UFudoLowerWaterSurfaceComponent calls them.
      */
-    void SetLowerSurfaceDrawn(bool isDrawn);
+    void BeginDrawingLowerSurface();
+
+    /** Tells that something that called BeginDrawingLowerSurface stops to draw. There can still be others that go on. */
+    void EndDrawingLowerSurface();
 
     /**
      * The water under bridges, in tunnels and in caves as textures, which GetSurfaceTexture does not have.

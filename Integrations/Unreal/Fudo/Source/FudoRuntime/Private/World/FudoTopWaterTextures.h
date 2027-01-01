@@ -44,8 +44,10 @@ class UFudoTopWaterTextures : public UObject
     /** Brings the textures up to date with the water. Only what has changed is written. */
     void Update(const fudo::water::Water& water);
 
-    /** See UFudoWater::SetLowerSurfaceDrawn. */
-    void SetLowerSurfaceDrawn(const fudo::water::Water& water, bool isDrawn);
+    // See the functions of UFudoWater with the same names
+
+    void BeginDrawingLowerSurface(const fudo::water::Water& water);
+    void EndDrawingLowerSurface(const fudo::water::Water& water);
 
     /** See UFudoWater::GetSurfaceTexture. */
     [[nodiscard]] UTexture2D* GetSurfaceTexture() const { return SurfaceTexture; }
@@ -93,6 +95,9 @@ class UFudoTopWaterTextures : public UObject
     /** The ground revision of the water that OtherHeightsTexture was written from. */
     uint64 OtherHeightsRevision = 0;
 
-    /** Set by SetLowerSurfaceDrawn. */
-    bool IsLowerSurfaceDrawn = false;
+    /**
+     * How many draw the lower surfaces. More than one e.g. while a level replaces another one:
+     * the component of the new level can begin before that of the old one ends.
+     */
+    int32 LowerSurfaceDrawerCount = 0;
 };

@@ -4,9 +4,9 @@
 #pragma once
 
 #include <cstdint>
-#include <limits>
 
 #include "fudo/core/space/ColumnSpace.h"
+#include "fudo/water/HeightRange.h"
 #include "fudo/water/WaterVelocity.h"
 
 namespace fudo::water
@@ -42,16 +42,6 @@ inline constexpr int32_t LowerWaterSurfaceBorder = LowerWaterSurfaceWallColumns 
 inline constexpr int32_t LowerWaterSurfaceOpenColumns = 1 + LowerWaterSurfaceReadColumns;
 
 /**
- * @struct WaterSurfaceHeights
- * @brief A range of heights in a column (m), e.g. where a surface draws the water. Floor is above Ceiling if there are none.
- */
-struct WaterSurfaceHeights
-{
-    float Floor = std::numeric_limits<float>::infinity();
-    float Ceiling = -std::numeric_limits<float>::infinity();
-};
-
-/**
  * @struct LowerWaterSurfaceColumn
  * @brief One column of a water surface under the top layer, as Water::ForEachLowerSurface gives it.
  */
@@ -71,7 +61,7 @@ struct LowerWaterSurfaceColumn
     WaterVelocity Velocity;
 
     /** Where this surface must not be drawn. Without it, two surfaces would cover each other where they meet, e.g. at an entrance. */
-    WaterSurfaceHeights OtherHeights;
+    HeightRange OtherHeights;
 
     /**
      * The heights of the places in the column that get their water from this surface, e.g. particles that float on it.
@@ -81,6 +71,6 @@ struct LowerWaterSurfaceColumn
      * No place belongs to two surfaces, except right at the height where they are divided.
      * There are none where the column is only here for the ones next to it, and another surface or the top layer has the places.
      */
-    WaterSurfaceHeights OwnHeights;
+    HeightRange OwnHeights;
 };
 } // namespace fudo::water

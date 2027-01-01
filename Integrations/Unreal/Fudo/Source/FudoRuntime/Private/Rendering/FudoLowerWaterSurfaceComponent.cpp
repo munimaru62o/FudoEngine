@@ -130,7 +130,8 @@ void UFudoLowerWaterSurfaceComponent::BeginPlay()
     // There can be water already if this was added during play.
     // Without its plates, the water at the entrances would be hidden until the next step
     UpdatePlates();
-    subsystem->GetWater()->SetLowerSurfaceDrawn(true);
+    DrawnWater = subsystem->GetWater();
+    DrawnWater->BeginDrawingLowerSurface();
 }
 
 void UFudoLowerWaterSurfaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -140,10 +141,11 @@ void UFudoLowerWaterSurfaceComponent::EndPlay(const EEndPlayReason::Type EndPlay
     {
         subsystem->OnStepped.Remove(SteppedHandle);
         SteppedHandle.Reset();
-        if (subsystem->GetWater() != nullptr)
-        {
-            subsystem->GetWater()->SetLowerSurfaceDrawn(false);
-        }
+    }
+    if (DrawnWater != nullptr)
+    {
+        DrawnWater->EndDrawingLowerSurface();
+        DrawnWater = nullptr;
     }
     // The actor can go on without this component, or begin play again (e.g. in a level that is streamed in again)
     for (const FFudoLowerWaterPlate& plate : Plates)

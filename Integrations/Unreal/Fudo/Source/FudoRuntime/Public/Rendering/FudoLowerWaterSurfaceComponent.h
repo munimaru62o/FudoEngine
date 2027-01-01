@@ -8,6 +8,7 @@
 
 #include "FudoLowerWaterSurfaceComponent.generated.h"
 
+class UFudoWater;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
@@ -99,6 +100,10 @@ class FUDORUNTIME_API UFudoLowerWaterSurfaceComponent : public UActorComponent
     /** The surface texture that the plates have. */
     UPROPERTY()
     TObjectPtr<UTexture2D> SurfaceTexture;
+
+    /** The water that was told that this draws it. Null while this does not. */
+    UPROPERTY(Transient)
+    TObjectPtr<UFudoWater> DrawnWater;
 
     FDelegateHandle SteppedHandle;
 };
