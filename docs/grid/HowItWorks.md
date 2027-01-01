@@ -144,6 +144,7 @@ Inside a chunk, the neighbor along an axis is a fixed distance away in the array
 
 At the side of a chunk, the neighbor is in the next chunk, which first has to be found.
 `ChunkNeighborReader` looks up the chunks next to a chunk once, before the loop over its cells, and then reads across the side like inside the chunk.
+It can also copy the neighbors of all cells into an array at once. A simple loop over such arrays lets the CPU calculate several cells at the same time.
 Where there is no next chunk, it says so, and the field decides what is there: for the water, for example, a closed wall.
 
 ## Grids of columns
