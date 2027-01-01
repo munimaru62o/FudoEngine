@@ -37,7 +37,6 @@ using fudo::core::AxisY;
 using fudo::core::AxisZ;
 using fudo::core::CellBox;
 using fudo::core::CellCoord;
-using fudo::core::ChunkCoord;
 using fudo::core::ColumnChunkCoord;
 using fudo::core::ColumnSpace;
 using fudo::core::EmptyMaterialId;
@@ -58,7 +57,6 @@ using fudo::wind::SetAmbientWindCommand;
 using fudo::wind::WindDesc;
 using fudo::wind::WindVelocity;
 using fudo::world::WaterAreaDesc;
-using fudo::world::WindAreaDesc;
 using fudo::world::World;
 using fudo::world::WorldDesc;
 
@@ -69,19 +67,21 @@ constexpr double StepSeconds = 1.0 / 30.0;
 /** Terrain cells of 0.5 m. */
 constexpr TerrainDesc TerrainSettings{ GridSpace{ 0.5, 2 }, 64 };
 
-/** Wind cells of 1 m, so each holds 2 x 2 x 2 terrain cells. */
-constexpr WindDesc WindSettings{ GridSpace{ 1.0, 2 }, StepSeconds, 50, WindVelocity{} };
-
-// 3 x 3 x 3 chunks of 4 x 4 x 4 wind cells
-constexpr WindAreaDesc Area{ ChunkCoord{ -1, -1, -1 }, ChunkCoord{ 1, 1, 1 } };
+/** The first and last wind cells along each axis. */
 constexpr int32_t FirstWindCell = -4;
 constexpr int32_t LastWindCell = 7;
+constexpr CellBox WindCells{
+    CellCoord{ FirstWindCell, FirstWindCell, FirstWindCell },
+    CellCoord{ LastWindCell, LastWindCell, LastWindCell },
+};
 
-WorldDesc MakeDesc(const TerrainDesc* terrain, const WindDesc* wind, const WindAreaDesc& area = Area)
+/** Wind cells of 1 m, so each holds 2 x 2 x 2 terrain cells. */
+constexpr WindDesc WindSettings{ 1.0, WindCells, StepSeconds, 50, WindVelocity{} };
+
+WorldDesc MakeDesc(const TerrainDesc* terrain, const WindDesc* wind)
 {
     WorldDesc desc = MakeWorldDesc(terrain, StepSeconds);
     desc.Wind = wind;
-    desc.WindArea = area;
     return desc;
 }
 
@@ -108,7 +108,7 @@ float GetNextOpenShare(const World& world, const CellCoord& windCell, int32_t ax
 /** The terrain cells in a wind cell of the test settings. */
 CellBox GetTerrainCells(const CellCoord& windCell)
 {
-    return fudo::core::GetCellsInCell(WindSettings.Space, windCell, TerrainSettings.Space);
+    return fudo::core::GetCellsInCell(fudo::wind::GetWindSpace(WindSettings.CellSize), windCell, TerrainSettings.Space);
 }
 
 /** The wind at the center of a wind cell. */
@@ -130,11 +130,9 @@ TEST_CASE("A world has wind only if its desc asks for it", "[world][wind]")
         CHECK(result.GetError().Code == ErrorCode::InvalidArgument);
         world.Step();
     }
-    SECTION("With wind and no terrain, every chunk of the area exists and is open")
+    SECTION("With wind and no terrain, every cell of the wind is open")
     {
         World world = MakeWorld(MakeDesc(nullptr, &WindSettings));
-        constexpr int32_t ChunksAlongAxis = 3;
-        CHECK(world.GetWind()->GetChunkCount() == ChunksAlongAxis * ChunksAlongAxis * ChunksAlongAxis);
         CHECK(GetSolidShare(world, CellCoord{ FirstWindCell, FirstWindCell, FirstWindCell }) == 0.0f);
         CHECK(GetSolidShare(world, CellCoord{ LastWindCell, LastWindCell, LastWindCell }) == 0.0f);
         CHECK(world.GetWind()->TryGetSolidShare(CellCoord{ LastWindCell + 1, 0, 0 }) == nullptr);
@@ -150,44 +148,37 @@ TEST_CASE("A world has wind only if its desc asks for it", "[world][wind]")
 
 TEST_CASE("Create fails for invalid wind", "[world][wind]")
 {
-    const TerrainDesc* terrain = &TerrainSettings;
     WindDesc wind = WindSettings;
-    WindAreaDesc area = Area;
-    const int32_t lastChunk = std::numeric_limits<int32_t>::max() >> WindSettings.Space.ChunkShift;
+    constexpr int32_t LastCell = std::numeric_limits<int32_t>::max();
 
     SECTION("A wind desc whose values were never set")
     {
         wind = WindDesc{};
     }
-    SECTION("An area that was never set")
+    SECTION("No cells")
     {
-        area = WindAreaDesc{};
+        wind.Cells = fudo::core::EmptyCellBox;
     }
-    SECTION("An area that is empty only along Z")
+    SECTION("No cells only along Z")
     {
-        area.MaxChunk.Z = area.MinChunk.Z - 1;
-    }
-    SECTION("An area outside the cells of the wind")
-    {
-        terrain = nullptr;
-        area.MinChunk = area.MaxChunk = ChunkCoord{ 0, 0, lastChunk + 1 };
+        wind.Cells.Max.Z = wind.Cells.Min.Z - 1;
     }
     SECTION("Wind cells smaller than the terrain cells")
     {
-        wind.Space.CellSize = TerrainSettings.Space.CellSize / 2.0;
+        wind.CellSize = TerrainSettings.Space.CellSize / 2.0;
     }
-    SECTION("An area whose terrain cells are outside the range of cell coordinates")
+    SECTION("Wind cells whose terrain cells are outside the range of cell coordinates")
     {
-        // The wind cells exist, but the wind cells are twice the terrain cells, so the terrain cells under them do not
-        area.MinChunk = area.MaxChunk = ChunkCoord{ lastChunk, 0, 0 };
+        // The wind cell exists, but it is twice as large as a terrain cell, so the terrain cells under it do not
+        wind.Cells.Min = wind.Cells.Max = CellCoord{ LastCell - 1, 0, 0 };
     }
-    SECTION("An area with no wind cells beyond it, whose faces toward + could be seen through")
+    SECTION("No cells beyond the wind, which its faces toward + could be seen through")
     {
-        wind.Space.CellSize = TerrainSettings.Space.CellSize;
-        area.MinChunk = area.MaxChunk = ChunkCoord{ 0, lastChunk, 0 };
+        wind.CellSize = TerrainSettings.Space.CellSize;
+        wind.Cells.Min = wind.Cells.Max = CellCoord{ 0, LastCell, 0 };
     }
 
-    const fudo::core::Result<World> world = World::Create(MakeDesc(terrain, &wind, area));
+    const fudo::core::Result<World> world = World::Create(MakeDesc(&TerrainSettings, &wind));
     REQUIRE(world.HasError());
     CHECK(world.GetError().Code == ErrorCode::InvalidArgument);
 }
@@ -384,17 +375,17 @@ TEST_CASE("A world that starts with a stored terrain has the same solid shares",
     }
 }
 
-TEST_CASE("The solid shares and the open faces match the terrain for any sizes of the cells and chunks", "[world][wind]")
+TEST_CASE("The solid shares and the open faces match the terrain for any sizes of the cells and of the terrain chunks", "[world][wind]")
 {
     const int32_t terrainChunkShift = GENERATE(0, 2);
     const double windCellSize = GENERATE(0.5, 1.0, 4.0);
-    const int32_t windChunkShift = GENERATE(1, 2);
+    const int32_t windSize = GENERATE(4, 7);
     const TerrainDesc terrain{ GridSpace{ 0.5, terrainChunkShift }, 4 };
     WindDesc wind = WindSettings;
-    wind.Space = GridSpace{ windCellSize, windChunkShift };
-    const WindAreaDesc area{ ChunkCoord{ -1, -1, -1 }, ChunkCoord{ 0, 0, 0 } };
-    CAPTURE(terrainChunkShift, windCellSize, windChunkShift);
-    World world = MakeWorld(MakeDesc(&terrain, &wind, area));
+    wind.CellSize = windCellSize;
+    wind.Cells = CellBox{ CellCoord{ -4, -4, -4 }, CellCoord{ windSize - 5, windSize - 5, windSize - 5 } };
+    CAPTURE(terrainChunkShift, windCellSize, windSize);
+    World world = MakeWorld(MakeDesc(&terrain, &wind));
 
     // Boxes over several wind cells, partly filled cells, and more changed chunks than the terrain tracks
     Fill(world, CellBox{ CellCoord{ -9, -3, -5 }, CellCoord{ 2, 0, -1 } }, Stone);
@@ -407,11 +398,8 @@ TEST_CASE("The solid shares and the open faces match the terrain for any sizes o
 
     const fudo::wind::Wind& windModule = *world.GetWind();
     const fudo::core::MaterialRegistry& materials = world.GetMaterials();
-    const CellCoord first = fudo::core::ChunkToCell(wind.Space, area.MinChunk);
-    const int32_t lastLocal = fudo::core::GetChunkSizeInCells(wind.Space) - 1;
-    const CellCoord last = fudo::core::ChunkToCell(wind.Space, area.MaxChunk) + CellCoord{ lastLocal, lastLocal, lastLocal };
-    ForEachCellInBox(CellBox{ first, last }, [&](const CellCoord& windCell) {
-        const CellBox terrainCells = fudo::core::GetCellsInCell(wind.Space, windCell, terrain.Space);
+    ForEachCellInBox(wind.Cells, [&](const CellCoord& windCell) {
+        const CellBox terrainCells = fudo::core::GetCellsInCell(windModule.GetSpace(), windCell, terrain.Space);
         const float expected = static_cast<float>(world.GetTerrain()->GetSolidShare(terrainCells, materials));
         CAPTURE(windCell);
         CHECK(*windModule.TryGetSolidShare(windCell) == expected);

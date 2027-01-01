@@ -4,9 +4,19 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+
+#include "fudo/wind/WindVelocity.h"
 
 namespace fudo::wind
 {
+/** Whether every component of a wind is within MaxWindSpeed. False for NaN. */
+[[nodiscard]] inline bool IsWithinMaxSpeed(const WindVelocity& wind)
+{
+    const auto isInRange = [](float speed) { return std::abs(speed) <= MaxWindSpeed; };
+    return isInRange(wind.X) && isInRange(wind.Y) && isInRange(wind.Z);
+}
+
 // The calculations of the wind for one cell or one face.
 // They only use their arguments. Wind applies them to every cell.
 
@@ -37,7 +47,7 @@ namespace fudo::wind
  *
  * @param openNeighborPressureSum The sum of the pressures of the neighbors across the faces that the pressure changes,
  *                                each times how open the face is (see Wind::SetObstacles).
- * @param openShareSum            The sum of how open those faces are. At least MinOpenShare, so the pressure does not overflow.
+ * @param openShareSum            The sum of how open those faces are. At least MinWindOpenShare, so the pressure does not overflow.
  */
 [[nodiscard]] inline float RelaxPressure(float openNeighborPressureSum, float openShareSum, float divergence, float cellSize)
 {

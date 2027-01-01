@@ -13,7 +13,7 @@
  * @brief Where the Fudo world of a level has wind. A level without one has no wind.
  *
  * Place one in a level, then move and scale its box in the viewport.
- * - The area is every wind chunk with a cell whose center is inside the box, so it can reach past the box by up to one chunk.
+ * - The area is every wind cell whose center is inside the box.
  * - The cells at the sides of the area hold the ambient wind, and the wind right next to them is less real,
  *   so make the box a little larger than the place to watch.
  * - The terrain inside it blocks the wind.

@@ -52,40 +52,6 @@ core::Result<water::Water> CreateWater(const water::WaterDesc& desc, const Water
     return water;
 }
 
-/** Creates the wind with every chunk of the area. */
-core::Result<wind::Wind> CreateWind(const wind::WindDesc& desc, const WindAreaDesc& area)
-{
-    core::Result<wind::Wind> wind = wind::Wind::Create(desc);
-    if (wind.HasError())
-    {
-        return wind;
-    }
-    if (area.MinChunk.X > area.MaxChunk.X || area.MinChunk.Y > area.MaxChunk.Y || area.MinChunk.Z > area.MaxChunk.Z)
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the WindAreaDesc has MinChunk above MaxChunk on an axis");
-    }
-    if (!core::IsChunkInCellRange(desc.Space, area.MinChunk) || !core::IsChunkInCellRange(desc.Space, area.MaxChunk))
-    {
-        return core::MakeError(core::ErrorCode::InvalidArgument, "the WindAreaDesc reaches outside the range of cell coordinates");
-    }
-
-    // int64_t, since the last chunk can be the largest int32_t
-    for (int64_t z = area.MinChunk.Z; z <= area.MaxChunk.Z; ++z)
-    {
-        for (int64_t y = area.MinChunk.Y; y <= area.MaxChunk.Y; ++y)
-        {
-            for (int64_t x = area.MinChunk.X; x <= area.MaxChunk.X; ++x)
-            {
-                const core::ChunkCoord chunk{ static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) };
-                if (const core::ValidationResult created = wind->CreateChunk(chunk); created.HasError())
-                {
-                    return core::Unexpected{ created.GetError() };
-                }
-            }
-        }
-    }
-    return wind;
-}
 /**
  * How many Steps of the world one step of the wind lasts: windStepSeconds / worldStepSeconds, which must be a whole number.
  *
@@ -160,14 +126,14 @@ core::Result<World> World::Create(const WorldDesc& desc)
     std::unique_ptr<wind::Wind> windModule;
     if (desc.Wind != nullptr)
     {
-        core::Result<wind::Wind> created = CreateWind(*desc.Wind, desc.WindArea);
+        core::Result<wind::Wind> created = wind::Wind::Create(*desc.Wind);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };
         }
         windModule = std::make_unique<wind::Wind>(std::move(*created));
     }
-    // Checked after the wind, whose StepSeconds CreateWind has validated
+    // Checked after the wind, whose StepSeconds Create has validated
     int32_t windStepInterval = 1;
     if (desc.Wind != nullptr)
     {
@@ -195,7 +161,7 @@ core::Result<World> World::Create(const WorldDesc& desc)
     if (terrainModule != nullptr && windModule != nullptr)
     {
         core::Result<rules::WindObstacleUpdater> created =
-            rules::WindObstacleUpdater::Create(terrainModule->GetSpace(), windModule->GetSpace(), desc.WindArea);
+            rules::WindObstacleUpdater::Create(terrainModule->GetSpace(), windModule->GetSpace(), desc.Wind->Cells);
         if (created.HasError())
         {
             return core::Unexpected{ created.GetError() };

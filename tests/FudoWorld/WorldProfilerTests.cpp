@@ -12,6 +12,7 @@
 #include "Support/Gravity.h"
 #include "fudo/core/base/Result.h"
 #include "fudo/core/material/Material.h"
+#include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/ColumnSpace.h"
 #include "fudo/core/space/Coord.h"
 #include "fudo/core/space/GridSpace.h"
@@ -21,7 +22,8 @@
 #include "fudo/wind/WindVelocity.h"
 #include "fudo/world/World.h"
 
-using fudo::core::ChunkCoord;
+using fudo::core::CellBox;
+using fudo::core::CellCoord;
 using fudo::core::ColumnChunkCoord;
 using fudo::core::ColumnSpace;
 using fudo::core::EmptyMaterialId;
@@ -34,7 +36,6 @@ using fudo::water::WaterDesc;
 using fudo::wind::WindDesc;
 using fudo::wind::WindVelocity;
 using fudo::world::WaterAreaDesc;
-using fudo::world::WindAreaDesc;
 using fudo::world::World;
 using fudo::world::WorldDesc;
 
@@ -47,7 +48,13 @@ constexpr int32_t WindStepInterval = 2;
 
 constexpr TerrainDesc TerrainSettings{ GridSpace{ 0.5, 2 }, 64 };
 constexpr WaterDesc WaterSettings{ ColumnSpace{ 0.5, 2 }, StepSeconds, 1.0, 0.5 };
-constexpr WindDesc WindSettings{ GridSpace{ 1.0, 2 }, StepSeconds* WindStepInterval, 4, WindVelocity{} };
+constexpr WindDesc WindSettings{
+    1.0,
+    CellBox{ CellCoord{ 0, 0, 0 }, CellCoord{ 3, 3, 3 } },
+    StepSeconds* WindStepInterval,
+    4,
+    WindVelocity{},
+};
 
 /** The parts of a Step whose world has terrain and water, up to the wind. */
 const std::vector<std::string> StepWithoutWind = {
@@ -99,7 +106,6 @@ TEST_CASE("A world tells its profiler the parts of each Step, and the wind only 
     desc.Water = &WaterSettings;
     desc.WaterArea = WaterAreaDesc{ ColumnChunkCoord{ 0, 0 }, ColumnChunkCoord{ 0, 0 }, 0.0f };
     desc.Wind = &WindSettings;
-    desc.WindArea = WindAreaDesc{ ChunkCoord{ 0, 0, 0 }, ChunkCoord{ 0, 0, 0 } };
     desc.Gravity = EarthGravity;
     desc.Profiler = spy.GetProfiler();
     fudo::core::Result<World> created = World::Create(desc);
@@ -122,9 +128,8 @@ TEST_CASE("A world without a profiler steps as before", "[world][profiler]")
     desc.EmptyMaterial = MaterialDef{ EmptyMaterialId, "Air", false };
     desc.StepSeconds = StepSeconds;
     desc.Wind = &WindSettings;
-    desc.WindArea = WindAreaDesc{ ChunkCoord{ 0, 0, 0 }, ChunkCoord{ 0, 0, 0 } };
     fudo::core::Result<World> world = World::Create(desc);
     REQUIRE(world.HasValue());
     world->Step();
-    CHECK(world->GetWind()->GetChunkCount() == 1);
+    CHECK(world->GetWind()->GetRevision() == 1);
 }

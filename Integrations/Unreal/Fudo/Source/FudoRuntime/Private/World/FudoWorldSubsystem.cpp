@@ -156,7 +156,7 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         *table->GetPathName());
 
     // --- Wind ---
-    const TOptional<FWindDescs> windDescs = MakeWindDescs(settings, *GetWorld());
+    const TOptional<fudo::wind::WindDesc> windDesc = MakeWindDesc(settings, *GetWorld());
 
     // --- World ---
     fudo::world::WorldDesc worldDesc;
@@ -171,10 +171,9 @@ void UFudoWorldSubsystem::CreateFudoWorld()
         worldDesc.Water = &waterDescs->Water;
         worldDesc.WaterArea = waterDescs->Area;
     }
-    if (windDescs.IsSet())
+    if (windDesc.IsSet())
     {
-        worldDesc.Wind = &windDescs->Wind;
-        worldDesc.WindArea = windDescs->Area;
+        worldDesc.Wind = &*windDesc;
     }
     if (bakedTerrain != nullptr)
     {
@@ -217,11 +216,11 @@ void UFudoWorldSubsystem::CreateFudoWorld()
 
     UE_LOG(LogFudo,
         Log,
-        TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d water chunks, %d wind chunks, %d steps per second"),
+        TEXT("Created the Fudo world: %d materials, terrain cells of %g m, %d water chunks, %d wind cells, %d steps per second"),
         static_cast<int32>(materials.Materials.size()) + 1,
         terrainDesc.Space.CellSize,
         FudoWorld->GetWater() != nullptr ? FudoWorld->GetWater()->GetChunkCount() : 0,
-        FudoWorld->GetWind() != nullptr ? FudoWorld->GetWind()->GetChunkCount() : 0,
+        FudoWorld->GetWind() != nullptr ? FudoWorld->GetWind()->GetLayout().GetCellCount() : 0,
         settings.StepsPerSecond);
 
     if (bakedTerrain != nullptr)

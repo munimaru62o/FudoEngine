@@ -12,6 +12,7 @@
 #include "fudo/core/base/Result.h"
 #include "fudo/core/space/CellBox.h"
 #include "fudo/core/space/GridSpace.h"
+#include "fudo/world/World.h"
 
 namespace
 {
@@ -22,11 +23,11 @@ namespace
 constexpr int64 MaxWindCells = int64{ 1 } << 18;
 
 /**
- * The chunks of the wind area placed in a level. Logs why and returns false if the area cannot be used.
+ * The wind cells of the area placed in a level. Logs why and returns nothing if the area cannot be used.
  *
  * @param windSpace Must have passed fudo::core::Validate().
  */
-bool ConvertWindArea(const AFudoWindArea& area, const fudo::core::GridSpace& windSpace, fudo::world::WindAreaDesc& out)
+TOptional<fudo::core::CellBox> ConvertWindArea(const AFudoWindArea& area, const fudo::core::GridSpace& windSpace)
 {
     const FBox box = area.GetBox();
     const fudo::core::Result<fudo::core::CellBox> cells =
@@ -34,40 +35,30 @@ bool ConvertWindArea(const AFudoWindArea& area, const fudo::core::GridSpace& win
     if (cells.HasError())
     {
         LogFudoError(*area.GetName(), cells.GetError());
-        return false;
+        return {};
     }
     if (fudo::core::IsEmpty(*cells))
     {
         UE_LOG(LogFudo, Error, TEXT("%s: the box is thinner than a wind cell on some axis, so it has no wind"), *area.GetName());
-        return false;
+        return {};
     }
-
-    const fudo::core::ChunkCoord minChunk = fudo::core::CellToChunk(windSpace, cells->Min);
-    const fudo::core::ChunkCoord maxChunk = fudo::core::CellToChunk(windSpace, cells->Max);
-    const int64 chunkCountX = int64{ maxChunk.X } - minChunk.X + 1;
-    const int64 chunkCountY = int64{ maxChunk.Y } - minChunk.Y + 1;
-    const int64 chunkCountZ = int64{ maxChunk.Z } - minChunk.Z + 1;
-    const int64 maxChunkCount = MaxWindCells / fudo::core::GetCellsPerChunk(windSpace);
-    // Divided instead of multiplied, so a huge area does not overflow
-    if (maxChunkCount == 0 || chunkCountX > maxChunkCount / chunkCountY / chunkCountZ)
+    if (fudo::core::HasMoreCellsThan(*cells, MaxWindCells))
     {
         UE_LOG(LogFudo,
             Error,
-            TEXT("%s: the area of %lld x %lld x %lld wind chunks has more than %lld cells, so the level has no wind"),
+            TEXT("%s: the area of %lld x %lld x %lld wind cells has more than %lld cells, so the level has no wind"),
             *area.GetName(),
-            chunkCountX,
-            chunkCountY,
-            chunkCountZ,
+            int64{ cells->Max.X } - cells->Min.X + 1,
+            int64{ cells->Max.Y } - cells->Min.Y + 1,
+            int64{ cells->Max.Z } - cells->Min.Z + 1,
             MaxWindCells);
-        return false;
+        return {};
     }
-    out.MinChunk = minChunk;
-    out.MaxChunk = maxChunk;
-    return true;
+    return *cells;
 }
 } // namespace
 
-TOptional<FWindDescs> MakeWindDescs(const UFudoSettings& settings, UWorld& level)
+TOptional<fudo::wind::WindDesc> MakeWindDesc(const UFudoSettings& settings, UWorld& level)
 {
     const AFudoWindArea* area = FindOnlyActor<AFudoWindArea>(level);
     if (area == nullptr)
@@ -75,9 +66,8 @@ TOptional<FWindDescs> MakeWindDescs(const UFudoSettings& settings, UWorld& level
         return {};
     }
 
-    FWindDescs descs;
-    descs.Wind.Space.CellSize = settings.WindCellSize;
-    descs.Wind.Space.ChunkShift = settings.WindChunkShift;
+    fudo::wind::WindDesc desc;
+    desc.CellSize = settings.WindCellSize;
     // A whole number of steps of the world, which the world requires. Rounded in double, so a huge value does not overflow
     const double windStepInterval = FMath::Max(1.0, FMath::RoundToDouble(settings.WindStepSeconds * settings.StepsPerSecond));
     if (!(windStepInterval <= fudo::world::MaxWindStepInterval))
@@ -89,20 +79,31 @@ TOptional<FWindDescs> MakeWindDescs(const UFudoSettings& settings, UWorld& level
             fudo::world::MaxWindStepInterval);
         return {};
     }
-    descs.Wind.StepSeconds = windStepInterval / settings.StepsPerSecond;
-    descs.Wind.PressureIterations = settings.WindPressureIterations;
-    descs.Wind.AmbientWind = FudoConversion::ToFudoWindVelocity(area->GetAmbientWind());
-    // World::Create checks this too, but the area can only be converted with a valid size of the cells
-    if (const fudo::core::ValidationResult valid = fudo::wind::Validate(descs.Wind); valid.HasError())
+    desc.StepSeconds = windStepInterval / settings.StepsPerSecond;
+    desc.PressureIterations = settings.WindPressureIterations;
+    desc.AmbientWind = FudoConversion::ToFudoWindVelocity(area->GetAmbientWind());
+
+    // The area can only be converted with a valid size of the cells
+    const fudo::core::GridSpace space = fudo::wind::GetWindSpace(desc.CellSize);
+    if (const fudo::core::ValidationResult valid = fudo::core::Validate(space); valid.HasError())
+    {
+        LogFudoError(TEXT("WindCellSize in Project Settings > Plugins > Fudo is not valid, so the level has no wind"), valid.GetError());
+        return {};
+    }
+    const TOptional<fudo::core::CellBox> cells = ConvertWindArea(*area, space);
+    if (!cells.IsSet())
+    {
+        return {};
+    }
+    desc.Cells = *cells;
+
+    // World::Create checks this too, but fails as a whole: without the wind, the terrain and the water still work
+    if (const fudo::core::ValidationResult valid = fudo::wind::Validate(desc); valid.HasError())
     {
         LogFudoError(TEXT("The wind settings in Project Settings > Plugins > Fudo, or the ambient wind of the wind area, are not valid, so the level "
                           "has no wind"),
             valid.GetError());
         return {};
     }
-    if (!ConvertWindArea(*area, descs.Wind.Space, descs.Area))
-    {
-        return {};
-    }
-    return descs;
+    return desc;
 }

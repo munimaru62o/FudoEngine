@@ -55,23 +55,6 @@ struct WaterAreaDesc
 };
 
 /**
- * @struct WindAreaDesc
- * @brief Where the wind of a world is calculated.
- *
- * The area is a box of wind chunks, and all of them are created with the world,
- * so the memory and the time of a step depend on the size of the area.
- * The cells at the sides of the area hold the ambient wind (see wind::Wind), so make it a little larger than the place to watch.
- *
- * @note The default area is intentionally empty, so a WindAreaDesc whose values were never set fails World::Create.
- */
-struct WindAreaDesc
-{
-    /** The first and last chunks of the area, both included, in the chunks of wind::WindDesc::Space. */
-    core::ChunkCoord MinChunk{ 0, 0, 0 };
-    core::ChunkCoord MaxChunk{ -1, -1, -1 };
-};
-
-/**
  * @struct WorldDesc
  * @brief The settings of a world.
  *
@@ -123,16 +106,13 @@ struct WorldDesc
 
     /**
      * The wind, or nullptr for a world without wind.
-     * With a terrain too, the terrain blocks the wind, and Space.CellSize must not be smaller than the terrain's.
+     * With a terrain too, the terrain blocks the wind, and its CellSize must not be smaller than the terrain's.
      * Its StepSeconds must be StepSeconds of the world times a whole number (see StepSeconds).
      *
      * @note When the terrain changes, how much of each wind cell over it is solid is calculated again from the terrain cells in it.
      *       So with larger wind cells, an edit costs about as much as the terrain chunks it touches, or a whole wind cell if that is larger.
      */
     const wind::WindDesc* Wind = nullptr;
-
-    /** Only used if Wind is given. */
-    WindAreaDesc WindArea;
 
     /**
      * The acceleration of gravity (m/s^2), pulling down along -Z. One value for every module that uses it, so they agree.
@@ -196,7 +176,7 @@ class World
      * ErrorCode::InvalidData if TerrainData cannot be used (see terrain::Deserialize),
      * or ErrorCode::InvalidArgument if WaterArea is empty or outside the range of the coordinates,
      * if its FloorHeight is outside the limit, or if the water is finer than the terrain,
-     * and the same for WindArea and the wind,
+     * or if the wind is finer than the terrain, or its cells (with one beyond them toward +) are outside the range of the terrain's cell coordinates,
      * or if StepSeconds is not more than 0 with water or wind, or the StepSeconds of the water or the wind does not fit it.
      */
     [[nodiscard]] FUDO_WORLD_API static core::Result<World> Create(const WorldDesc& desc);

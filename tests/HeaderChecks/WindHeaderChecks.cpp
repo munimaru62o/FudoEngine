@@ -5,6 +5,8 @@
 
 #include "fudo/wind/Wind.h"
 #include "fudo/wind/WindCommand.h"
+#include "fudo/wind/WindDesc.h"
+#include "fudo/wind/WindObstacle.h"
 #include "fudo/wind/WindVelocity.h"
 
 // Compiles the FudoWind headers with the core settings (see tests/CMakeLists.txt).

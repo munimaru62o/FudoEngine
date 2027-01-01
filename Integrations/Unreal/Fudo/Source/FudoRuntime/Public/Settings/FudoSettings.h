@@ -90,10 +90,6 @@ class FUDORUNTIME_API UFudoSettings : public UDeveloperSettings
     UPROPERTY(config, EditAnywhere, Category = "Wind", meta = (Units = "Meters"))
     double WindCellSize = 0.0;
 
-    /** A wind chunk has 2^WindChunkShift cells along each axis (e.g. 3 for 8). The area of the wind is made of whole chunks. */
-    UPROPERTY(config, EditAnywhere, Category = "Wind")
-    int32 WindChunkShift = 0;
-
     /**
      * How many times each step refines the pressure that keeps the air even, from 1 to 1000.
      * More iterations let the wind go around obstacles and respond to a new ambient wind across more cells, and cost more.
